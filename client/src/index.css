@@ -495,9 +495,11 @@ html.lb-shield:not(.admin-theme) #lb-screen-shield {
   align-items: center;
   justify-content: center;
   padding: 1.25rem;
-  background:
-    radial-gradient(120% 90% at 50% 0%, hsl(var(--berry) / 0.10), transparent 60%),
-    hsl(var(--background));
+  /* A soft frosted veil rather than a wall: the page behind is blurred away (and its
+     photos are hidden below), so nothing of the shop can be read or captured through it. */
+  background: hsl(var(--background) / 0.9);
+  -webkit-backdrop-filter: blur(22px) saturate(1.1);
+  backdrop-filter: blur(22px) saturate(1.1);
   cursor: default;
 }
 /* Belt and braces: the photos themselves are taken off the screen too. */
@@ -508,52 +510,75 @@ html.lb-shield:not(.admin-theme) [style*="background-image"] {
   visibility: hidden !important;
 }
 .lb-shield-card {
-  width: min(24rem, 100%);
-  border-radius: 1.75rem;
+  position: relative;
+  width: min(21.5rem, 100%);
+  border-radius: 2rem;
   background: #fff;
-  padding: 2rem 1.5rem 1.5rem;
+  padding: 2.25rem 1.5rem 1.5rem;
   text-align: center;
-  box-shadow: 0 30px 70px -40px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(0, 0, 0, 0.05);
+  box-shadow: 0 24px 60px -34px hsl(var(--berry) / 0.45), 0 0 0 1px hsl(var(--berry) / 0.07);
+  animation: lb-shield-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes lb-shield-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lb-shield-card { animation: none; }
+}
+.lb-shield-close {
+  position: absolute;
+  top: 0.8rem;
+  inset-inline-end: 0.8rem;
+  display: flex;
+  height: 2rem;
+  width: 2rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  background: hsl(var(--berry) / 0.08);
+  color: hsl(var(--berry));
+  transition: background-color 150ms ease;
+}
+.lb-shield-close:hover {
+  background: hsl(var(--berry) / 0.16);
+}
+.lb-shield-close svg {
+  height: 0.95rem;
+  width: 0.95rem;
 }
 .lb-shield-logo {
-  width: 4.5rem;
+  width: 3.5rem;
   height: auto;
   margin: 0 auto;
 }
-.lb-shield-brand {
-  margin-top: 0.4rem;
-  font-size: 0.6rem;
-  font-weight: 800;
-  letter-spacing: 0.3em;
-  color: hsl(var(--foreground) / 0.75);
-}
 .lb-shield-title {
-  margin-top: 1.1rem;
-  font-size: 1.2rem;
-  font-weight: 700;
-  line-height: 1.3;
+  margin-top: 0.9rem;
+  font-size: 1.1rem;
+  font-weight: 600;
+  line-height: 1.4;
   color: hsl(var(--foreground));
 }
 .lb-shield-text {
-  margin-top: 0.55rem;
-  font-size: 0.875rem;
-  line-height: 1.65;
-  color: hsl(var(--foreground) / 0.65);
+  margin-top: 0.5rem;
+  font-size: 0.85rem;
+  line-height: 1.75;
+  color: hsl(var(--foreground) / 0.6);
 }
 .lb-shield-button {
   display: block;
   margin-top: 1.25rem;
   width: 100%;
   border-radius: 9999px;
-  background: hsl(var(--berry));
-  padding: 0.8rem 1rem;
-  font-size: 0.9rem;
+  background: hsl(var(--berry) / 0.1);
+  padding: 0.75rem 1rem;
+  font-size: 0.875rem;
   font-weight: 600;
-  color: #fff;
+  color: hsl(var(--berry-deep));
   transition: background-color 150ms ease;
 }
 .lb-shield-button:hover {
-  background: hsl(var(--berry-deep));
+  background: hsl(var(--berry) / 0.18);
 }
 /* Printing the shop (or "Save as PDF") gives the shield and nothing else. */
 @media print {
@@ -569,7 +594,8 @@ html.lb-shield:not(.admin-theme) [style*="background-image"] {
     min-height: 90vh;
     background: #fff;
   }
-  html:not(.admin-theme) .lb-shield-button {
+  html:not(.admin-theme) .lb-shield-button,
+  html:not(.admin-theme) .lb-shield-close {
     display: none !important;
   }
 }

@@ -1,4 +1,5 @@
 import { useLanguage } from "@/i18n";
+import { X } from "lucide-react";
 import { BrandButterfly } from "@/components/ui/BrandButterfly";
 import { hideShield } from "@/lib/protectMedia";
 
@@ -19,18 +20,25 @@ export function ScreenShield() {
       dir={ar ? "rtl" : "ltr"}
       role="dialog"
       aria-modal="true"
-      aria-label={ar ? "الصور محمية" : "Photos are protected"}
+      aria-label={ar ? "صورنا خاصة بمتجرنا" : "Our photos stay in the shop"}
       onClick={() => hideShield(true)}
       data-testid="screen-shield"
     >
       <div className="lb-shield-card">
+        <button
+          type="button"
+          className="lb-shield-close"
+          aria-label={ar ? "إغلاق" : "Close"}
+          data-testid="button-shield-close"
+        >
+          <X aria-hidden="true" />
+        </button>
         <BrandButterfly className="lb-shield-logo" />
-        <p className="lb-shield-brand">LUCERNE BOUTIQUE</p>
-        <h2 className="lb-shield-title">{ar ? "صورنا محمية" : "Our photos are protected"}</h2>
+        <h2 className="lb-shield-title">{ar ? "صورنا خاصة بمتجرنا" : "Our photos stay in the shop"}</h2>
         <p className="lb-shield-text">
           {ar
-            ? "تصوير الشاشة وحفظ الصور غير متاح في المتجر. لمشاركة قطعة أعجبتك انسخي رقم المنتج من صفحتها، أو أرسلي رابط الصفحة."
-            : "Screenshots and saving photos are turned off in our shop. To share a piece you like, copy its product number from its page, or send the page link."}
+            ? "نعتذر منكِ، حفظ الصور وتصوير الشاشة غير متاحين هنا حفاظاً على صور قطعنا. إذا أعجبتك قطعة، انسخي رقم المنتج أو شاركي رابط الصفحة، ويسعدنا خدمتك دائماً."
+            : "Sorry about that. Saving photos and screenshots aren't available here, so our pieces stay safe. Love something? Copy its product number or share the page link. We're always happy to help."}
         </p>
         <button type="button" className="lb-shield-button" data-testid="button-shield-continue">
           {ar ? "متابعة التسوق" : "Continue shopping"}
