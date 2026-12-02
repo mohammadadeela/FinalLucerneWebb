@@ -4,7 +4,7 @@
 // How it works:
 //   1. Every response the server sends to a shopper (JSON, HTML, XML) is scanned. Each
 //      address of a stored photo or video is swapped for a protected address:
-//          /api/m/<token>/800.webp
+//          /pm/<token>/800.webp
 //      The token is the real address, encrypted with a key only the server has. Nobody
 //      can turn a protected address back into the real one.
 //   2. /api/m/<token>/<file> answers with the photo or video with the Lucerne watermark
@@ -31,7 +31,12 @@ import { buildWatermarkSvg } from "./watermark";
 
 const execFileAsync = promisify(execFile);
 
-export const PROTECTED_PREFIX = "/api/m/";
+export const PROTECTED_PREFIX = "/pm/";
+/** The address used by the first version; still answered so pages already open keep working. */
+const OLD_PROTECTED_PREFIX = "/api/m/";
+
+/** Emergency switch: MEDIA_PROTECT=off in .env sends the plain addresses again (as before this feature). */
+const ENABLED = !/^(off|0|false|no)$/i.test(String(process.env.MEDIA_PROTECT || "").trim());
 /** Header sent by the admin pages; with a staff session it means "send real addresses". */
 export const AREA_HEADER = "x-lucerne-area";
 
@@ -154,11 +159,13 @@ export function protectText(text: string, origin = ""): string {
       // sealed with its full path so it turns back into exactly the same address.
       const kind = kindOfPath(file) || (folder === "images" ? "image" : "video");
       const source = `r:media/${folder}/${id}/${file}`;
-      if (kind === "video") warmVideo(source);
+      if (kind === "image") noteImage(source);
       return `${origin}${PROTECTED_PREFIX}${sealSource(source)}/${fileFor(kind)}`;
     }
-    if (folder === "images") return `${origin}${PROTECTED_PREFIX}${sealSource(`i:${id}`)}/${file}`;
-    if (file === "video.mp4") warmVideo(`v:${id}`);
+    if (folder === "images") {
+      noteImage(`i:${id}`);
+      return `${origin}${PROTECTED_PREFIX}${sealSource(`i:${id}`)}/${file}`;
+    }
     return `${origin}${PROTECTED_PREFIX}${sealSource(`v:${id}`)}/${file}`;
   });
 
@@ -166,7 +173,7 @@ export function protectText(text: string, origin = ""): string {
     const kind = kindOfPath(rest);
     if (!kind) return all;
     const source = `r:${rest}`;
-    if (kind === "video") warmVideo(source);
+    if (kind === "image") noteImage(source);
     return `${origin}${PROTECTED_PREFIX}${sealSource(source)}/${fileFor(kind)}`;
   });
 
@@ -174,7 +181,7 @@ export function protectText(text: string, origin = ""): string {
     const kind = kindOfPath(rest);
     if (!kind) return all;
     const source = `c:${rest}`;
-    if (kind === "video") warmVideo(source);
+    if (kind === "image") noteImage(source);
     return `${origin}${PROTECTED_PREFIX}${sealSource(source)}/${fileFor(kind)}`;
   });
 
@@ -182,7 +189,7 @@ export function protectText(text: string, origin = ""): string {
     const kind = kindOfPath(rest);
     if (!kind || rest.includes("..")) return all;
     const source = `u:${rest}`;
-    if (kind === "video") warmVideo(source);
+    if (kind === "image") noteImage(source);
     return `${lead}${origin}${PROTECTED_PREFIX}${sealSource(source)}/${fileFor(kind)}`;
   });
 
@@ -201,11 +208,11 @@ function realUrl(source: string, file: string): string | null {
   return null;
 }
 
-const PROTECTED_IN_TEXT = /(?:https?:\/\/[^\/\s"'<>]+)?\/api\/m\/([A-Za-z0-9_-]{40,1200})\/([A-Za-z0-9._-]+)/g;
+const PROTECTED_IN_TEXT = /(?:https?:\/\/[^\/\s"'<>]+)?\/(?:pm|api\/m)\/([A-Za-z0-9_-]{40,1200})\/([A-Za-z0-9._-]+)/g;
 
 /** Turns protected addresses inside a text back into the real ones. */
 export function unprotectText(text: string): string {
-  if (!text || !text.includes(PROTECTED_PREFIX)) return text;
+  if (!text || !(text.includes(PROTECTED_PREFIX) || text.includes(OLD_PROTECTED_PREFIX))) return text;
   return text.replace(PROTECTED_IN_TEXT, (all, token: string, file: string) => {
     const source = openToken(token);
     if (!source) return all;
@@ -271,20 +278,30 @@ async function writeAtomic(file: string, data: Buffer): Promise<void> {
 
 const FETCH_LIMIT = 300 * 1024 * 1024;
 
-async function fetchBuffer(url: string): Promise<Buffer | null> {
+async function fetchOnce(url: string): Promise<Buffer | null | "retry"> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 30_000);
+  const timer = setTimeout(() => controller.abort(), 15_000);
   try {
-    const response = await fetch(url, { signal: controller.signal });
-    if (!response.ok) return null;
+    const response = await fetch(url, { signal: controller.signal, headers: { "user-agent": "LucerneMediaProtect/1.0" } });
+    if (response.status === 404 || response.status === 403) return null;
+    if (!response.ok) return "retry";
     const length = Number(response.headers.get("content-length") || 0);
     if (length > FETCH_LIMIT) return null;
     return Buffer.from(await response.arrayBuffer());
   } catch {
-    return null;
+    return "retry";
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** Reads a stored file. A network hiccup is tried a second time; a missing file is not. */
+async function fetchBuffer(url: string): Promise<Buffer | null> {
+  const first = await fetchOnce(url);
+  if (first !== "retry") return first;
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  const second = await fetchOnce(url);
+  return second === "retry" ? null : second;
 }
 
 function uploadsPath(rest: string): string | null {
@@ -398,11 +415,12 @@ export async function burnWatermark(
 
   return format === "jpeg"
     ? pipeline.flatten({ background: "#ffffff" }).jpeg({ quality, mozjpeg: true }).toBuffer()
-    : pipeline.webp({ quality, effort: 4, smartSubsample: true }).toBuffer();
+    : pipeline.webp({ quality, effort: 2, smartSubsample: true }).toBuffer();
 }
 
-/* Only a few photos are worked on at once, so a page full of new photos cannot swamp the server. */
-const MAX_IMAGE_JOBS = 3;
+/* Only a few photos are worked on at once, so a page full of new photos cannot swamp the
+   server. A shopper waiting for a photo always goes before the background warm-up. */
+const MAX_IMAGE_JOBS = Math.max(2, Math.min(6, os.cpus().length));
 let imageJobs = 0;
 const imageWaiters: (() => void)[] = [];
 async function withImageSlot<T>(task: () => Promise<T>): Promise<T> {
@@ -416,6 +434,54 @@ async function withImageSlot<T>(task: () => Promise<T>): Promise<T> {
   }
 }
 
+/* ───────────────────────────── Background warm-up ─────────────────────────────
+   Every photo whose address is sent to a shopper is prepared ahead of time, quietly:
+   one at a time, and only while no shopper is waiting for a photo. The sizes the shop
+   pages show first (cards) are done for the whole catalogue before the large ones. */
+const WARM_FIRST = ["blur.webp", "400.webp", "800.webp"];
+const WARM_LATER = ["1200.webp"];
+const notedImages = new Set<string>();
+const warmFirst: string[] = [];
+const warmLater: string[] = [];
+let warming = false;
+
+function noteImage(source: string): void {
+  if (notedImages.has(source) || notedImages.size > 60000) return;
+  notedImages.add(source);
+  warmFirst.push(source);
+  warmLater.push(source);
+  if (!warming) void runWarmQueue();
+}
+
+async function runWarmQueue(): Promise<void> {
+  if (warming) return;
+  warming = true;
+  const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+  try {
+    await pause(3000);
+    let done = 0;
+    while (warmFirst.length || warmLater.length) {
+      const first = warmFirst.length > 0;
+      const source = first ? warmFirst.shift()! : warmLater.shift()!;
+      for (const file of first ? WARM_FIRST : WARM_LATER) {
+        // Shoppers first: wait while any of their photos is being prepared.
+        while (imageJobs > 0 || imageWaiters.length > 0) await pause(250);
+        const target = cacheFile(source, file);
+        if (await exists(target)) continue;
+        await protectedImage(source, file);
+        done++;
+        if (done % 200 === 0) console.log(`[media-protect] warm-up: ${done} photos prepared, ${warmFirst.length + warmLater.length} to go`);
+        await pause(30);
+      }
+    }
+    if (done > 0) console.log(`[media-protect] warm-up finished: ${done} photos prepared`);
+  } catch (err: any) {
+    console.error("[media-protect] warm-up stopped:", err?.message || err);
+  } finally {
+    warming = false;
+  }
+}
+
 const imageInFlight = new Map<string, Promise<string | null>>();
 
 /** Makes (once) and returns the path of the watermarked photo. */
@@ -426,7 +492,9 @@ function protectedImage(source: string, file: string): Promise<string | null> {
 
   const job = (async () => {
     if (await exists(target)) return target;
-    return withImageSlot(async () => {
+    // The tiny placeholder is no work at all: it never waits behind real photos.
+    const run = file === "blur.webp" ? <T,>(task: () => Promise<T>) => task() : withImageSlot;
+    return run(async () => {
       if (await exists(target)) return target;
 
       // Poster of a video
@@ -590,9 +658,12 @@ async function encodeProtectedVideo(source: string, target: string): Promise<voi
     await fs.promises.writeFile(markFile, await markPng(Math.max(80, Math.round(width * VIDEO_MARK_SHARE))));
 
     const out = path.join(temp, "out.mp4");
+    // Lowest priority and a single thread: preparing a video must never slow the shop down.
     await execFileAsync(
-      "ffmpeg",
+      "nice",
       [
+        "-n", "19",
+        "ffmpeg",
         "-i", input,
         "-i", markFile,
         "-filter_complex", "[0:v][1:v]overlay=(W-w)/2:(H-h)/2:format=auto,scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p[v]",
@@ -605,7 +676,7 @@ async function encodeProtectedVideo(source: string, target: string): Promise<voi
         "-profile:v", "main",
         "-pix_fmt", "yuv420p",
         "-movflags", "+faststart",
-        "-threads", "2",
+        "-threads", "1",
         "-y", out,
       ],
       { maxBuffer: 16 * 1024 * 1024 },
@@ -644,7 +715,7 @@ function sendCached(res: Response, file: string, name: string) {
       etag: true,
     },
     (err) => {
-      if (err && !res.headersSent) res.status(404).end();
+      if (err && !res.headersSent) res.status(404).set("Cache-Control", "no-store").end();
     },
   );
 }
@@ -682,18 +753,22 @@ async function relayVideo(req: Request, res: Response, source: string): Promise<
 
 /**
  * Call once, after the body parsers and before the routes.
- *  - GET /api/m/<token>/<file>  → the watermarked photo or video
+ *  - GET /pm/<token>/<file>  → the watermarked photo or video
  *  - request bodies: protected addresses are turned back into the real ones
  *  - responses to shoppers: real addresses are swapped for protected ones
  */
 export function installMediaProtection(app: Express): void {
   fs.promises.mkdir(CACHE_DIR, { recursive: true }).catch(() => {});
 
-  app.get(`${PROTECTED_PREFIX}:token/:file`, async (req: Request, res: Response) => {
+  // A photo that could not be prepared this time must not be remembered as missing by a
+  // browser or a CDN: the next request tries again.
+  const notFound = (res: Response) => res.status(404).set("Cache-Control", "no-store").end();
+
+  const serve = async (req: Request, res: Response) => {
     try {
       const file = String(req.params.file || "");
       const source = openToken(String(req.params.token || ""));
-      if (!source || !(IMAGE_FILES.has(file) || VIDEO_FILES.has(file))) return res.status(404).end();
+      if (!source || !(IMAGE_FILES.has(file) || VIDEO_FILES.has(file))) return notFound(res);
 
       if (file === "video.mp4") {
         const target = cacheFile(source, file);
@@ -706,13 +781,28 @@ export function installMediaProtection(app: Express): void {
       }
 
       const ready = await protectedImage(source, file);
-      if (!ready) return res.status(404).end();
+      if (!ready) return notFound(res);
       return sendCached(res, ready, file);
     } catch (err: any) {
       console.error("[media-protect] request failed:", err?.message || err);
-      if (!res.headersSent) res.status(500).end();
+      if (!res.headersSent) res.status(500).set("Cache-Control", "no-store").end();
     }
-  });
+  };
+  app.get(`${PROTECTED_PREFIX}:token/:file`, serve);
+  app.get(`${OLD_PROTECTED_PREFIX}:token/:file`, serve);
+
+  if (!ENABLED) {
+    console.warn("[media-protect] switched OFF (MEDIA_PROTECT=off): shoppers receive the plain photo addresses");
+  } else {
+    // Shortly after start, look at the catalogue the way a shopper would, so the background
+    // warm-up begins on its own instead of waiting for the first visitor.
+    const port = parseInt(process.env.PORT || "5000", 10);
+    setTimeout(() => {
+      for (const route of ["/api/products", "/api/categories", "/api/subcategories", "/api/site-settings"]) {
+        fetch(`http://127.0.0.1:${port}${route}`).then((r) => r.arrayBuffer()).catch(() => {});
+      }
+    }, 20_000).unref?.();
+  }
 
   app.use((req: Request, res: Response, next: NextFunction) => {
     // 1. Incoming: nothing protected may reach a route or the database.
@@ -724,7 +814,7 @@ export function installMediaProtection(app: Express): void {
     const originalSend = res.send.bind(res);
     res.send = ((body?: any) => {
       try {
-        if (typeof body === "string" && body.length > 20 && !wantsRealMedia(req)) {
+        if (ENABLED && typeof body === "string" && body.length > 20 && !wantsRealMedia(req)) {
           const type = String(res.getHeader("Content-Type") || "").toLowerCase();
           const isJson = type.includes("json");
           const isPage = !type || type.includes("html") || type.includes("xml");

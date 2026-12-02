@@ -12,11 +12,11 @@ function isR2MediaUrl(url: string): boolean {
 }
 
 /**
- * Photos and videos reach shoppers under protected addresses (/api/m/<token>/<file>):
+ * Photos and videos reach shoppers under protected addresses (/pm/<token>/<file>):
  * the watermark is burned into the file and the real address is hidden
  * (see server/mediaProtect.ts). They come in the same sizes as the stored photos.
  */
-const PROTECTED_MEDIA = /\/api\/m\/[A-Za-z0-9_-]{40,}\/[A-Za-z0-9._-]+$/;
+const PROTECTED_MEDIA = /\/(?:pm|api\/m)\/[A-Za-z0-9_-]{40,}\/[A-Za-z0-9._-]+$/;
 
 export function isProtectedMediaUrl(url: string | null | undefined): boolean {
   return !!url && PROTECTED_MEDIA.test(url);
