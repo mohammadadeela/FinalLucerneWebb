@@ -1,43 +1,119 @@
-import { useEffect, useRef, type VideoHTMLAttributes } from "react";
+import { useEffect, useRef, type RefObject, type VideoHTMLAttributes } from "react";
 
 type AutoplayVideoProps = VideoHTMLAttributes<HTMLVideoElement>;
 
 /**
- * A <video> wrapper that reliably autoplays on mobile browsers.
+ * Keeps a silent, looping video playing — on the first visit too.
  *
- * Symptom this fixes: on first visit (mobile Safari/Chrome), hero/home
- * videos would render a blank frame or "broken video" icon instead of
- * playing, and would only start working after navigating away and back.
+ * A plain `autoPlay` attribute is not enough:
+ *   - React does not reliably write `muted` into the page, and browsers only autoplay a
+ *     video they can see is muted; so it is set on the element itself.
+ *   - Our video addresses arrive after the first paint (they come from the API), and some
+ *     phone browsers look at `autoPlay` only once.
+ *   - A phone in power-saving mode refuses to start a video until the first touch.
+ *   - A slow connection can make the first attempt fail, which leaves a "broken video"
+ *     picture for good unless the video is asked for again.
  *
- * Root cause: our video sources are only known once site settings/data
- * finish loading from the API, so the <video> element's `src` is set
- * asynchronously after the initial render rather than being present in
- * the very first paint. Some mobile browsers evaluate the native
- * `autoPlay` attribute once and don't retry when `src` shows up later —
- * so the element sits there loaded but never actually playing. Once the
- * file is cached by the browser (e.g. after navigating back), a fresh
- * mount autoplays immediately, which is why it "fixes itself" on the
- * second visit.
- *
- * Fix: keep a ref to the element and explicitly call `.load()` / `.play()`
- * whenever `src` changes, forcing the browser to attempt playback instead
- * of relying purely on the attribute.
+ * So the video is started again at every chance: when it has data, when it comes into
+ * view, when the tab comes back, at the shopper's first touch, after a failed load (a few
+ * times, with a growing wait), and whenever it stops although it should be playing.
  */
-export function AutoplayVideo({ src, ...props }: AutoplayVideoProps) {
-  const ref = useRef<HTMLVideoElement>(null);
-
+export function useAutoplay(ref: RefObject<HTMLVideoElement>, src: string | undefined | null) {
   useEffect(() => {
     const vid = ref.current;
     if (!vid || !src) return;
-    vid.load();
-    const playPromise = vid.play();
-    if (playPromise && typeof playPromise.catch === "function") {
-      playPromise.catch(() => {
-        // Autoplay can still be blocked in rare cases (e.g. low power mode);
-        // fail silently since the poster image remains visible.
-      });
+
+    let stopped = false;
+    let inView = true;
+    let failures = 0;
+    let lastResume = 0;
+    const timers: number[] = [];
+    const later = (fn: () => void, ms: number) => { timers.push(window.setTimeout(() => { if (!stopped) fn(); }, ms)); };
+
+    vid.muted = true;
+    vid.defaultMuted = true;
+    vid.loop = true;
+    vid.playsInline = true;
+    vid.setAttribute("muted", "");
+    vid.setAttribute("playsinline", "");
+    vid.setAttribute("webkit-playsinline", "");
+
+    const tryPlay = () => {
+      if (stopped || !vid.isConnected) return;
+      if (!vid.paused && !vid.ended) return;
+      try {
+        const attempt = vid.play();
+        if (attempt && typeof attempt.catch === "function") attempt.catch(() => {});
+      } catch {
+        /* the browser said no for now; the next chance will try again */
+      }
+    };
+
+    const onError = () => {
+      if (failures >= 6) return;
+      failures++;
+      later(() => { vid.load(); tryPlay(); }, 700 * failures);
+    };
+    const onEnded = () => { try { vid.currentTime = 0; } catch { /* not seekable yet */ } tryPlay(); };
+    // Stopped by the browser (tab was hidden, power saving, memory): start again when it may.
+    const onPause = () => {
+      if (!inView || document.visibilityState !== "visible") return;
+      const now = Date.now();
+      if (now - lastResume < 1500) return;
+      lastResume = now;
+      later(tryPlay, 350);
+    };
+    const onVisible = () => { if (document.visibilityState === "visible") tryPlay(); };
+    const onGesture = () => tryPlay();
+
+    vid.addEventListener("loadeddata", tryPlay);
+    vid.addEventListener("canplay", tryPlay);
+    vid.addEventListener("error", onError);
+    vid.addEventListener("ended", onEnded);
+    vid.addEventListener("pause", onPause);
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("pageshow", onVisible);
+    window.addEventListener("focus", onVisible);
+    const gestures = ["touchstart", "pointerdown", "scroll", "keydown"] as const;
+    gestures.forEach((type) => window.addEventListener(type, onGesture, { passive: true }));
+
+    let observer: IntersectionObserver | undefined;
+    if ("IntersectionObserver" in window) {
+      observer = new IntersectionObserver(
+        (entries) => {
+          inView = entries.some((entry) => entry.isIntersecting);
+          if (inView) tryPlay();
+        },
+        { threshold: 0.01 },
+      );
+      observer.observe(vid);
     }
-  }, [src]);
+
+    tryPlay();
+    later(tryPlay, 600);
+    later(tryPlay, 2500);
+
+    return () => {
+      stopped = true;
+      timers.forEach((timer) => window.clearTimeout(timer));
+      observer?.disconnect();
+      vid.removeEventListener("loadeddata", tryPlay);
+      vid.removeEventListener("canplay", tryPlay);
+      vid.removeEventListener("error", onError);
+      vid.removeEventListener("ended", onEnded);
+      vid.removeEventListener("pause", onPause);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("pageshow", onVisible);
+      window.removeEventListener("focus", onVisible);
+      gestures.forEach((type) => window.removeEventListener(type, onGesture));
+    };
+  }, [ref, src]);
+}
+
+/** A <video> that always plays: silent, looping, inline, started again whenever it stops. */
+export function AutoplayVideo({ src, ...props }: AutoplayVideoProps) {
+  const ref = useRef<HTMLVideoElement>(null);
+  useAutoplay(ref, src);
 
   return (
     <video
@@ -48,6 +124,7 @@ export function AutoplayVideo({ src, ...props }: AutoplayVideoProps) {
       muted
       loop
       playsInline
+      preload="auto"
       {...props}
     />
   );

@@ -22,6 +22,11 @@ export function isProtectedMediaUrl(url: string | null | undefined): boolean {
   return !!url && PROTECTED_MEDIA.test(url);
 }
 
+/** A video relayed as stored (its watermarked copy is still being prepared): the on-screen mark is drawn over it. */
+export function isUnmarkedMediaUrl(url: string | null | undefined): boolean {
+  return !!url && (!PROTECTED_MEDIA.test(url) || /\/raw\.mp4$/i.test(url));
+}
+
 /** True when the photo has ready-made 400 / 800 / 1200 sizes (used to build srcSet). */
 export function hasImageSizes(url: string | null | undefined): boolean {
   if (!url) return false;
@@ -188,7 +193,8 @@ export function getVideoPosterUrl(url: string | null | undefined): string | unde
   if (!url) return undefined;
 
   if (isProtectedMediaUrl(url)) {
-    return /\/video\.mp4$/i.test(url) ? url.replace(/\/video\.mp4$/i, "/video.jpg") : undefined;
+    // video.mp4 is the watermarked copy, raw.mp4 the stored video relayed while that copy is prepared.
+    return /\/(?:video|raw)\.mp4$/i.test(url) ? url.replace(/\/(?:video|raw)\.mp4$/i, "/video.jpg") : undefined;
   }
 
   if (isR2MediaUrl(url)) {

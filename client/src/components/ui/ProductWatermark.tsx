@@ -1,4 +1,4 @@
-import { isProtectedMediaUrl } from "@/lib/utils";
+import { isUnmarkedMediaUrl } from "@/lib/utils";
 
 /**
  * The on-screen Lucerne mark laid over a photo or video.
@@ -21,7 +21,7 @@ export function ProductWatermark({
 }) {
   const inAdmin =
     typeof document !== "undefined" && document.documentElement.classList.contains("admin-theme");
-  if (!inAdmin && (!src || isProtectedMediaUrl(src))) return null;
+  if (!inAdmin && (!src || !isUnmarkedMediaUrl(src))) return null;
 
   // All sizes use container-relative units so they scale with the card,
   // not the viewport — this fixes the "too big on small mobile cards" issue.

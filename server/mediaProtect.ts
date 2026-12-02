@@ -50,7 +50,19 @@ const VIDEO_MARK_SHARE = 0.22;
 
 const IMAGE_WIDTHS: Record<string, number> = { "main.webp": 1600, "1200.webp": 1200, "800.webp": 800, "400.webp": 400 };
 const IMAGE_FILES = new Set([...Object.keys(IMAGE_WIDTHS), "blur.webp"]);
-const VIDEO_FILES = new Set(["video.mp4", "video.jpg", "poster.webp"]);
+const VIDEO_FILES = new Set(["video.mp4", "raw.mp4", "video.jpg", "poster.webp"]);
+/**
+ * A video has two addresses, and which one a shopper is given is decided when the page
+ * data is sent:
+ *   video.mp4 — the watermarked copy (given once that copy exists; cached for good)
+ *   raw.mp4   — the video as stored, relayed through the server (given while the
+ *               watermarked copy is still being prepared; never cached)
+ * One address never changes what it plays halfway through: a browser fetches a video in
+ * pieces, and pieces of two different files would break the playback.
+ */
+const RAW_VIDEO = "raw.mp4";
+/** Long after the watermarked copy exists, a kept raw address plays that copy too. */
+const RAW_GRACE_MS = 30 * 60 * 1000;
 const VIDEO_EXT = /\.(mp4|webm|mov|m4v|avi|mkv)(?:$|[?#])/i;
 const IMAGE_EXT = /\.(webp|jpe?g|png|gif|avif|heic|heif)(?:$|[?#])/i;
 
@@ -132,8 +144,9 @@ function buildPatterns() {
 }
 let patterns: ReturnType<typeof buildPatterns> | null = null;
 
-function fileFor(kind: "image" | "video"): string {
-  return kind === "video" ? "video.mp4" : "main.webp";
+function fileFor(kind: "image" | "video", source?: string): string {
+  if (kind === "image") return "main.webp";
+  return source ? videoFileFor(source) : "video.mp4";
 }
 
 function kindOfPath(value: string): "image" | "video" | null {
@@ -160,13 +173,14 @@ export function protectText(text: string, origin = ""): string {
       const kind = kindOfPath(file) || (folder === "images" ? "image" : "video");
       const source = `r:media/${folder}/${id}/${file}`;
       if (kind === "image") noteImage(source);
-      return `${origin}${PROTECTED_PREFIX}${sealSource(source)}/${fileFor(kind)}`;
+      return `${origin}${PROTECTED_PREFIX}${sealSource(source)}/${fileFor(kind, source)}`;
     }
     if (folder === "images") {
       noteImage(`i:${id}`);
       return `${origin}${PROTECTED_PREFIX}${sealSource(`i:${id}`)}/${file}`;
     }
-    return `${origin}${PROTECTED_PREFIX}${sealSource(`v:${id}`)}/${file}`;
+    const name = file === "video.mp4" ? videoFileFor(`v:${id}`) : file;
+    return `${origin}${PROTECTED_PREFIX}${sealSource(`v:${id}`)}/${name}`;
   });
 
   out = out.replace(p.r2Other, (all, rest: string) => {
@@ -174,7 +188,7 @@ export function protectText(text: string, origin = ""): string {
     if (!kind) return all;
     const source = `r:${rest}`;
     if (kind === "image") noteImage(source);
-    return `${origin}${PROTECTED_PREFIX}${sealSource(source)}/${fileFor(kind)}`;
+    return `${origin}${PROTECTED_PREFIX}${sealSource(source)}/${fileFor(kind, source)}`;
   });
 
   out = out.replace(p.cloudinary, (all, rest: string) => {
@@ -182,7 +196,7 @@ export function protectText(text: string, origin = ""): string {
     if (!kind) return all;
     const source = `c:${rest}`;
     if (kind === "image") noteImage(source);
-    return `${origin}${PROTECTED_PREFIX}${sealSource(source)}/${fileFor(kind)}`;
+    return `${origin}${PROTECTED_PREFIX}${sealSource(source)}/${fileFor(kind, source)}`;
   });
 
   out = out.replace(p.uploads, (all, lead: string, rest: string) => {
@@ -190,7 +204,7 @@ export function protectText(text: string, origin = ""): string {
     if (!kind || rest.includes("..")) return all;
     const source = `u:${rest}`;
     if (kind === "image") noteImage(source);
-    return `${lead}${origin}${PROTECTED_PREFIX}${sealSource(source)}/${fileFor(kind)}`;
+    return `${lead}${origin}${PROTECTED_PREFIX}${sealSource(source)}/${fileFor(kind, source)}`;
   });
 
   return out;
@@ -201,7 +215,7 @@ function realUrl(source: string, file: string): string | null {
   const kind = source[0];
   const rest = source.slice(2);
   if (kind === "i") return `${r2Base()}/media/images/${rest}/${IMAGE_FILES.has(file) ? file : "main.webp"}`;
-  if (kind === "v") return `${r2Base()}/media/videos/${rest}/${VIDEO_FILES.has(file) ? file : "video.mp4"}`;
+  if (kind === "v") return `${r2Base()}/media/videos/${rest}/${VIDEO_FILES.has(file) && file !== RAW_VIDEO ? file : "video.mp4"}`;
   if (kind === "r") return `${r2Base()}/${rest}`;
   if (kind === "c") return `https://res.cloudinary.com/${rest}`;
   if (kind === "u") return `/uploads/${rest}`;
@@ -601,6 +615,36 @@ const videoState = new Map<string, "queued" | "ready" | "failed">();
 const videoRetryAt = new Map<string, number>();
 let videoWorking = false;
 
+/** When the watermarked copy of a video became available (0 = not yet known to exist). */
+const videoReadyAt = new Map<string, number>();
+const videoCheckedAt = new Map<string, number>();
+
+function markVideoReady(source: string, at = Date.now()): void {
+  videoState.set(source, "ready");
+  if (!videoReadyAt.has(source)) videoReadyAt.set(source, at);
+}
+
+/** Does the watermarked copy exist? Asked while page data is being sent, so it must be quick. */
+function videoIsReady(source: string): boolean {
+  if (videoReadyAt.has(source)) return true;
+  const now = Date.now();
+  if (now - (videoCheckedAt.get(source) || 0) < 20_000) return false;
+  if (videoCheckedAt.size > 20000) videoCheckedAt.clear();
+  videoCheckedAt.set(source, now);
+  try {
+    const stat = fs.statSync(cacheFile(source, "video.mp4"));
+    if (stat.isFile() && stat.size > 0) {
+      markVideoReady(source, stat.mtimeMs);
+      return true;
+    }
+  } catch { /* not prepared yet */ }
+  return false;
+}
+
+function videoFileFor(source: string): string {
+  return videoIsReady(source) ? "video.mp4" : RAW_VIDEO;
+}
+
 function warmVideo(source: string): void {
   const state = videoState.get(source);
   if (state === "queued" || state === "ready") return;
@@ -619,7 +663,7 @@ async function runVideoQueue(): Promise<void> {
       try {
         const target = cacheFile(source, "video.mp4");
         if (!(await exists(target))) await encodeProtectedVideo(source, target);
-        videoState.set(source, "ready");
+        markVideoReady(source);
       } catch (err: any) {
         console.error("[media-protect] video failed:", err?.message || err);
         videoState.set(source, "failed");
@@ -727,6 +771,17 @@ function sendCached(res: Response, file: string, name: string) {
   );
 }
 
+/** The watermarked video under an address that must not be remembered (see RAW_VIDEO). */
+function sendUncached(res: Response, file: string) {
+  res.sendFile(
+    file,
+    { headers: { "Content-Type": "video/mp4", "Cache-Control": "no-store", "Cross-Origin-Resource-Policy": "same-site" }, dotfiles: "allow" },
+    (err) => {
+      if (err && !res.headersSent) res.status(404).set("Cache-Control", "no-store").end();
+    },
+  );
+}
+
 /** Relays the clean video while its watermarked copy is still being prepared. The address stays hidden. */
 async function relayVideo(req: Request, res: Response, source: string): Promise<void> {
   const location = cleanVideoLocation(source);
@@ -777,12 +832,18 @@ export function installMediaProtection(app: Express): void {
       const source = openToken(String(req.params.token || ""));
       if (!source || !(IMAGE_FILES.has(file) || VIDEO_FILES.has(file))) return notFound(res);
 
-      if (file === "video.mp4") {
-        const target = cacheFile(source, file);
-        if (await exists(target)) {
-          videoState.set(source, "ready");
-          return sendCached(res, target, file);
+      if (file === "video.mp4" || file === RAW_VIDEO) {
+        const target = cacheFile(source, "video.mp4");
+        const ready = videoIsReady(source) || (await exists(target) && (markVideoReady(source), true));
+        if (file === RAW_VIDEO) {
+          // The raw address keeps playing the stored video while its watermarked copy is being
+          // prepared and for a while after (a shopper may be in the middle of watching it).
+          const readySince = videoReadyAt.get(source) || 0;
+          if (ready && Date.now() - readySince > RAW_GRACE_MS) return sendUncached(res, target);
+          if (!ready) warmVideo(source);
+          return await relayVideo(req, res, source);
         }
+        if (ready) return sendCached(res, target, file);
         warmVideo(source);
         return await relayVideo(req, res, source);
       }

@@ -40,6 +40,7 @@ import { COLOR_FAMILIES, translateColorName } from "@/lib/colorFamilies";
 import { ProductCard } from "@/components/ui/ProductCard";
 import { ProductWatermark } from "@/components/ui/ProductWatermark";
 import { ProductNumber } from "@/components/ui/ProductNumber";
+import { useAutoplay } from "@/components/ui/AutoplayVideo";
 import {
 Dialog,
 DialogContent,
@@ -1348,13 +1349,11 @@ const [videoReady, setVideoReady] = useState(false);
 const [posterReady, setPosterReady] = useState(false);
 const blurPoster = blurCloudinaryUrl(poster);
 
-// Start playing immediately — no user interaction required
-useEffect(() => {
-const vid = videoRef.current;
-if (!vid) return;
-vid.preload = "auto";
-vid.play().catch(() => {});
-}, [url]);
+// Start playing immediately and keep playing (see useAutoplay). A thumbnail has no video
+// element at all: it shows the poster, so a product with several videos does not download
+// and play all of them at once.
+const showVideo = !isThumbnail || !poster;
+useAutoplay(videoRef, showVideo && !isThumbnail ? url : null);
 
 // Reset ready state when URL changes (color variant swap)
 useEffect(() => {
@@ -1394,13 +1393,14 @@ onError={() => setPosterReady(true)}
 )}
 
 {/* ── Video: always looping, always muted, zero controls ── */}
+{showVideo && (
 <video
 ref={videoRef}
 key={url}
 src={optimizeCloudinaryVideoUrl(url, isThumbnail ? 360 : 720)}
 poster={poster}
-preload="auto"
-autoPlay
+preload={isThumbnail ? "metadata" : "auto"}
+autoPlay={!isThumbnail}
 muted
 loop
 playsInline
@@ -1410,8 +1410,17 @@ videoReady || !poster ? "opacity-100" : "opacity-0"
 }`}
 style={{ pointerEvents: "none" }}
 onCanPlay={() => setVideoReady(true)}
+onPlaying={() => setVideoReady(true)}
 data-testid={isThumbnail ? "video-product-thumb" : "video-product-main"}
 />
+)}
+
+{/* ── Thumbnail: a small mark that this one is a video ── */}
+{isThumbnail && (
+<span className="absolute bottom-1 end-1 z-10 flex h-5 w-5 items-center justify-center rounded-full bg-black/60 text-white" aria-hidden="true">
+<svg viewBox="0 0 24 24" className="h-2.5 w-2.5 translate-x-[0.5px]" fill="currentColor"><path d="M8 5v14l11-7z" /></svg>
+</span>
+)}
 </div>
 );
 }
@@ -2139,13 +2148,14 @@ onClick: () => useCartDrawer.getState().setOpen(true),
 } as any);
 };
 
-// Derive the video item and its poster once
-const videoItem = allMedia.find((m) => m.type === "video");
-const videoPoster = videoItem ? ((videoItem as any).poster || getVideoPosterUrl(videoItem.url)) : undefined;
-
 const safeIdx = selectedImageIdx < allMedia.length ? selectedImageIdx : 0;
 const currentMedia = allMedia[safeIdx];
 const isVideoSelected = currentMedia?.type === "video";
+
+// The video in the main viewer: the one the shopper picked. While a photo is showing, the
+// product's first video is kept loaded behind it so it starts at once when picked.
+const videoItem = isVideoSelected ? currentMedia : allMedia.find((m) => m.type === "video");
+const videoPoster = videoItem ? ((videoItem as any).poster || getVideoPosterUrl(videoItem.url)) : undefined;
 const mainImgBlurSrc = blurCloudinaryUrl(
 currentMedia?.url || product.mainImage,
 );
