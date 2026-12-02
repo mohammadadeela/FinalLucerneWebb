@@ -1,6 +1,6 @@
 /* The Lucerne butterfly — the boutique's own mark, used wherever the storefront needs a butterfly. */
 
-const MARK_PATH = `M2685 2594 c-179 -27 -296 -59 -490 -136 -259 -103 -609 -284 -965
+export const MARK_PATH = `M2685 2594 c-179 -27 -296 -59 -490 -136 -259 -103 -609 -284 -965
 -501 -126 -77 -160 -104 -160 -124 0 -26 34 -12 158 65 434 269 823 464 1138
 571 167 57 252 73 379 75 100 1 115 -1 160 -25 105 -53 147 -157 126 -310 -15
 -115 -53 -252 -108 -389 -114 -287 -230 -468 -408 -638 -133 -127 -246 -199
@@ -33,16 +33,30 @@ export function LucerneMark({ className, style }: { className?: string; style?: 
   );
 }
 
-/** Full-colour butterfly (teal / blush / orchid wings), the same artwork as the product watermark. */
-export function BrandButterfly({ className }: { className?: string }) {
+/** The three colour fills behind the line (top wing, lower wing, the small leaf between them). */
+export const WING_FILLS = [
+  { id: "top", cx: 210, cy: 120, rx: 122, ry: 50, transform: "rotate(-42 246 132)", fill: "#97d5d4" },
+  { id: "lower", cx: 169, cy: 240, rx: 67, ry: 40, transform: "rotate(35 176 240)", fill: "#f4d3dc" },
+  { id: "leaf", cx: 156, cy: 200, rx: 40, ry: 15, transform: "rotate(13 160 196)", fill: "#f06ee8" },
+] as const;
+
+/** The black line of the butterfly, as drawn in the full-colour logo. */
+export function ButterflyLine() {
   return (
-    <svg viewBox="0 0 393 297" preserveAspectRatio="xMidYMid meet" className={className} aria-hidden="true">
-      <ellipse cx="210" cy="120" rx="122" ry="50" transform="rotate(-42 246 132)" fill="#97d5d4" />
-      <ellipse cx="169" cy="240" rx="67" ry="40" transform="rotate(35 176 240)" fill="#f4d3dc" />
-      <ellipse cx="156" cy="200" rx="40" ry="15" transform="rotate(13 160 196)" fill="#f06ee8" />
-      <g transform="translate(0,297) scale(0.1,-0.1)" fill="#1a1a1a" stroke="#1a1a1a" strokeWidth="18" strokeLinejoin="round">
-        <path d={MARK_PATH} />
-      </g>
+    <g transform="translate(0,297) scale(0.1,-0.1)" fill="#1a1a1a" stroke="#1a1a1a" strokeWidth="18" strokeLinejoin="round">
+      <path d={MARK_PATH} />
+    </g>
+  );
+}
+
+/** Full-colour butterfly (teal / blush / orchid wings), the same artwork as the product watermark. */
+export function BrandButterfly({ className, style }: { className?: string; style?: React.CSSProperties }) {
+  return (
+    <svg viewBox="0 0 393 297" preserveAspectRatio="xMidYMid meet" className={className} style={style} aria-hidden="true">
+      {WING_FILLS.map((w) => (
+        <ellipse key={w.id} cx={w.cx} cy={w.cy} rx={w.rx} ry={w.ry} transform={w.transform} fill={w.fill} />
+      ))}
+      <ButterflyLine />
     </svg>
   );
 }

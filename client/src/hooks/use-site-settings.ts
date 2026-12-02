@@ -99,6 +99,8 @@ export const defaultSettings: Record<string, string> = {
   exchange_window_days: "3",
 
   news_bar_enabled: "false",
+  // The butterfly that draws itself and flies to the logo when the shop is opened.
+  intro_animation_enabled: "true",
   news_bar_text_ar: "",
   news_bar_text_en: "",
 

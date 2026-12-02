@@ -16,6 +16,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { defaultSettings, getShippingZones, type ShippingZone } from "@/hooks/use-site-settings";
+import { LucerneMark } from "@/components/ui/BrandButterfly";
 
 interface PageSection {
   id: string;
@@ -2648,7 +2649,7 @@ function WhatsAppIcon({ className }: { className?: string }) {
 type QuickToggle = {
   key: string;
   icon: any;
-  group: "orders" | "auth" | "messages" | "account";
+  group: "orders" | "auth" | "messages" | "account" | "look";
   titleAr: string;
   titleEn: string;
   descAr: string;
@@ -2667,6 +2668,7 @@ const TOGGLE_GROUPS: { id: QuickToggle["group"]; labelAr: string; labelEn: strin
   { id: "auth", labelAr: "تسجيل الدخول والتسجيل", labelEn: "Sign-in & sign-up" },
   { id: "messages", labelAr: "الرسائل", labelEn: "Messages" },
   { id: "account", labelAr: "حساب العميلة", labelEn: "Customer account" },
+  { id: "look", labelAr: "واجهة الموقع", labelEn: "Storefront" },
 ];
 
 const QUICK_TOGGLES: QuickToggle[] = [
@@ -2768,6 +2770,15 @@ const QUICK_TOGGLES: QuickToggle[] = [
     titleEn: "Exchange Requests on Profile Page",
     descAr: "السماح للعميلات بطلب استبدال المنتجات (باستثناء الفساتين)",
     hiddenNoteAr: "سيُخفى زر \"طلب استبدال\" من صفحة الحساب",
+  },
+  {
+    key: "intro_animation_enabled",
+    group: "look",
+    icon: LucerneMark,
+    titleAr: "فراشة الافتتاح",
+    titleEn: "Opening butterfly animation",
+    descAr: "عند فتح الموقع ترسم فراشة الشعار نفسها ثم تطير وتحطّ في مكانها بجانب الاسم — مرة واحدة لكل زيارة. للمعاينة في أي وقت افتح الرابط: lucerne-boutique.com/?intro=1",
+    hiddenNoteAr: "سيُفتح الموقع مباشرة بدون فراشة الافتتاح",
   },
 ];
 

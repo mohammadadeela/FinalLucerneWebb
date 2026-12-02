@@ -573,3 +573,26 @@ html.lb-shield:not(.admin-theme) [style*="background-image"] {
     display: none !important;
   }
 }
+
+/* Opening animation (components/intro/ButterflyIntro): the header's butterfly stays out of sight
+   until the flying one lands on its place, then the whole logo gives a small dip under the
+   landing. The dip uses `translate`, so the logo's own centring transform is left alone. */
+html[data-lb-intro="on"] [data-intro-logo] {
+  opacity: 0;
+}
+html[data-lb-intro="landed"] [data-intro-lockup] {
+  animation: lb-intro-land 560ms cubic-bezier(0.3, 0.7, 0.2, 1) 130ms both;
+}
+@keyframes lb-intro-land {
+  0% { translate: 0 0; }
+  30% { translate: 0 1.5px; }
+  100% { translate: 0 0; }
+}
+/* A seasonal ornament on the logo (star, crescent) comes in just after the butterfly has landed. */
+html[data-lb-intro="landed"] [data-intro-logo] [data-testid="seasonal-logo-accent"] {
+  animation: lb-intro-accent 520ms ease-out 200ms both;
+}
+@keyframes lb-intro-accent {
+  from { opacity: 0; scale: 0.6; }
+  to { opacity: 1; scale: 1; }
+}

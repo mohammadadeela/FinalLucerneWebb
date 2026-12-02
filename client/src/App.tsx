@@ -28,6 +28,7 @@ import NotFound from "@/pages/not-found";
 import { SiInstagram } from "react-icons/si";
 import { X } from "lucide-react";
 import ChatBot from "@/components/ui/ChatBot";
+import { ButterflyIntro } from "@/components/intro/ButterflyIntro";
 
 import Home from "@/pages/Home";
 import AdminDashboard from "@/pages/admin/Dashboard";
@@ -472,6 +473,7 @@ function App() {
           <CartDrawer />
           <Toaster />
           <ScreenShield />
+          <ButterflyIntro />
         </TooltipProvider>
       </QueryClientProvider>
     </ErrorBoundary>

@@ -806,6 +806,7 @@ export function Navbar() {
               href="/"
               className="absolute left-1/2 -translate-x-1/2 lg:static lg:translate-x-0 flex flex-col items-center leading-none shrink-0"
               data-testid="link-logo"
+              data-intro-lockup
               aria-label="Lucerne Boutique"
             >
               <span className="flex items-end gap-1.5" dir="ltr">
@@ -815,7 +816,8 @@ export function Navbar() {
                 >
                   LUCERNE
                 </span>
-                <span className="relative inline-block -mb-0.5">
+                {/* data-intro-logo: where the opening animation's butterfly lands (see ButterflyIntro) */}
+                <span className="relative inline-block -mb-0.5" data-intro-logo>
                   <BrandButterfly className="h-7 w-auto sm:h-8" />
                   <SeasonalLogoAccent />
                 </span>
