@@ -153,7 +153,6 @@ export default function OurLocation() {
             <AutoplayVideo
               src={locationVideo}
               poster="/store-video-poster.jpg"
-              controls
               preload="auto"
               className="h-full w-full object-cover"
               style={{ objectPosition: locationVideoPosition }}

@@ -601,8 +601,10 @@ html[data-lb-intro="landed"] [data-intro-logo] [data-testid="seasonal-logo-accen
    glyph over it: the poster stays until the video is playing (see useAutoplay). */
 html:not(.admin-theme) video:not([controls])::-webkit-media-controls,
 html:not(.admin-theme) video:not([controls])::-webkit-media-controls-panel,
+html:not(.admin-theme) video:not([controls])::-webkit-media-controls-play-button,
 html:not(.admin-theme) video:not([controls])::-webkit-media-controls-start-playback-button,
-html:not(.admin-theme) video:not([controls])::-webkit-media-controls-overlay-play-button {
+html:not(.admin-theme) video:not([controls])::-webkit-media-controls-overlay-play-button,
+html:not(.admin-theme) video:not([controls])::-webkit-media-controls-enclosure {
   display: none !important;
   -webkit-appearance: none;
   opacity: 0 !important;

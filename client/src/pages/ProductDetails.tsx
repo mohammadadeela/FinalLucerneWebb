@@ -1349,11 +1349,9 @@ const [videoReady, setVideoReady] = useState(false);
 const [posterReady, setPosterReady] = useState(false);
 const blurPoster = blurCloudinaryUrl(poster);
 
-// Start playing immediately and keep playing (see useAutoplay). A thumbnail has no video
-// element at all: it shows the poster, so a product with several videos does not download
-// and play all of them at once.
-const showVideo = !isThumbnail || !poster;
-useAutoplay(videoRef, showVideo && !isThumbnail ? url : null);
+// Every product video — the main one and the small ones in the strip — starts by itself
+// and repeats for ever, with no touch needed and no icon over it (see useAutoplay).
+useAutoplay(videoRef, url);
 
 // Reset ready state when URL changes (color variant swap)
 useEffect(() => {
@@ -1393,14 +1391,13 @@ onError={() => setPosterReady(true)}
 )}
 
 {/* ── Video: always looping, always muted, zero controls ── */}
-{showVideo && (
 <video
 ref={videoRef}
 key={url}
 src={optimizeCloudinaryVideoUrl(url, isThumbnail ? 360 : 720)}
 poster={poster}
-preload={isThumbnail ? "metadata" : "auto"}
-autoPlay={!isThumbnail}
+preload="auto"
+autoPlay
 muted
 loop
 playsInline
@@ -1413,14 +1410,6 @@ onCanPlay={() => setVideoReady(true)}
 onPlaying={() => setVideoReady(true)}
 data-testid={isThumbnail ? "video-product-thumb" : "video-product-main"}
 />
-)}
-
-{/* ── Thumbnail: a small mark that this one is a video ── */}
-{isThumbnail && (
-<span className="absolute bottom-1 end-1 z-10 flex h-5 w-5 items-center justify-center rounded-full bg-black/60 text-white" aria-hidden="true">
-<svg viewBox="0 0 24 24" className="h-2.5 w-2.5 translate-x-[0.5px]" fill="currentColor"><path d="M8 5v14l11-7z" /></svg>
-</span>
-)}
 </div>
 );
 }
