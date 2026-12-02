@@ -1,6 +1,5 @@
 import { useLanguage } from "@/i18n";
 import { CartDrawer } from "@/components/cart/CartDrawer";
-import { ScreenShield } from "@/components/ui/ScreenShield";
 import { Switch, Route, useLocation } from "wouter";
 import { useState, useEffect, useLayoutEffect, useRef, lazy, Suspense, Component, type ReactNode } from "react";
 import { queryClient } from "./lib/queryClient";
@@ -472,7 +471,6 @@ function App() {
           <InstagramButton dismissed={igDismissed} onDismiss={handleIgDismiss} />
           <CartDrawer />
           <Toaster />
-          <ScreenShield />
           <ButterflyIntro />
         </TooltipProvider>
       </QueryClientProvider>

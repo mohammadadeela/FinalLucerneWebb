@@ -480,147 +480,15 @@ html:not(.admin-theme) video:not([controls]) {
   pointer-events: none;
 }
 
-/* ── Screenshot shield ───────────────────────────────────────────────────────
-   Covers the shop while a screenshot key is pressed, while the shopper is in another
-   window, and when the page is printed. Shown by the "lb-shield" class that
-   lib/protectMedia.ts puts on <html>; the markup is <ScreenShield />. Never in admin. */
-#lb-screen-shield {
-  display: none;
-}
-html.lb-shield:not(.admin-theme) #lb-screen-shield {
-  position: fixed;
-  inset: 0;
-  z-index: 2147483647;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 1.25rem;
-  /* A soft frosted veil rather than a wall: the page behind is blurred away (and its
-     photos are hidden below), so nothing of the shop can be read or captured through it. */
-  background: hsl(var(--background) / 0.9);
-  -webkit-backdrop-filter: blur(22px) saturate(1.1);
-  backdrop-filter: blur(22px) saturate(1.1);
-  cursor: default;
-}
-/* Belt and braces: the photos themselves are taken off the screen too. */
-html.lb-shield:not(.admin-theme) img,
-html.lb-shield:not(.admin-theme) video,
-html.lb-shield:not(.admin-theme) canvas,
-html.lb-shield:not(.admin-theme) [style*="background-image"] {
-  visibility: hidden !important;
-}
-.lb-shield-card {
-  position: relative;
-  width: min(21.5rem, 100%);
-  border-radius: 2rem;
-  background: #fff;
-  padding: 2.25rem 1.5rem 1.5rem;
-  text-align: center;
-  box-shadow: 0 24px 60px -34px hsl(var(--berry) / 0.45), 0 0 0 1px hsl(var(--berry) / 0.07);
-  animation: lb-shield-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-@keyframes lb-shield-in {
-  from { opacity: 0; transform: translateY(8px) scale(0.98); }
-  to { opacity: 1; transform: none; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .lb-shield-card { animation: none; }
-}
-.lb-shield-close {
-  position: absolute;
-  top: 0.8rem;
-  inset-inline-end: 0.8rem;
-  display: flex;
-  height: 2rem;
-  width: 2rem;
-  align-items: center;
-  justify-content: center;
-  border-radius: 9999px;
-  background: hsl(var(--berry) / 0.08);
-  color: hsl(var(--berry));
-  transition: background-color 150ms ease;
-}
-.lb-shield-close:hover {
-  background: hsl(var(--berry) / 0.16);
-}
-.lb-shield-close svg {
-  height: 0.95rem;
-  width: 0.95rem;
-}
-.lb-shield-logo {
-  width: 3.5rem;
-  height: auto;
-  margin: 0 auto;
-}
-.lb-shield-title {
-  margin-top: 0.9rem;
-  font-size: 1.1rem;
-  font-weight: 600;
-  line-height: 1.4;
-  color: hsl(var(--foreground));
-}
-.lb-shield-text {
-  margin-top: 0.5rem;
-  font-size: 0.85rem;
-  line-height: 1.75;
-  color: hsl(var(--foreground) / 0.6);
-}
-.lb-shield-button {
-  display: block;
-  margin-top: 1.25rem;
-  width: 100%;
-  border-radius: 9999px;
-  background: hsl(var(--berry) / 0.1);
-  padding: 0.75rem 1rem;
-  font-size: 0.875rem;
-  font-weight: 600;
-  color: hsl(var(--berry-deep));
-  transition: background-color 150ms ease;
-}
-.lb-shield-button:hover {
-  background: hsl(var(--berry) / 0.18);
-}
-/* Printing the shop (or "Save as PDF") gives the shield and nothing else. */
+/* Printing a shop page (or "Save as PDF") leaves the photos and videos out. */
 @media print {
-  html:not(.admin-theme) body > *:not(#root),
-  html:not(.admin-theme) #root > *:not(#lb-screen-shield) {
-    display: none !important;
+  html:not(.admin-theme) img,
+  html:not(.admin-theme) video,
+  html:not(.admin-theme) picture,
+  html:not(.admin-theme) canvas,
+  html:not(.admin-theme) [style*="background-image"] {
+    visibility: hidden !important;
   }
-  html:not(.admin-theme) #lb-screen-shield {
-    position: static;
-    display: flex !important;
-    align-items: center;
-    justify-content: center;
-    min-height: 90vh;
-    background: #fff;
-  }
-  html:not(.admin-theme) .lb-shield-button,
-  html:not(.admin-theme) .lb-shield-close {
-    display: none !important;
-  }
-}
-
-/* Opening animation (components/intro/ButterflyIntro): the header's butterfly stays out of sight
-   until the flying one lands on its place, then the whole logo gives a small dip under the
-   landing. The dip uses `translate`, so the logo's own centring transform is left alone. */
-html[data-lb-intro="on"] [data-intro-logo] {
-  opacity: 0;
-}
-html[data-lb-intro="landed"] [data-intro-lockup] {
-  animation: lb-intro-land 560ms cubic-bezier(0.3, 0.7, 0.2, 1) 130ms both;
-}
-@keyframes lb-intro-land {
-  0% { translate: 0 0; }
-  30% { translate: 0 1.5px; }
-  100% { translate: 0 0; }
-}
-/* A seasonal ornament on the logo (star, crescent) comes in just after the butterfly has landed. */
-html[data-lb-intro="landed"] [data-intro-logo] [data-testid="seasonal-logo-accent"] {
-  animation: lb-intro-accent 520ms ease-out 200ms both;
-}
-@keyframes lb-intro-accent {
-  from { opacity: 0; scale: 0.6; }
-  to { opacity: 1; scale: 1; }
 }
 
 /* A silent background video must never show the phone's own "play" button or broken-video
