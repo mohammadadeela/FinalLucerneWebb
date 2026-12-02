@@ -251,6 +251,13 @@ function siteOrigin(req: Request): string {
   return host ? `${req.protocol}://${host}` : "";
 }
 
+/**
+ * The shop's own decoration — banners, sliders, category and subcategory pictures, the
+ * pictures on buttons and tiles — is not product photography: it is sent as it is, with
+ * no watermark and straight from storage. Only what comes with products is protected.
+ */
+const DECORATION_ROUTES = /^\/api\/(?:site-settings|categories|subcategories)(?:\/|$)/;
+
 /* ───────────────────────────── Disk cache ───────────────────────────── */
 
 function cacheFile(source: string, file: string): string {
@@ -798,9 +805,7 @@ export function installMediaProtection(app: Express): void {
     // warm-up begins on its own instead of waiting for the first visitor.
     const port = parseInt(process.env.PORT || "5000", 10);
     setTimeout(() => {
-      for (const route of ["/api/products", "/api/categories", "/api/subcategories", "/api/site-settings"]) {
-        fetch(`http://127.0.0.1:${port}${route}`).then((r) => r.arrayBuffer()).catch(() => {});
-      }
+      fetch(`http://127.0.0.1:${port}/api/products`).then((r) => r.arrayBuffer()).catch(() => {});
     }, 20_000).unref?.();
   }
 
@@ -814,7 +819,7 @@ export function installMediaProtection(app: Express): void {
     const originalSend = res.send.bind(res);
     res.send = ((body?: any) => {
       try {
-        if (ENABLED && typeof body === "string" && body.length > 20 && !wantsRealMedia(req)) {
+        if (ENABLED && typeof body === "string" && body.length > 20 && !DECORATION_ROUTES.test(req.path) && !wantsRealMedia(req)) {
           const type = String(res.getHeader("Content-Type") || "").toLowerCase();
           const isJson = type.includes("json");
           const isPage = !type || type.includes("html") || type.includes("xml");
