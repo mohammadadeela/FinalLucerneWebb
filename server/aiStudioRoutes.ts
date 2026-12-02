@@ -15,6 +15,7 @@ import { api } from "@shared/routes";
 import { resolveOriginalAiSource } from "./photoExport";
 import { buildWatermarkSvg, watermarkImage } from "./watermark";
 import type { OptimizeVideoOptions } from "./mediaOptimizer";
+import { ensureSocialSoundCopy } from "./r2";
 import sharp from "sharp";
 import {
   buildInstagramImagePrompt,
@@ -488,12 +489,25 @@ function safeFileName(value: unknown): string {
 function originalCandidates(url: string, type: "image" | "video"): string[] {
   const image = url.match(/^(.*\/media\/images\/[^/]+)\/main\.webp(?:[?#].*)?$/i);
   if (type === "image" && image) return [`${image[1]}/original.jpg`, `${image[1]}/original.png`, `${image[1]}/original.jpeg`, url];
+  // A video kept on this server: its copy with the uploaded sound sits beside it.
+  const local = url.match(/^(\/uploads\/.+)_opt\.mp4(?:[?#].*)?$/i);
+  if (type === "video" && local) return [`${local[1]}_social.mp4`, url];
   return [url];
 }
 
 async function loadBest(url: string, type: "image" | "video"): Promise<Buffer> {
   let lastError: any;
-  for (const candidate of originalCandidates(url, type)) {
+  const candidates = originalCandidates(url, type);
+  if (type === "video") {
+    // Videos are downloaded WITH the sound they were uploaded with (kept in their own copy —
+    // the shop itself only ever plays the silent one). No sound kept: the shop copy is used.
+    const withSound = await ensureSocialSoundCopy(url).catch((err) => {
+      console.warn("[ai-studio] sound copy", err?.message || err);
+      return null;
+    });
+    if (withSound) candidates.unshift(withSound);
+  }
+  for (const candidate of candidates) {
     try {
       return await loadMedia(candidate, type === "video" ? 120000 : 45000);
     } catch (err) {

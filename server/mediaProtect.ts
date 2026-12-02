@@ -719,8 +719,9 @@ async function encodeProtectedVideo(source: string, target: string): Promise<voi
         "-i", markFile,
         "-filter_complex", "[0:v][1:v]overlay=(W-w)/2:(H-h)/2:format=auto,scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p[v]",
         "-map", "[v]",
-        "-map", "0:a?",
-        "-c:a", "copy",
+        // Shoppers never get sound: the shop's videos always play silent (a video's own
+        // sound is kept apart, only for posting it on social media).
+        "-an",
         "-c:v", "libx264",
         "-preset", "veryfast",
         "-crf", "23",

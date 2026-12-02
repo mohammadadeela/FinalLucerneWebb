@@ -121,11 +121,16 @@ export function AutoplayVideo({ src, ...props }: AutoplayVideoProps) {
       key={src}
       src={src}
       autoPlay
-      muted
       loop
       playsInline
       preload="auto"
       {...props}
+      // Always silent, whatever the caller passes.
+      muted
+      onVolumeChange={(event) => {
+        if (!event.currentTarget.muted) event.currentTarget.muted = true;
+        props.onVolumeChange?.(event);
+      }}
     />
   );
 }

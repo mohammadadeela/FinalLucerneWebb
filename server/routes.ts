@@ -275,6 +275,7 @@ async function removeStoredMediaUrl(url: string): Promise<void> {
       for (const candidate of [
         path.join(uploadsDiskDir, `${base}_poster.webp`),
         path.join(uploadsDiskDir, `${base}_poster.jpg`),
+        path.join(uploadsDiskDir, `${base}_social.mp4`),
       ]) {
         if (fs.existsSync(candidate)) fs.unlinkSync(candidate);
       }
@@ -776,11 +777,12 @@ Sitemap: ${SITE_URL}/sitemap.xml
         const filePath = path.join(uploadsDiskDir, path.basename(url));
         if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
 
-        // If this is a locally optimized video, remove its generated poster too.
+        // If this is a locally optimized video, remove its generated poster and sound copy too.
         const base = path.basename(url).replace(/_opt\.mp4$/i, "").replace(/\.[^.]+$/i, "");
         for (const candidate of [
           path.join(uploadsDiskDir, `${base}_poster.webp`),
           path.join(uploadsDiskDir, `${base}_poster.jpg`),
+          path.join(uploadsDiskDir, `${base}_social.mp4`),
         ]) {
           if (fs.existsSync(candidate)) fs.unlinkSync(candidate);
         }
@@ -840,6 +842,8 @@ Sitemap: ${SITE_URL}/sitemap.xml
       try {
         const optimized = await optimizeVideo(file.path);
         removeTempFile = false; // optimizeVideo removed the original and created files we must keep
+        // url is the silent copy the shop plays; the copy with the upload's sound (when it had
+        // one) stays beside it as <name>_social.mp4 for social posting.
         const data = {
           url: toPublicUploadUrl(optimized.videoPath),
           poster: toPublicUploadUrl(optimized.posterPath),

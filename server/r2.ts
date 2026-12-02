@@ -4,9 +4,14 @@ import os from "os";
 import path from "path";
 import { Readable } from "stream";
 import sharp from "sharp";
-import { optimizeVideo, type OptimizeVideoOptions } from "./mediaOptimizer";
+import { pipeline } from "stream/promises";
+import { makeSocialCopy, optimizeVideo, probeVideo, type OptimizeVideoOptions } from "./mediaOptimizer";
 
 const DEFAULT_PUBLIC_BASE = "https://media.lucerne-boutique.com";
+/** The copy of an uploaded video that keeps its sound (for social posting, never shown in the shop). */
+const SOCIAL_FILE = "social.mp4";
+/** Marks a video whose untouched upload has no sound, so it is not checked again. */
+const NO_SOUND_FILE = "sound.none";
 const REGION = "auto";
 const SERVICE = "s3";
 
@@ -362,11 +367,16 @@ export async function uploadVideoToR2(
     const posterWebp = await fs.promises.readFile(optimized.posterPath);
     const posterJpeg = await sharp(posterWebp).jpeg({ quality: 82 }).toBuffer();
 
-    await Promise.all([
+    const writes: Promise<void>[] = [
+      // video.mp4 is the silent copy the shop plays.
       putFile(`${prefix}/video.mp4`, optimized.videoPath, "video/mp4"),
       putBuffer(`${prefix}/poster.webp`, posterWebp, "image/webp"),
       putBuffer(`${prefix}/video.jpg`, posterJpeg, "image/jpeg"),
-    ]);
+    ];
+    // social.mp4 keeps the upload's own sound, for posting to Instagram and the other apps.
+    // The shop never links to it.
+    if (optimized.socialPath) writes.push(putFile(`${prefix}/${SOCIAL_FILE}`, optimized.socialPath, "video/mp4"));
+    await Promise.all(writes);
 
     return publicUrl(`${prefix}/video.mp4`);
   } catch (error) {
@@ -452,6 +462,45 @@ export function r2ImageVariantUrl(url: string, requestedWidth?: number): string 
 export function r2BlurUrl(url: string): string | undefined {
   if (!isR2Url(url) || !/\/media\/images\/[^/]+\/main\.webp(?:[?#].*)?$/i.test(url)) return undefined;
   return url.replace(/\/main\.webp(?:[?#].*)?$/i, "/blur.webp");
+}
+
+/**
+ * Public address of the copy of a stored R2 video that keeps its sound (social.mp4).
+ * Videos uploaded before these copies existed get theirs made now, once, from the untouched
+ * upload kept beside them (original.*) — when that upload has sound. Null when the video
+ * has no sound to keep, or is not an R2 video.
+ */
+export async function ensureSocialSoundCopy(videoUrl: string): Promise<string | null> {
+  const key = keyFromR2Url(videoUrl);
+  const match = key ? key.match(/^media\/videos\/([^/]+)\//) : null;
+  if (!match) return null;
+  const folder = `media/videos/${match[1]}`;
+  const files = (await listR2Objects(`${folder}/`)).map((object) => object.key.slice(folder.length + 1));
+  if (files.includes(SOCIAL_FILE)) return publicUrl(`${folder}/${SOCIAL_FILE}`);
+  if (files.includes(NO_SOUND_FILE)) return null;
+  const original = files.find((file) => /^original\.[A-Za-z0-9]+$/.test(file));
+  if (!original) return null;
+
+  const tempRoot = await fs.promises.mkdtemp(path.join(os.tmpdir(), "lucerne-sound-"));
+  try {
+    const sourcePath = path.join(tempRoot, original);
+    const response = await fetch(publicUrl(`${folder}/${original}`), { signal: AbortSignal.timeout(10 * 60 * 1000) });
+    if (!response.ok || !response.body) throw new Error(`Could not read the original upload (${response.status})`);
+    await pipeline(Readable.fromWeb(response.body as any), fs.createWriteStream(sourcePath));
+
+    const info = await probeVideo(sourcePath);
+    if (info && !info.hasAudio) {
+      // Remembered, so this video is not downloaded and checked again.
+      await putBuffer(`${folder}/${NO_SOUND_FILE}`, Buffer.from("no sound"), "text/plain");
+      return null;
+    }
+    const made = info ? await makeSocialCopy(sourcePath, path.join(tempRoot, SOCIAL_FILE), info) : null;
+    if (!made) return null;
+    await putFile(`${folder}/${SOCIAL_FILE}`, made, "video/mp4");
+    return publicUrl(`${folder}/${SOCIAL_FILE}`);
+  } finally {
+    await fs.promises.rm(tempRoot, { recursive: true, force: true }).catch(() => {});
+  }
 }
 
 export function r2VideoPosterUrl(url: string): string | undefined {
