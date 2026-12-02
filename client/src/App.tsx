@@ -1,5 +1,6 @@
 import { useLanguage } from "@/i18n";
 import { CartDrawer } from "@/components/cart/CartDrawer";
+import { ScreenShield } from "@/components/ui/ScreenShield";
 import { Switch, Route, useLocation } from "wouter";
 import { useState, useEffect, useLayoutEffect, useRef, lazy, Suspense, Component, type ReactNode } from "react";
 import { queryClient } from "./lib/queryClient";
@@ -10,6 +11,9 @@ import { useLanguage as languageStore } from "./i18n";
 languageStore.subscribe((state, prev) => {
   if (state.area !== prev.area) {
     queryClient.resetQueries({ predicate: (q) => JSON.stringify(q.queryKey).toLowerCase().includes("product") });
+    // Banners, categories and settings carry photo addresses too: the shop gets the
+    // watermarked ones and the admin area the real ones, so they are loaded again as well.
+    queryClient.invalidateQueries();
   } else if (state.language !== prev.language && state.area === "store") {
     queryClient.invalidateQueries();
   }
@@ -467,6 +471,7 @@ function App() {
           <InstagramButton dismissed={igDismissed} onDismiss={handleIgDismiss} />
           <CartDrawer />
           <Toaster />
+          <ScreenShield />
         </TooltipProvider>
       </QueryClientProvider>
     </ErrorBoundary>

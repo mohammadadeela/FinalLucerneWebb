@@ -39,6 +39,7 @@ import type { ColorVariant, MediaItem } from "@shared/schema";
 import { COLOR_FAMILIES, translateColorName } from "@/lib/colorFamilies";
 import { ProductCard } from "@/components/ui/ProductCard";
 import { ProductWatermark } from "@/components/ui/ProductWatermark";
+import { ProductNumber } from "@/components/ui/ProductNumber";
 import {
 Dialog,
 DialogContent,
@@ -2198,7 +2199,7 @@ isThumbnail
 ) : (
 <ThumbImage src={item.url} alt={`${product.name} ${idx + 1}`} size={300} />
 )}
-<ProductWatermark size="thumb" />
+<ProductWatermark size="thumb" src={item.url} />
 </button>
 ))}
 </div>
@@ -2252,7 +2253,7 @@ url={videoItem.url}
 poster={videoPoster}
 isActive={true}
 />
-<ProductWatermark size="sm" />
+<ProductWatermark size="sm" src={videoItem.url} />
 </div>
 )}
 
@@ -2351,7 +2352,7 @@ backgroundRepeat: "no-repeat",
 />
 )}
 
-{!zoomPos && <ProductWatermark size="sm" />}
+{!zoomPos && <ProductWatermark size="sm" src={currentMedia?.url || allMedia[0]?.url || product.mainImage} />}
 
 {!zoomPos && (
 <span className="hidden lg:flex absolute bottom-4 left-4 z-30 items-center justify-center w-9 h-9 rounded-full bg-black/75 shadow-md pointer-events-none">
@@ -2490,11 +2491,14 @@ className="flex flex-col pt-3 sm:pt-8 lg:pt-0 lg:sticky lg:top-28 h-fit"
 </div>
 )}
 <h1
-className="font-display text-[1.45rem] leading-snug sm:text-3xl md:text-4xl lg:text-5xl font-medium sm:font-semibold mb-1.5 sm:mb-4 text-balance"
+className="font-display text-[1.45rem] leading-snug sm:text-3xl md:text-4xl lg:text-5xl font-medium sm:font-semibold mb-2 sm:mb-3 text-balance"
 data-testid="text-product-name"
 >
 {product.name}
 </h1>
+
+{/* Product number — press to copy (how a shopper points the shop at this piece). */}
+<ProductNumber id={product.id} isAr={isAr} className="mb-2.5 sm:mb-5" />
 
 {isSoldOut && (
 <div

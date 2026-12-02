@@ -11,6 +11,29 @@ function isR2MediaUrl(url: string): boolean {
   }
 }
 
+/**
+ * Photos and videos reach shoppers under protected addresses (/api/m/<token>/<file>):
+ * the watermark is burned into the file and the real address is hidden
+ * (see server/mediaProtect.ts). They come in the same sizes as the stored photos.
+ */
+const PROTECTED_MEDIA = /\/api\/m\/[A-Za-z0-9_-]{40,}\/[A-Za-z0-9._-]+$/;
+
+export function isProtectedMediaUrl(url: string | null | undefined): boolean {
+  return !!url && PROTECTED_MEDIA.test(url);
+}
+
+/** True when the photo has ready-made 400 / 800 / 1200 sizes (used to build srcSet). */
+export function hasImageSizes(url: string | null | undefined): boolean {
+  if (!url) return false;
+  return isProtectedMediaUrl(url) || url.includes(R2_MEDIA_HOST) || url.includes("res.cloudinary.com");
+}
+
+function protectedImageVariant(url: string, width?: number): string {
+  if (!width || !/\/main\.webp$/i.test(url)) return url;
+  const target = width <= 400 ? 400 : width <= 800 ? 800 : 1200;
+  return url.replace(/\/main\.webp$/i, `/${target}.webp`);
+}
+
 function r2ImageVariant(url: string, width?: number): string {
   if (!width || !isR2MediaUrl(url)) return url;
   if (!/\/media\/images\/[^/]+\/main\.webp(?:[?#].*)?$/i.test(url)) return url;
@@ -43,6 +66,8 @@ export function isPlaceholderEmail(email: string | null | undefined): boolean {
 export function optimizeCloudinaryUrl(url: string | null | undefined, width?: number): string | undefined {
   if (!url) return undefined;
 
+  if (isProtectedMediaUrl(url)) return protectedImageVariant(url, width);
+
   if (isR2MediaUrl(url)) {
     return r2ImageVariant(url, width);
   }
@@ -71,6 +96,10 @@ export function optimizeCloudinaryUrl(url: string | null | undefined, width?: nu
 export function blurCloudinaryUrl(url: string | null | undefined): string | undefined {
   if (!url) return undefined;
 
+  if (isProtectedMediaUrl(url)) {
+    return /\/main\.webp$/i.test(url) ? url.replace(/\/main\.webp$/i, "/blur.webp") : undefined;
+  }
+
   if (isR2MediaUrl(url)) {
     if (!/\/media\/images\/[^/]+\/main\.webp(?:[?#].*)?$/i.test(url)) return undefined;
     return url.replace(/\/main\.webp(?:[?#].*)?$/i, "/blur.webp");
@@ -91,7 +120,7 @@ export function blurCloudinaryUrl(url: string | null | undefined): string | unde
  */
 export function optimizeCloudinaryVideoUrl(url: string | null | undefined, width?: number): string | undefined {
   if (!url) return undefined;
-  if (isR2MediaUrl(url)) return url;
+  if (isProtectedMediaUrl(url) || isR2MediaUrl(url)) return url;
   if (!url.includes("res.cloudinary.com")) return url;
   const wPart = width ? `,w_${width}` : "";
   if (url.includes("q_auto") || url.includes("br_")) {
@@ -157,6 +186,10 @@ export function sortSizes(sizes: (string | null | undefined)[] | null | undefine
  */
 export function getVideoPosterUrl(url: string | null | undefined): string | undefined {
   if (!url) return undefined;
+
+  if (isProtectedMediaUrl(url)) {
+    return /\/video\.mp4$/i.test(url) ? url.replace(/\/video\.mp4$/i, "/video.jpg") : undefined;
+  }
 
   if (isR2MediaUrl(url)) {
     if (!/\/media\/videos\/[^/]+\/video\.mp4(?:[?#].*)?$/i.test(url)) return undefined;

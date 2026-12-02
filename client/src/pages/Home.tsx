@@ -1010,7 +1010,7 @@ export default function Home() {
                                 className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
                               />
                               <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/5 to-transparent" />
-                              <ProductWatermark size="lg" className="hidden sm:flex" />
+                              <ProductWatermark size="lg" className="hidden sm:flex" src={product.mainImage} />
                               <div className="absolute start-2 top-2 z-30 flex h-6 w-6 items-center justify-center rounded-full bg-white/95 shadow sm:start-3 sm:top-3 sm:h-9 sm:w-9">
                                 <span className="text-[11px] font-bold leading-none text-berry sm:text-sm">
                                   {rank}

@@ -35,7 +35,7 @@ import { useSiteSettings, getSetting } from "@/hooks/use-site-settings";
 import { useProducts } from "@/hooks/use-products";
 import { COLOR_FAMILIES, normalizeArabic } from "@/lib/colorFamilies";
 import { useToast } from "@/hooks/use-toast";
-import { optimizeCloudinaryUrl } from "@/lib/utils";
+import { optimizeCloudinaryUrl, hasImageSizes } from "@/lib/utils";
 
 function LucerneLogo({ className }: { className?: string }) {
   return (
@@ -1442,7 +1442,7 @@ export function Navbar() {
                                 {p.mainImage ? (
                                   <img
                                     src={optimizeCloudinaryUrl(p.mainImage, 400) || p.mainImage}
-                                    srcSet={p.mainImage && (p.mainImage.includes("media.lucerne-boutique.com") || p.mainImage.includes("res.cloudinary.com"))
+                                    srcSet={hasImageSizes(p.mainImage)
                                       ? `${optimizeCloudinaryUrl(p.mainImage, 300)} 300w, ${optimizeCloudinaryUrl(p.mainImage, 600)} 600w`
                                       : undefined}
                                     sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"

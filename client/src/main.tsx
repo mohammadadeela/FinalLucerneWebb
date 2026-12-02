@@ -17,17 +17,24 @@ window.addEventListener("vite:preloadError", () => {
   window.location.reload();
 });
 
-// The shop in English asks the server for English product names. The admin area never
-// does, so staff always see and edit the original names.
+// Every request to the server passes through here, to tell it which side is asking:
+//  - The shop in English asks for English product names. The admin area never does, so
+//    staff always see and edit the original names.
+//  - The admin area asks for the real photo and video files. The shop never does: it
+//    only ever receives watermarked files under protected addresses
+//    (see server/mediaProtect.ts). The server honours this for logged-in staff only.
 const nativeFetch = window.fetch.bind(window);
 window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
   try {
     const url = typeof input === "string" ? input : input instanceof URL ? input.pathname : input.url;
     const { area, storeLanguage } = useLanguage.getState() as any;
     const isApi = url.startsWith("/api/") || url.startsWith(window.location.origin + "/api/");
-    if (isApi && area !== "admin" && storeLanguage === "en" && !window.location.pathname.startsWith("/admin")) {
+    const inAdminArea = window.location.pathname.startsWith("/admin");
+    const wantsEnglish = area !== "admin" && storeLanguage === "en" && !inAdminArea;
+    if (isApi && (inAdminArea || wantsEnglish)) {
       const headers = new Headers(init?.headers || (typeof input === "object" && !(input instanceof URL) ? input.headers : undefined));
-      headers.set("X-Store-Lang", "en");
+      if (wantsEnglish) headers.set("X-Store-Lang", "en");
+      if (inAdminArea) headers.set("X-Lucerne-Area", "admin");
       return nativeFetch(input, { ...init, headers });
     }
   } catch {

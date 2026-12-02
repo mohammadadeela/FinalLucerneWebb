@@ -4,7 +4,7 @@ import { Heart, ShoppingBag } from "lucide-react";
 import { type Product, type ColorVariant } from "@shared/schema";
 import { useLanguage } from "@/i18n";
 import { COLOR_FAMILIES, translateColorName } from "@/lib/colorFamilies";
-import { optimizeCloudinaryUrl, blurCloudinaryUrl } from "@/lib/utils";
+import { optimizeCloudinaryUrl, blurCloudinaryUrl, hasImageSizes } from "@/lib/utils";
 import { useAuth } from "@/hooks/use-auth";
 import { useWishlist } from "@/hooks/use-wishlist";
 import { useToast } from "@/hooks/use-toast";
@@ -295,7 +295,7 @@ export const ProductCard = memo(function ProductCard({ product, initialColorName
             shouldLoadImage && (
               <img
                 src={optimizeCloudinaryUrl(displayImage, 600) || "/placeholder-product.svg"}
-                srcSet={displayImage && (displayImage.includes("media.lucerne-boutique.com") || displayImage.includes("res.cloudinary.com"))
+                srcSet={hasImageSizes(displayImage)
                   ? `${optimizeCloudinaryUrl(displayImage, 400)} 400w, ${optimizeCloudinaryUrl(displayImage, 800)} 800w`
                   : undefined}
                 sizes="(max-width: 640px) 50vw, (max-width: 1024px) 50vw, 33vw"
@@ -368,7 +368,7 @@ export const ProductCard = memo(function ProductCard({ product, initialColorName
           )}
 
           {/* Keep the product photo clean when the sold-out pill is shown. */}
-          {!isSoldOut && <ProductWatermark size="sm" />}
+          {!isSoldOut && <ProductWatermark size="sm" src={displayImage} />}
 
           {/* Hover dark overlay */}
           {!isSoldOut && <div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 transition-all duration-400 z-10" />}

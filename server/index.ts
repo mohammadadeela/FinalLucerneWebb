@@ -8,6 +8,7 @@ import rateLimit from "express-rate-limit";
 import { registerRoutes } from "./routes";
 import { ensureAuditTable } from "./audit";
 import { serveStatic } from "./static";
+import { installMediaProtection } from "./mediaProtect";
 import { createServer } from "http";
 import { WebhookHandlers } from "./webhookHandlers";
 import { verifyEmailConnection, sendMonthlyBackupEmail } from "./email";
@@ -124,7 +125,11 @@ const apiLimiter = rateLimit({
   // Skip Stripe webhook — Stripe IPs send bursts and have their own signature
   // auth. `req.path` inside a mounted middleware is relative to the mount
   // point ("/api"), so the literal path here is "/stripe/webhook".
-  skip: (req) => req.path === "/stripe/webhook" || req.originalUrl === "/api/stripe/webhook",
+  // Protected photos and videos (/api/m/…) are skipped too: one shop page asks for dozens of them.
+  skip: (req) =>
+    req.path === "/stripe/webhook" ||
+    req.originalUrl === "/api/stripe/webhook" ||
+    req.path.startsWith("/m/"),
 });
 app.use("/api", apiLimiter);
 
@@ -166,6 +171,10 @@ app.use((req, res, next) => {
   try { decodeURIComponent(req.path); } catch { return res.status(400).type("text").send("Bad request"); }
   next();
 });
+
+// Shoppers only ever receive watermarked photos and videos, under addresses that hide
+// where the real files are — see server/mediaProtect.ts. Must sit before every route.
+installMediaProtection(app);
 
 // Serve locally-uploaded product images from the /uploads directory
 const uploadsDir = path.resolve(process.cwd(), "uploads");
@@ -211,7 +220,7 @@ app.use((req, res, next) => {
 
   res.on("finish", () => {
     const duration = Date.now() - start;
-    if (path.startsWith("/api")) {
+    if (path.startsWith("/api") && !path.startsWith("/api/m/")) {
       let logLine = `${req.method} ${path} ${res.statusCode} in ${duration}ms`;
       if (!isProdLogger && capturedJsonResponse) {
         const s = JSON.stringify(capturedJsonResponse);

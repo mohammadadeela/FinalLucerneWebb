@@ -1,10 +1,28 @@
+import { isProtectedMediaUrl } from "@/lib/utils";
+
+/**
+ * The on-screen Lucerne mark laid over a photo or video.
+ *
+ * Shoppers receive media with the watermark already burned into the file itself
+ * (see server/mediaProtect.ts), so the mark must not be drawn a second time on top.
+ * It is drawn only where the file underneath is a clean one:
+ *   - in the admin area (staff see the real, clean files), and
+ *   - on the shop for a file that is not served through the protected route.
+ * Pass `src` (the address of the media underneath) so the component can tell.
+ */
 export function ProductWatermark({
   className,
   size = "md",
+  src,
 }: {
   className?: string;
   size?: "thumb" | "sm" | "md" | "lg";
+  src?: string | null;
 }) {
+  const inAdmin =
+    typeof document !== "undefined" && document.documentElement.classList.contains("admin-theme");
+  if (!inAdmin && (!src || isProtectedMediaUrl(src))) return null;
+
   // All sizes use container-relative units so they scale with the card,
   // not the viewport — this fixes the "too big on small mobile cards" issue.
   //
