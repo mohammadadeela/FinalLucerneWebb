@@ -3,10 +3,8 @@ import { Loader2, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SuggestedPrice } from "@/components/admin/SuggestedPrice";
+import { costProblemText, openProductCost, type SavedCost } from "@/lib/productCost";
 import { fullCostIls, parseCostUsd } from "@shared/pricing";
-
-/** What the server answers once the cost password is accepted (see server/productCost.ts). */
-type SavedCost = { usd: number | null; ils: number; estimated: boolean };
 
 /**
  * The cost field of the product form.
@@ -50,36 +48,16 @@ export function ProductCostField({
     if (!productId || !password || checking) return;
     setChecking(true);
     setError("");
-    try {
-      const res = await fetch(`/api/admin/products/${productId}/cost`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ password }),
-      });
-      const body = await res.json().catch(() => null);
-      if (res.ok && body?.data) {
-        const cost = body.data as SavedCost;
-        setSaved(cost);
-        setAsking(false);
-        setPassword("");
-        onOpened(cost.usd != null ? String(cost.usd) : "", password);
-        return;
-      }
-      setPassword("");
-      if (res.status === 429) {
-        const minutes = Math.max(1, Math.ceil((Number(body?.retryInSeconds) || 60) / 60));
-        setError(ar ? `محاولات كثيرة. جرّب بعد ${minutes} دقيقة` : `Too many tries. Try again in ${minutes} min`);
-      } else if (res.status === 403) {
-        setError(ar ? "كلمة السر غير صحيحة" : "Wrong password");
-      } else {
-        setError(ar ? "تعذّر فتح التكلفة" : "Couldn't open the cost");
-      }
-    } catch {
-      setError(ar ? "تعذّر الاتصال" : "Connection problem");
-    } finally {
-      setChecking(false);
+    const answer = await openProductCost(productId, password);
+    setChecking(false);
+    setPassword("");
+    if ("problem" in answer) {
+      setError(costProblemText(answer, ar));
+      return;
     }
+    setSaved(answer.cost);
+    setAsking(false);
+    onOpened(answer.cost.usd != null ? String(answer.cost.usd) : "", password);
   };
 
   const label = (

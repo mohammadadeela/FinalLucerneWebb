@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useProducts } from "@/hooks/use-products";
 import { useAuth } from "@/hooks/use-auth";
+import { PosProductCost } from "@/components/admin/PosProductCost";
 import {
   Barcode,
   Search,
@@ -6517,9 +6518,13 @@ ${totalDiscount > 0 ? `<div class="row"><span>إجمالي الخصومات</spa
                     </span>
                   )}
                 </p>
-                <p className={`text-sm font-semibold mt-1 ${pickerAvail <= 3 && pickerAvail > 0 ? "text-orange-500" : "text-muted-foreground"}`}>
-                  {ar ? `مخزون: ${pickerProduct.stockQuantity}` : `Stock: ${pickerProduct.stockQuantity}`}
-                </p>
+                <div className="mt-1 flex items-center justify-between gap-2">
+                  <p className={`text-sm font-semibold ${pickerAvail <= 3 && pickerAvail > 0 ? "text-orange-500" : "text-muted-foreground"}`}>
+                    {ar ? `مخزون: ${pickerProduct.stockQuantity}` : `Stock: ${pickerProduct.stockQuantity}`}
+                  </p>
+                  {/* The product's cost, behind the cost password. Admins only; never on the customer screen. */}
+                  {isAdmin && <PosProductCost key={pickerProduct.id} productId={pickerProduct.id} ar={ar} />}
+                </div>
               </div>
               <button
                 onClick={() => {
