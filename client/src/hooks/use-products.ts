@@ -112,12 +112,33 @@ export function useFeaturedProducts(limit = 8) {
   });
 }
 
-export function useNewArrivalsProducts(limit = 8, days = 14) {
+/**
+ * How many times this customer has opened the site before (0 on a first visit).
+ * The New Arrivals row moves on to other new pieces with every visit. It is counted once
+ * per page load, so the row stays the same while browsing and coming back to the home page.
+ */
+let siteVisit: number | undefined;
+function siteVisitNumber(): number {
+  if (siteVisit === undefined) {
+    try {
+      siteVisit = Math.max(0, parseInt(localStorage.getItem("lucerne_visits") || "0", 10) || 0);
+      localStorage.setItem("lucerne_visits", String(siteVisit + 1));
+    } catch {
+      // Storage is blocked (private browsing): still open on a different row each time.
+      siteVisit = Math.floor(Math.random() * 1000);
+    }
+  }
+  return siteVisit;
+}
+
+/** `seen` = how many of the cards this screen shows at once (a phone shows fewer than `limit`). */
+export function useNewArrivalsProducts(limit = 8, days = 14, seen = limit) {
+  const visit = siteVisitNumber();
   return useQuery({
-    queryKey: ["/api/products/new-arrivals", limit, days],
+    queryKey: ["/api/products/new-arrivals", limit, days, visit, seen],
     staleTime: 5 * 60 * 1000,
     queryFn: async () => {
-      const res = await fetch(`/api/products/new-arrivals?limit=${limit}&days=${days}`);
+      const res = await fetch(`/api/products/new-arrivals?limit=${limit}&days=${days}&visit=${visit}&seen=${seen}`);
       if (!res.ok) throw new Error("Failed to fetch new arrivals");
       return unwrapApiResponse<any[]>(await res.json());
     },

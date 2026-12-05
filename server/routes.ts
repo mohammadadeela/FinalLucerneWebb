@@ -2190,7 +2190,11 @@ Sitemap: ${SITE_URL}/sitemap.xml
       // A category stays in the row for at least a month after its delivery; the admin's
       // period can make that longer (the rule itself is in home-rows.ts).
       const days = Math.min(90, Number(req.query.days) || saved || 30);
-      const items = await storage.getNewArrivalsMixed(limit, days);
+      // The row moves on to other new pieces every time the same customer opens the site:
+      // `visit` counts the visits and `seen` is how many cards the screen shows at once.
+      const visit = Math.abs(parseInt(String(req.query.visit || "0")) || 0) % 100000;
+      const seen = Math.abs(parseInt(String(req.query.seen || "0")) || 0) || limit;
+      const items = await storage.getNewArrivalsMixed(limit, days, visit, seen);
       res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
       return successResponse(res, items);
     } catch (err: any) {

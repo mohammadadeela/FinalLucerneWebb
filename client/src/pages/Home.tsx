@@ -138,6 +138,16 @@ function SectionHeader({
 const RAIL_ITEM =
   "flex-none snap-start w-[44%] sm:w-[calc((100%-1.5rem)/3)] md:w-[calc((100%-2.25rem)/4)] lg:w-[calc((100%-3rem)/5)] xl:w-[calc((100%-3.75rem)/6)] 2xl:w-[calc((100%-4.5rem)/7)]";
 
+/** Cards a phone shows: in the 2×2 grid, and in a sideways row before the "see all" tile. */
+const PHONE_GRID_CARDS = 4;
+const PHONE_RAIL_CARDS = 6;
+
+/** How many cards of a `mobileGrid` row this screen shows at once (see ProductRail). */
+function cardsOnScreen(fullRow: number) {
+  if (window.innerWidth < 640) return PHONE_GRID_CARDS;
+  return window.innerWidth < 768 ? PHONE_RAIL_CARDS : fullRow;
+}
+
 /**
  * A row of product cards.
  * - `more` adds a closing "see everything" tile that stretches to fill whatever width is left,
@@ -165,17 +175,17 @@ function ProductRail({
   const sale = more?.tone === "sale";
   // Phones get a shorter row: six pieces, then the "see all" tile.
   const phone = useIsMobile();
-  const railProducts = phone ? products.slice(0, 6) : products;
+  const railProducts = phone ? products.slice(0, PHONE_RAIL_CARDS) : products;
   return (
     <>
       {mobileGrid && (
         <div className="sm:hidden">
           <div className="grid grid-cols-2 gap-2.5">
-            {products.slice(0, 4).map((product, index) => (
+            {products.slice(0, PHONE_GRID_CARDS).map((product, index) => (
               <ProductCard key={product.id} product={product} priority={index < 2} compact={compact} />
             ))}
           </div>
-          {more && products.length > 4 && (
+          {more && products.length > PHONE_GRID_CARDS && (
             <Link
               href={more.href}
               className={`mt-3 flex h-10 items-center justify-center gap-2 rounded-full border text-[13px] font-medium ${sale ? "border-[#9B1C1C]/40 text-[#9B1C1C]" : "border-foreground/15 text-foreground"}`}
@@ -399,7 +409,10 @@ export default function Home() {
   );
   const { data: featuredProducts, isLoading: isFeaturedLoading } =
     useFeaturedProducts(10);
-  const { data: newArrivalsData } = useNewArrivalsProducts(10, newArrivalsDays);
+  // The row moves on to other new pieces on every visit, by as many cards as this screen
+  // shows (read once, so turning the phone doesn't change the row).
+  const [newArrivalsSeen] = useState(() => cardsOnScreen(10));
+  const { data: newArrivalsData } = useNewArrivalsProducts(10, newArrivalsDays, newArrivalsSeen);
   const { data: onSaleData } = useOnSaleProducts(10);
   const showOnHomeCats = useMemo(
     () => (categoriesList || []).filter((c: any) => c.showOnHome),

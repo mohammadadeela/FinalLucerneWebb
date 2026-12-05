@@ -30,8 +30,25 @@ const REAL_DELIVERY_SIZE = 3;
  * 3. The categories take turns, the one with the most recent delivery first, so the row
  *    always mixes every category that has news and the last category stocked can't fill it.
  * 4. Inside a category: pieces marked "New" first, then the newest.
+ * 5. The row moves on with every visit, so a returning customer sees other new pieces and a
+ *    big delivery is shown a few pieces at a time instead of the same cards for weeks.
+ *    A first visit (`visit` 0) gets the row described above. Each later visit carries on
+ *    inside every category from the piece where the visit before stopped, and starts again
+ *    from the top once the whole category has been shown. `seen` is how many cards the
+ *    customer's screen shows at once (a phone shows fewer than the full row), so nothing
+ *    is skipped.
+ *    The categories and their places in the row stay the same; only the pieces change.
+ *    If more categories have news than the screen has places, the turns carry on instead,
+ *    so the categories that did not fit open the next visit.
  */
-export function pickNewSeason<T extends Piece>(all: T[], limit = 10, days = NEW_SEASON_MIN_DAYS, now = Date.now()): T[] {
+export function pickNewSeason<T extends Piece>(
+  all: T[],
+  limit = 10,
+  days = NEW_SEASON_MIN_DAYS,
+  now = Date.now(),
+  visit = 0,
+  seen = limit,
+): T[] {
   const since = now - Math.max(days, NEW_SEASON_MIN_DAYS) * DAY;
   const byCategory = new Map<number, T[]>();
   for (const p of all) {
@@ -45,17 +62,41 @@ export function pickNewSeason<T extends Piece>(all: T[], limit = 10, days = NEW_
       newest: Math.max(...list.map(addedAt)),
       list: list.sort((a, b) => Number(!!b.isNewArrival) - Number(!!a.isNewArrival) || addedAt(b) - addedAt(a) || b.id - a.id),
     }))
-    .sort((a, b) => b.newest - a.newest);
+    .sort((a, b) => b.newest - a.newest)
+    .map((q) => q.list);
 
-  const out: T[] = [];
-  while (out.length < limit && queues.some((q) => q.list.length)) {
-    for (const q of queues) {
-      const next = q.list.shift();
-      if (next) out.push(next);
-      if (out.length >= limit) break;
+  const onScreen = Math.min(Math.max(1, Math.floor(seen) || limit), limit);
+  const visits = Math.max(0, Math.floor(visit) || 0);
+  const shownBefore = visits * onScreen; // cards the earlier visits had on the screen
+
+  if (queues.length > onScreen) {
+    const lead = shownBefore % queues.length;
+    const from = queues.map((_, c) => Math.ceil(Math.max(0, shownBefore - c) / queues.length));
+    return takeTurns(queues, limit, from, lead).row;
+  }
+  const share = takeTurns(queues, onScreen).taken; // each category's cards on one screen
+  return takeTurns(queues, limit, share.map((n) => n * visits)).row;
+}
+
+/**
+ * Deals `count` cards, one category after the other starting with category `lead`.
+ * Category c gives its pieces from position `from[c]` on, going round to its first piece
+ * after its last one, and never the same piece twice in one row.
+ */
+function takeTurns<T>(queues: T[][], count: number, from: number[] = [], lead = 0): { row: T[]; taken: number[] } {
+  const taken = queues.map(() => 0);
+  const row: T[] = [];
+  for (let turn = lead, skipped = 0; row.length < count && skipped < queues.length; turn++) {
+    const c = turn % queues.length;
+    const list = queues[c];
+    if (taken[c] < list.length) {
+      row.push(list[((from[c] || 0) + taken[c]++) % list.length]);
+      skipped = 0;
+    } else {
+      skipped++;
     }
   }
-  return out;
+  return { row, taken };
 }
 
 /**

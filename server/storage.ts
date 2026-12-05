@@ -352,7 +352,7 @@ export interface IStorage {
   getProducts(categoryIds?: number[]): Promise<Product[]>;
   getBestSellers(limit?: number): Promise<Product[]>;
   getMostOrdered(limit?: number, days?: number): Promise<Product[]>;
-  getNewArrivalsMixed(limit?: number, freshDays?: number): Promise<Product[]>;
+  getNewArrivalsMixed(limit?: number, freshDays?: number, visit?: number, seen?: number): Promise<Product[]>;
   getProduct(id: number): Promise<Product | undefined>;
   createProduct(product: InsertProduct): Promise<Product>;
   updateProduct(id: number, product: Partial<InsertProduct>): Promise<Product | undefined>;
@@ -692,10 +692,11 @@ export class DatabaseStorage implements IStorage {
 
   /**
    * New Season row: only categories that really received new pieces lately, taking turns.
+   * `visit` moves the row on to other new pieces each time the same customer comes back.
    * The rules are in home-rows.ts.
    */
-  async getNewArrivalsMixed(limit = 8, freshDays = 30): Promise<Product[]> {
-    return pickNewSeason(await this.getProducts(), limit, freshDays);
+  async getNewArrivalsMixed(limit = 8, freshDays = 30, visit = 0, seen = limit): Promise<Product[]> {
+    return pickNewSeason(await this.getProducts(), limit, freshDays, Date.now(), visit, seen);
   }
 
   async getProduct(id: number): Promise<Product | undefined> {
