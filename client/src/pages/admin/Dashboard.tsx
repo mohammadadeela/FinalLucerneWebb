@@ -95,6 +95,7 @@ const ACTIONS: Record<string, { ar: string; en: string; group: Group; icon: any;
   "product.bulk_discount": { ar: "خصم جماعي", en: "Bulk discount", group: "products", icon: Percent, tone: "amber" },
   "product.remove_discount": { ar: "إزالة خصم", en: "Removed discount", group: "products", icon: Percent, tone: "slate" },
   "product.expire_new": { ar: "إنهاء \"جديد\"", en: "Expired new arrivals", group: "products", icon: Timer, tone: "slate" },
+  "product.view_cost": { ar: "فتح تكلفة منتج", en: "Opened a product's cost", group: "products", icon: KeyRound, tone: "slate" },
   "product.import": { ar: "استيراد منتجات", en: "Imported products", group: "products", icon: Package, tone: "green" },
   "product.photos": { ar: "تعديل صور", en: "Photos updated", group: "products", icon: Package, tone: "slate" },
   "product.group": { ar: "مجموعات منتجات", en: "Product groups", group: "products", icon: Package, tone: "slate" },

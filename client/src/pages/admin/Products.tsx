@@ -10,6 +10,7 @@ import JsBarcode from "jsbarcode";
 import { useLocation } from "wouter";
 import { AdminLayout } from "@/components/layout/AdminLayout";
 import { BulkUploadTab } from "@/components/admin/BulkUploadTab";
+import { ProductCostField } from "@/components/admin/ProductCostField";
 import {
   useProducts,
   useCreateProduct,
@@ -1339,6 +1340,10 @@ export default function Products() {
 
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
+  // A saved product's cost is not in the page: it stays locked until the cost password is
+  // typed (see ProductCostField). A new product's cost is simply typed in.
+  const [costOpen, setCostOpen] = useState(true);
+  const [costPassword, setCostPassword] = useState("");
   const [uploading, setUploading] = useState(false);
   const [videoUploading, setVideoUploading] = useState(false);
   // Remember the admin's choices when they refresh or navigate elsewhere.
@@ -2313,6 +2318,8 @@ export default function Products() {
     setVariants([]);
     setMediaUrlInputs({});
     setEditingId(null);
+    setCostOpen(true);
+    setCostPassword("");
     setIsDialogOpen(true);
   };
 
@@ -2322,7 +2329,7 @@ export default function Products() {
       name: p.name,
       description: p.description,
       price: p.price,
-      costPrice: (p as any).costPrice || "",
+      costPrice: "",
       discountPrice: p.discountPrice || "",
       categoryId: p.categoryId || "",
       subcategoryId: (p as any).subcategoryId || "",
@@ -2475,6 +2482,8 @@ export default function Products() {
       current.map((variant) => normalizeVariantMediaState(variant, variant.media)),
     );
     setEditingId(p.id);
+    setCostOpen(false);
+    setCostPassword("");
     setIsDialogOpen(true);
   };
 
@@ -3892,6 +3901,11 @@ export default function Products() {
           : [],
       };
 
+      // The cost was never opened, so the form doesn't hold it: leave the saved one as it is.
+      // When it was opened, the server changes it only together with the cost password.
+      if (editingId && !costOpen) delete (payload as any).costPrice;
+      else if (editingId) (payload as any).costPassword = costPassword;
+
       if (editingId) {
         // Close the dialog immediately so editing feels instant. The mutation's
         // optimistic update already reflects the change in the list; the network
@@ -3954,7 +3968,8 @@ export default function Products() {
         name: language === "ar" ? `نسخة من ${p.name}` : `Copy of ${p.name}`,
         description: p.description,
         price: p.price,
-        costPrice: (p as any).costPrice || null,
+        // The page doesn't hold the cost; the server copies it from the original.
+        copyCostFrom: p.id,
         discountPrice: p.discountPrice || null,
         categoryId: p.categoryId,
         subcategoryId: (p as any).subcategoryId || null,
@@ -8158,53 +8173,19 @@ export default function Products() {
                 </h3>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    {language === "ar" ? "سعر التكلفة (₪)" : "Cost (₪)"}
-                  </label>
-                  <Input
-                    type="number"
-                    step="0.01"
-                    value={formData.costPrice}
-                    onChange={(e) =>
-                      setFormData({ ...formData, costPrice: e.target.value })
-                    }
-                    className="rounded-md"
-                    placeholder={language === "ar" ? "اختياري" : "Optional"}
-                    data-testid="input-cost-price"
-                  />
-                  {formData.costPrice && parseFloat(formData.costPrice) > 0 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setFormData({
-                          ...formData,
-                          price: (
-                            (parseFloat(formData.costPrice) + 1) *
-                            3.5 *
-                            2
-                          ).toFixed(2),
-                        })
-                      }
-                      className="text-xs text-muted-foreground hover:text-primary cursor-pointer transition-colors"
-                      data-testid="button-apply-suggested-price"
-                    >
-                      {language === "ar" ? "المقترح:" : "Suggested:"}{" "}
-                      <span className="font-semibold text-primary">
-                        ₪
-                        {(
-                          (parseFloat(formData.costPrice) + 2) *
-                          3.5 *
-                          2
-                        ).toFixed(2)}
-                      </span>
-                      {" — "}
-                      <span className="underline">
-                        {language === "ar" ? "تطبيق" : "Apply"}
-                      </span>
-                    </button>
-                  )}
-                </div>
+                <ProductCostField
+                  productId={editingId}
+                  value={formData.costPrice}
+                  open={costOpen}
+                  ar={language === "ar"}
+                  onChange={(cost) => setFormData((form: any) => ({ ...form, costPrice: cost }))}
+                  onOpened={(cost, password) => {
+                    setFormData((form: any) => ({ ...form, costPrice: cost }));
+                    setCostPassword(password);
+                    setCostOpen(true);
+                  }}
+                  onApplyPrice={(price) => setFormData((form: any) => ({ ...form, price }))}
+                />
                 <div className="space-y-1.5">
                   <label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     {t.admin.priceILS} *

@@ -1,6 +1,8 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
+import { hideCost, mayChangeCost, registerProductCostRoutes, savedCostUsd } from "./productCost";
+import { parseCostUsd } from "@shared/pricing";
 import { api } from "@shared/routes";
 import { setupAuth, destroyUserSessions, comparePasswords } from "./auth";
 import passport from "passport";
@@ -615,6 +617,9 @@ export async function registerRoutes(
 ): Promise<Server> {
   const { hashPassword } = setupAuth(app);
 
+  // What the shop pays for its goods never leaves in an ordinary answer (see productCost.ts).
+  app.set("json replacer", hideCost);
+
   // Customers browsing in English get the English product names (see translations.ts).
   app.use(storeLanguageMiddleware);
 
@@ -624,6 +629,7 @@ export async function registerRoutes(
   app.use(auditMiddleware);
   registerAuditRoutes(app);
   registerAdminUndoRoutes(app);
+  registerProductCostRoutes(app);
   registerProductPhotoExportRoutes(app);
   registerSocialImageRoutes(app);
 
@@ -2310,6 +2316,10 @@ Sitemap: ${SITE_URL}/sitemap.xml
     }
     try {
       const cleanInput = await normalizeProductPayload(req.body, { partial: false });
+      // A duplicate keeps the cost of the product it was copied from (the admin page never holds the cost).
+      if (cleanInput.costPrice == null && req.body?.copyCostFrom) {
+        cleanInput.costPrice = await savedCostUsd(Number(req.body.copyCostFrom));
+      }
       const input: any = api.products.create.input.parse(cleanInput);
       const product = await storage.createProduct(input);
       return successResponse(res, product, 201, product as any);
@@ -2339,6 +2349,9 @@ Sitemap: ${SITE_URL}/sitemap.xml
         return failureResponse(res, 400, "Invalid product ID");
       }
       const cleanInput = await normalizeProductPayload(req.body, { partial: true });
+      // The cost of a saved product changes only together with the cost password; otherwise
+      // the saved cost is left as it is (the pages no longer receive it, so they send none).
+      if (cleanInput.costPrice !== undefined && !mayChangeCost(req)) delete cleanInput.costPrice;
       const input: any = api.products.update.input.parse(cleanInput);
       const product = await storage.updateProduct(productId, input);
       if (!product) return failureResponse(res, 404, "Not found");
@@ -7137,6 +7150,8 @@ Respond with ONLY valid JSON, no markdown, no extra text, in this exact shape:
           nameEn: String(p.nameEn || "").trim() || null,
           descriptionEn: String(p.descriptionEn || "").trim() || null,
           price: String(parseFloat(p.price || "0") || 0),
+          // What the piece was bought for, in dollars (optional).
+          costPrice: parseCostUsd(p.costPrice) !== null ? String(parseCostUsd(p.costPrice)) : null,
           mainImage: String(p.mainImage || ""),
           images: Array.isArray(p.images) ? p.images.filter((u: string) => u && u !== String(p.mainImage || "")) : [],
           videoUrl: p.videoUrl ? String(p.videoUrl) : null,
@@ -7190,7 +7205,8 @@ Respond with ONLY valid JSON, no markdown, no extra text, in this exact shape:
       };
       res.setHeader("Content-Type", "application/json");
       res.setHeader("Content-Disposition", `attachment; filename="lucerne-products-backup-${new Date().toISOString().slice(0, 10)}.json"`);
-      res.json(exportData);
+      // Sent as it is, not through res.json: the backup keeps the cost so a restore loses nothing.
+      res.send(JSON.stringify(exportData));
     } catch (err: any) {
       res.status(500).json({ message: err?.message || "Export failed" });
     }

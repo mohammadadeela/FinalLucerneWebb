@@ -56,6 +56,8 @@ import {
 } from "@/lib/ollamaAI";
 import { cn, optimizeCloudinaryUrl } from "@/lib/utils";
 import { R2MediaUploader, type R2UploadedMedia } from "@/components/admin/R2MediaUploader";
+import { SuggestedPrice } from "@/components/admin/SuggestedPrice";
+import { formulaPriceIls, parseCostUsd, suggestedPriceIls } from "@shared/pricing";
 
 /* ─── Types ─── */
 interface SizeRow { size: string; qty: number }
@@ -76,6 +78,8 @@ interface GeneratedProduct {
   descriptionEn?: string;
   description: string;
   price: string;
+  /** What one piece is bought for, in dollars (optional). The selling price is suggested from it. */
+  costPrice?: string;
   categoryId: string;
   subcategoryId: string;
   isFeatured: boolean;
@@ -1002,26 +1006,39 @@ function ProductCard({
               <textarea className="w-full text-sm border border-input rounded-md p-2 min-h-[48px] bg-background resize-none focus:outline-none focus:ring-2 focus:ring-ring" dir="ltr"
                 value={product.descriptionEn || ""} onChange={e => onUpdate(idx,{descriptionEn:e.target.value})} placeholder="English description" data-testid={`input-bulk-description-en-${idx}`} />
             </div>
-            {/* Price */}
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <div className="flex justify-end mb-1">
-                  <span className="text-[11px] text-destructive font-medium">* (₪) Price</span>
+            {/* Cost and price */}
+            <div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <div className="flex justify-end mb-1">
+                    <span className="text-[11px] text-muted-foreground">($) Cost</span>
+                  </div>
+                  <Input className="h-9 text-sm text-right" type="number" min={0} step="0.01" inputMode="decimal"
+                    value={product.costPrice || ""} onChange={e => onUpdate(idx,{costPrice:e.target.value})}
+                    placeholder="Optional" data-testid={`input-bulk-cost-${idx}`} />
                 </div>
-                <Input className="h-9 text-sm text-right" type="number" min={0}
-                  value={product.price} onChange={e => onUpdate(idx,{price:e.target.value})} placeholder="0" />
-              </div>
-              <div className="flex flex-col justify-end">
-                <div className="flex gap-3 mt-1 pb-0.5">
-                  {(["isFeatured","isNewArrival","isBestSeller"] as const).map(flag => (
-                    <label key={flag} className="flex items-center gap-1 cursor-pointer">
-                      <input type="checkbox" className="w-3.5 h-3.5 accent-foreground"
-                        checked={Boolean(product[flag])} onChange={e => onUpdate(idx,{[flag]:e.target.checked})} />
-                      <span className="text-[10px]">{flag==="isFeatured"?"Featured":flag==="isNewArrival"?"New":"Best"}</span>
-                    </label>
-                  ))}
+                <div>
+                  <div className="flex justify-end mb-1">
+                    <span className="text-[11px] text-destructive font-medium">* (₪) Price</span>
+                  </div>
+                  <Input className="h-9 text-sm text-right" type="number" min={0}
+                    value={product.price} onChange={e => onUpdate(idx,{price:e.target.value})} placeholder="0"
+                    data-testid={`input-bulk-price-${idx}`} />
                 </div>
               </div>
+              <div className="mt-1 flex justify-end">
+                <SuggestedPrice costUsd={product.costPrice} onApply={price => onUpdate(idx,{price})}
+                  testId={`button-bulk-suggested-price-${idx}`} />
+              </div>
+            </div>
+            <div className="flex justify-end gap-3">
+              {(["isFeatured","isNewArrival","isBestSeller"] as const).map(flag => (
+                <label key={flag} className="flex items-center gap-1 cursor-pointer">
+                  <input type="checkbox" className="w-3.5 h-3.5 accent-foreground"
+                    checked={Boolean(product[flag])} onChange={e => onUpdate(idx,{[flag]:e.target.checked})} />
+                  <span className="text-[10px]">{flag==="isFeatured"?"Featured":flag==="isNewArrival"?"New":"Best"}</span>
+                </label>
+              ))}
             </div>
             {/* Category */}
             <div>
@@ -1306,6 +1323,7 @@ export function BulkUploadTab() {
   const [aiCount, setAiCount] = useState<{ done: number; total: number }>({ done: 0, total: 0 });
   const [aiEtaMs, setAiEtaMs] = useState<number | null>(null);
   const [globalPrice, setGlobalPrice] = useState("");
+  const [globalCost, setGlobalCost] = useState("");
   const [publishing, setPublishing] = useState(false);
   const [publishResults, setPublishResults] = useState<{ created: number; errors: any[] } | null>(null);
   const [globalCategory, setGlobalCategory] = useState("");
@@ -1856,6 +1874,18 @@ export function BulkUploadTab() {
     toast({ title: `Price set to ${price} for all products` });
   };
 
+  /** One delivery usually has one cost: put it on every product, with the price the formula suggests. */
+  const applyGlobalCost = () => {
+    const cost = parseCostUsd(globalCost);
+    if (cost === null) {
+      toast({ title: "Enter a cost first", variant: "destructive" });
+      return;
+    }
+    const price = String(suggestedPriceIls(cost));
+    setGeneratedProducts(prev => prev.map(p => ({ ...p, costPrice: String(cost), price })));
+    toast({ title: `Cost $${cost} and price ₪${price} set for all products` });
+  };
+
   const handlePublish = async () => {
     const toPublish = generatedProducts.filter(p => p.name && p.price);
     if (!toPublish.length) {
@@ -1892,6 +1922,7 @@ export function BulkUploadTab() {
               nameEn: p.nameEn || "",
               descriptionEn: p.descriptionEn || "",
               price: p.price,
+              costPrice: p.costPrice || null,
               mainImage: p.imageUrl,
               images: sideImages,
               videoUrl: p.videoUrl || null,
@@ -2642,6 +2673,27 @@ export function BulkUploadTab() {
               onReset={resetCurrentSizeRows}
             />
           )}
+
+          {/* Set one cost for all products (optional): also fills the price the formula suggests */}
+          <div className="bg-card border border-border rounded-xl p-4 flex flex-col sm:flex-row gap-3 items-end">
+            <div className="flex-1 space-y-1.5">
+              <Label className="text-xs">Set Cost for All in $ (optional)</Label>
+              <Input type="number" min={0} step="0.01" inputMode="decimal"
+                value={globalCost} onChange={e => setGlobalCost(e.target.value)}
+                placeholder="e.g. 20" className="h-9 text-sm" data-testid="input-bulk-cost-all" />
+              {parseCostUsd(globalCost) !== null && (
+                <p className="text-xs text-muted-foreground" data-testid="text-bulk-cost-all-suggestion">
+                  Suggested price:{" "}
+                  <span className="font-semibold text-primary" dir="ltr">₪{suggestedPriceIls(parseCostUsd(globalCost)!)}</span>
+                  {" "}(formula <span dir="ltr">₪{formulaPriceIls(parseCostUsd(globalCost)!)}</span>)
+                </p>
+              )}
+            </div>
+            <Button variant="outline" size="sm" className="gap-1.5 shrink-0" onClick={applyGlobalCost}
+              data-testid="button-bulk-apply-cost-all">
+              <Hash className="w-3.5 h-3.5" /> Apply Cost + Suggested Price to All
+            </Button>
+          </div>
 
           {/* Set one price for all products (optional) */}
           <div className="bg-card border border-border rounded-xl p-4 flex flex-col sm:flex-row gap-3 items-end">

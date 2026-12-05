@@ -49,6 +49,7 @@ const ROUTE_ACTIONS: { re: RegExp; method?: string; action: string; entity?: str
   { re: /^\/api\/admin\/products\/bulk-discount$/, action: "product.bulk_discount", entity: "product" },
   { re: /^\/api\/admin\/products\/remove-discount$/, action: "product.remove_discount", entity: "product" },
   { re: /^\/api\/admin\/products\/expire-new-arrivals$/, action: "product.expire_new", entity: "product" },
+  { re: /^\/api\/admin\/products\/\d+\/cost$/, action: "product.view_cost", entity: "product" },
   { re: /^\/api\/admin\/products\/(import|bulk-import)$/, action: "product.import", entity: "product" },
   { re: /^\/api\/admin\/bulk-create$/, action: "product.import", entity: "product" },
   { re: /^\/api\/admin\/products\/main-photos$/, action: "product.photos", entity: "product" },
@@ -90,7 +91,7 @@ const IGNORED = [
   /^\/api\/auth\/(firebase|phone|twilio|wa-|send-signup|verify-signup|forgot|reset|verify-reset|register)/,
 ];
 
-const SECRET_KEYS = /pass|token|secret|otp|code$|verification|apikey|api_key|key$/i;
+const SECRET_KEYS = /pass|token|secret|otp|code$|verification|apikey|api_key|key$|cost_?price/i;
 
 function redact(value: unknown, depth = 0): unknown {
   if (depth > 3) return "…";
@@ -160,8 +161,10 @@ function summarize(action: string, method: string, path: string, body: any, resu
       details.fields = body && typeof body === "object" ? Object.keys(body).filter((k) => !/image|video|description/i.test(k)).slice(0, 30) : null;
       details.price = body?.price ?? null;
       details.discountPrice = body?.discountPrice ?? null;
-      details.costPrice = body?.costPrice ?? null;
       details.categoryId = body?.categoryId ?? null;
+      break;
+    case "product.view_cost":
+      // Who opened which product's cost (a wrong password shows as a failed entry). Nothing else is kept.
       break;
     case "product.stock":
       details.changes = redact(body);

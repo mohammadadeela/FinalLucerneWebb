@@ -34,6 +34,7 @@ import {
 } from "lucide-react";
 import { cn, optimizeCloudinaryUrl } from "@/lib/utils";
 import { R2MediaUploader, type R2UploadedMedia } from "@/components/admin/R2MediaUploader";
+import { SuggestedPrice } from "@/components/admin/SuggestedPrice";
 
 interface MediaImage {
   publicId: string;
@@ -55,6 +56,8 @@ interface GeneratedProduct {
   colors: string[];
   suggestedPrice: number;
   price: string;
+  /** What one piece is bought for, in dollars (optional). The selling price is suggested from it. */
+  costPrice?: string;
   categoryId: string;
   subcategoryId: string;
   isFeatured: boolean;
@@ -278,6 +281,7 @@ export default function AdminBulkUpload() {
             name: p.name,
             description: p.description || p.name,
             price: p.price,
+            costPrice: p.costPrice || null,
             mainImage: p.imageUrl,
             images: [],
             categoryId: p.categoryId || null,
@@ -815,6 +819,18 @@ export default function AdminBulkUpload() {
                               onChange={(e) => updateProduct(idx, "description", e.target.value)}
                               placeholder="Product description"
                             />
+                          </div>
+                          <div>
+                            <Label className="text-xs">Cost ($)</Label>
+                            <Input
+                              className="h-7 text-xs mt-0.5"
+                              type="number"
+                              step="0.01"
+                              value={product.costPrice || ""}
+                              onChange={(e) => updateProduct(idx, "costPrice", e.target.value)}
+                              placeholder="Optional"
+                            />
+                            <SuggestedPrice costUsd={product.costPrice} onApply={(price) => updateProduct(idx, "price", price)} />
                           </div>
                           <div className="grid grid-cols-2 gap-2">
                             <div>

@@ -272,9 +272,11 @@ export function useUpdateProduct() {
       // instantly, before the server responds.
       await queryClient.cancelQueries({ queryKey: [api.products.list.path] });
       const previous = queryClient.getQueryData<any[]>([api.products.list.path]);
+      // The cost and its password go to the server only; the page's product list never holds them.
+      const { costPrice: _cost, costPassword: _password, ...shown } = updates as any;
       queryClient.setQueryData<any[]>([api.products.list.path], (old) =>
         Array.isArray(old)
-          ? old.map((p) => (Number(p?.id) === Number(id) ? { ...p, ...updates } : p))
+          ? old.map((p) => (Number(p?.id) === Number(id) ? { ...p, ...shown } : p))
           : old,
       );
       return { previous };

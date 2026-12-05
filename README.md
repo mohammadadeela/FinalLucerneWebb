@@ -164,6 +164,9 @@ EMPLOYEE2_NAME=xxx
 EMPLOYEE2_EMAIL=xxx
 EMPLOYEE2_PASSWORD=xxx
 
+# Optional: the password that opens a product's cost in the admin (4412 when not set)
+COST_PASSWORD=xxx
+
 # Firebase
 VITE_FIREBASE_API_KEY=xxx
 VITE_FIREBASE_AUTH_DOMAIN=xxx
