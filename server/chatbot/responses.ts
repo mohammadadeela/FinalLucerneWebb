@@ -1,6 +1,7 @@
 import type { Intent } from "./intentDetector";
 import type { ChatEntities } from "./entityExtractor";
 import { buildProductUrl } from "./urlBuilder";
+import { DEFAULT_EXCHANGE_WINDOW_DAYS, exchangeWindowLabel } from "@shared/exchangePolicy";
 
 export interface ChatButton { label: string; url: string; }
 export interface ChatResponse { reply: string; buttons?: ChatButton[]; }
@@ -114,6 +115,8 @@ export function buildResponse(
   entities: ChatEntities,
   whatsapp: string,
   knownCategorySlugs?: Set<string>,
+  /** The exchange period set on the dashboard, in days. */
+  exchangeDays: number = DEFAULT_EXCHANGE_WINDOW_DAYS,
 ): ChatResponse {
   const ar = lang === "ar";
 
@@ -171,8 +174,8 @@ export function buildResponse(
     case "exchange_policy":
       return {
         reply: ar
-          ? "يمكنكِ طلب الاستبدال خلال 3 أيام من الاستلام 🔁\n\n1️⃣ سجّلي الدخول لحسابك\n2️⃣ افتحي «طلباتي»\n3️⃣ اختاري المنتج وابدئي طلب الاستبدال"
-          : "You can request an exchange within 3 days of receiving your order 🔁\n\n1️⃣ Log in to your account\n2️⃣ Go to 'My Orders'\n3️⃣ Select the item and start an exchange request",
+          ? `يمكنكِ طلب الاستبدال خلال ${exchangeWindowLabel(exchangeDays, "ar")} من الاستلام 🔁\n\n1️⃣ سجّلي الدخول لحسابك\n2️⃣ افتحي «طلباتي»\n3️⃣ اختاري المنتج وابدئي طلب الاستبدال`
+          : `You can request an exchange within ${exchangeWindowLabel(exchangeDays, "en")} of receiving your order 🔁\n\n1️⃣ Log in to your account\n2️⃣ Go to 'My Orders'\n3️⃣ Select the item and start an exchange request`,
         buttons: [
           { label: ar ? "طلباتي 👤" : "My Orders 👤", url: "/profile" },
           { label: ar ? "سياسة الاستبدال" : "Exchange Policy", url: "/shipping-returns" },

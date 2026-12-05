@@ -484,7 +484,7 @@ export const en = {
   shipping: {
     title: "Shipping & Exchanges",
     subtitle:
-      "Everything you need to know about delivery and our exchange policy.",
+      "Everything you need to know about delivery, returns and exchanges.",
     shippingTitle: "Shipping Policy",
     shippingDetails: [
       "We deliver to all areas of the West Bank and Jerusalem.",
@@ -493,7 +493,8 @@ export const en = {
       "Shipping costs are calculated at checkout based on your location.",
       "Orders over 300 NIS receive free shipping within Ramallah.",
     ],
-    returnsTitle: "Exchange Policy",
+    returnsTitle: "Return Policy",
+    exchangeTitle: "Exchange Policy",
     returnsDetails: [
       "We accept returns within 7 days of the delivery date.",
       "The item must be in its original condition, unused, and in its original packaging.",

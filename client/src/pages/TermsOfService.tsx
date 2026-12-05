@@ -2,6 +2,11 @@ import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
 import { useLanguage } from "@/i18n";
 import { ShoppingBag, CreditCard, RotateCcw, AlertTriangle, Scale, Mail } from "lucide-react";
+import { useSiteSettings, useSettingsKnown } from "@/hooks/use-site-settings";
+import { exchangeWindowDays, exchangeWindowLabel } from "@shared/exchangePolicy";
+
+/** Stands in the texts below for the exchange period the admin set (e.g. "one day"). */
+const EXCHANGE_PERIOD = "{exchangePeriod}";
 
 const sections = {
   ar: [
@@ -29,7 +34,7 @@ const sections = {
       title: "الإرجاع والاستبدال",
       body: [
         "لا نقبل الإرجاع نهائياً.",
-        "نقبل الاستبدال خلال ٣ أيام فقط من تاريخ الاستلام، شريطة أن تكون المنتجات بحالتها الأصلية غير مستخدمة مع كامل علاماتها التجارية.",
+        `نقبل الاستبدال خلال ${EXCHANGE_PERIOD} فقط من تاريخ الاستلام، شريطة أن تكون المنتجات بحالتها الأصلية غير مستخدمة مع كامل علاماتها التجارية.`,
         "لا تُقبل المنتجات المستعملة أو التالفة أو التي أُزيلت علاماتها للاستبدال.",
       ],
     },
@@ -83,7 +88,7 @@ const sections = {
       title: "Returns & Exchanges",
       body: [
         "We do not accept returns under any circumstances.",
-        "Exchanges are accepted within 3 days of the delivery date only, provided items are in their original, unused condition with all tags attached.",
+        `Exchanges are accepted within ${EXCHANGE_PERIOD} of the delivery date only, provided items are in their original, unused condition with all tags attached.`,
         "Used, damaged, or untagged items will not be accepted for exchange.",
       ],
     },
@@ -118,6 +123,18 @@ export default function TermsOfService() {
   const { t, language } = useLanguage();
   const isAr = language === "ar";
   const content = isAr ? sections.ar : sections.en;
+  // The exchange period is the one set on the dashboard's Exchanges page (the one the exchange
+  // feature enforces), so these terms can't state a different number. A line that needs it
+  // waits until the shop's settings are in hand rather than showing a default.
+  const { data: settings } = useSiteSettings();
+  const settingsKnown = useSettingsKnown();
+  const exchangePeriod = settingsKnown
+    ? exchangeWindowLabel(exchangeWindowDays(settings?.exchange_window_days), isAr ? "ar" : "en")
+    : "";
+  const withPeriod = (lines: string[]) =>
+    lines
+      .filter((line) => exchangePeriod || !line.includes(EXCHANGE_PERIOD))
+      .map((line) => line.replace(EXCHANGE_PERIOD, exchangePeriod));
 
   return (
     <div className="min-h-screen flex flex-col pt-navbar">
@@ -146,7 +163,7 @@ export default function TermsOfService() {
                 </h2>
               </div>
               <ul className="space-y-3">
-                {body.map((line, j) => (
+                {withPeriod(body).map((line, j) => (
                   <li key={j} className="flex gap-2 text-sm text-muted-foreground leading-relaxed">
                     <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-muted-foreground/50 shrink-0" />
                     {line}

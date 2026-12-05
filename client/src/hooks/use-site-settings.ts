@@ -53,6 +53,16 @@ export function useSiteSettings() {
   return query;
 }
 
+/**
+ * True once the settings in hand are the shop's own (just fetched, or remembered from the
+ * last visit) and not the built-in defaults a first-time visitor has for a moment. Texts
+ * that state a rule, like the exchange period, wait for this instead of showing a default.
+ */
+export function useSettingsKnown(): boolean {
+  const { isPlaceholderData } = useSiteSettings();
+  return !isPlaceholderData || readCache() !== undefined;
+}
+
 export const defaultSettings: Record<string, string> = {
   home_hero_image: "https://images.unsplash.com/photo-1490481651871-ab68de25d43d?w=1920&q=80&fit=crop",
   home_hero_tag_ar: "مجموعة جديدة",

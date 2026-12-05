@@ -9,6 +9,7 @@
 
 import { storage } from "../storage";
 import { buildResponse } from "./responses";
+import { exchangeWindowDays } from "@shared/exchangePolicy";
 
 const MODEL = process.env.GEMINI_CHAT_MODEL || process.env.GEMINI_MODEL || "gemini-flash-latest";
 const API_BASE = (process.env.GEMINI_API_BASE || "https://generativelanguage.googleapis.com").replace(/\/+$/, "");
@@ -193,10 +194,11 @@ async function loadKnowledge(): Promise<{ text: string; whatsapp: string }> {
     lines.push(`${s.key}: ${value}`);
   }
   // The store's standard answers, used for anything the admin has not written a setting for.
+  const exchangeDays = exchangeWindowDays(settings.find((s) => s.key === "exchange_window_days")?.value);
   const standard: string[] = [];
   for (const intent of ["delivery_policy", "exchange_policy", "return_policy", "payment_methods", "location", "loyalty_points", "discount_code"] as const) {
     try {
-      const reply = buildResponse(intent as any, "ar", {} as any, whatsapp || "0", new Set<string>()).reply;
+      const reply = buildResponse(intent as any, "ar", {} as any, whatsapp || "0", new Set<string>(), exchangeDays).reply;
       if (reply) standard.push(`${intent}: ${reply.replace(/\s+/g, " ").slice(0, 600)}`);
     } catch {
       /* this topic simply has no standard answer */

@@ -3,6 +3,7 @@ import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { hideCost, mayChangeCost, registerProductCostRoutes, savedCostUsd } from "./productCost";
 import { parseCostUsd } from "@shared/pricing";
+import { exchangeWindowDays } from "@shared/exchangePolicy";
 import { api } from "@shared/routes";
 import { setupAuth, destroyUserSessions, comparePasswords } from "./auth";
 import passport from "passport";
@@ -1870,12 +1871,8 @@ Sitemap: ${SITE_URL}/sitemap.xml
   // --- Exchange Requests ---
   // Exchange window is admin-configurable (site setting "exchange_window_days",
   // default 3) instead of hardcoded, so the store can change it any time.
-  const DEFAULT_EXCHANGE_WINDOW_DAYS = 3;
   async function getExchangeWindowMs(): Promise<number> {
-    const raw = await storage.getSiteSetting("exchange_window_days");
-    const days = raw ? parseFloat(raw) : NaN;
-    const safeDays = Number.isFinite(days) && days > 0 ? days : DEFAULT_EXCHANGE_WINDOW_DAYS;
-    return safeDays * 24 * 60 * 60 * 1000;
+    return exchangeWindowDays(await storage.getSiteSetting("exchange_window_days")) * 24 * 60 * 60 * 1000;
   }
 
   app.post("/api/exchange-requests", async (req, res) => {
@@ -6255,7 +6252,8 @@ Sitemap: ${SITE_URL}/sitemap.xml
         });
       }
 
-      const { reply, buttons } = buildResponse(intent, safeLang, entities, whatsapp, knownCategorySlugs);
+      const exchangeDays = exchangeWindowDays(await storage.getSiteSetting("exchange_window_days"));
+      const { reply, buttons } = buildResponse(intent, safeLang, entities, whatsapp, knownCategorySlugs, exchangeDays);
 
       return res.json({
         reply,

@@ -1,8 +1,10 @@
 import { useLanguage } from "@/i18n";
 import { useEffect } from "react";
 import { Link } from "wouter";
-import { Truck, AlertCircle, Check, MapPin, ArrowLeftRight, Ruler, Send, ArrowLeft, ArrowRight, Clock } from "lucide-react";
-import { useSiteSettings, defaultSettings, getShippingZones } from "@/hooks/use-site-settings";
+import { Truck, AlertCircle, Check, MapPin, ArrowLeftRight, Ruler, Send, ArrowLeft, ArrowRight, Clock, Undo2, X } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { useSiteSettings, useSettingsKnown, defaultSettings, getShippingZones } from "@/hooks/use-site-settings";
+import { excludedFromExchange, exchangeWindowDays, exchangeWindowLabel } from "@shared/exchangePolicy";
 import { rememberPostLoginTarget } from "@/lib/post-login";
 import { SupportPage, SupportHeading, Rise } from "@/components/support/SupportShell";
 import { useAuth } from "@/hooks/use-auth";
@@ -21,20 +23,21 @@ export default function ShippingReturns() {
     ?? defaultSettings[isAr ? "shipping_note_ar" : "shipping_note_en"]
     ?? "";
 
-  // ── "How do I exchange?" guide ──
-  // Shown only while exchanges are switched on in the dashboard. The time limit is read from
-  // the same dashboard setting the exchange feature itself uses, so the two never disagree.
+  // ── Exchange policy and the "How do I exchange?" guide ──
+  // Shown only while exchanges are switched on in the dashboard. The time limit and what
+  // can't be exchanged are read from the same dashboard settings the exchange feature itself
+  // uses (shared/exchangePolicy.ts), so the page never disagrees with it, and a category the
+  // admin excludes later appears here by itself.
   const { data: user } = useAuth();
+  const settingsKnown = useSettingsKnown();
+  const { data: categories = [] } = useQuery<any[]>({ queryKey: ["/api/categories"] });
+  const { data: subcategories = [] } = useQuery<any[]>({ queryKey: ["/api/subcategories"] });
   const exchangesEnabled = settings?.exchanges_enabled !== "false";
-  const windowDays = (() => {
-    const n = parseFloat(settings?.exchange_window_days ?? "");
-    return Number.isFinite(n) && n > 0 ? n : null;
-  })();
-  const windowLabel = !windowDays
-    ? ""
-    : isAr
-      ? windowDays === 1 ? "يوم واحد" : windowDays === 2 ? "يومين" : `${windowDays} أيام`
-      : windowDays === 1 ? "one day" : `${windowDays} days`;
+  const windowLabel = settingsKnown
+    ? exchangeWindowLabel(exchangeWindowDays(settings?.exchange_window_days), isAr ? "ar" : "en")
+    : "";
+  const notExchangeable = excludedFromExchange(settings, categories, subcategories, isAr ? "ar" : "en");
+  const showExchangePolicy = exchangesEnabled && (!!windowLabel || notExchangeable.length > 0);
   const exchangeNote = (settings?.exchange_note ?? "").trim();
   const exchangeSteps = [
     { icon: ArrowLeftRight, ar: "اذهبي إلى «الاستبدال»", en: "Go to “Exchanges”", dAr: "في صفحة حسابك تجدين طلباتك المؤهلة للتبديل.", dEn: "Your account page lists the orders you can exchange." },
@@ -69,9 +72,14 @@ export default function ShippingReturns() {
           <a href="#shipping" className="rounded-full bg-white px-4 py-1.5 text-xs font-semibold text-foreground/80 transition-colors hover:text-berry-deep" data-testid="jump-shipping">
             {t.shipping.shippingTitle}
           </a>
-          <a href="#exchange-policy" className="rounded-full bg-white px-4 py-1.5 text-xs font-semibold text-foreground/80 transition-colors hover:text-berry-deep" data-testid="jump-exchange">
+          <a href="#return-policy" className="rounded-full bg-white px-4 py-1.5 text-xs font-semibold text-foreground/80 transition-colors hover:text-berry-deep" data-testid="jump-returns">
             {t.shipping.returnsTitle}
           </a>
+          {showExchangePolicy && (
+            <a href="#exchange-policy" className="rounded-full bg-white px-4 py-1.5 text-xs font-semibold text-foreground/80 transition-colors hover:text-berry-deep" data-testid="jump-exchange">
+              {t.shipping.exchangeTitle}
+            </a>
+          )}
           {exchangesEnabled && (
             <a href="#how-to-exchange" className="rounded-full bg-berry px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-berry-deep" data-testid="jump-how">
               {isAr ? "كيف أبدّل طلبي؟" : "How do I exchange?"}
@@ -115,10 +123,10 @@ export default function ShippingReturns() {
           </section>
         </Rise>
 
-        {/* Exchange policy */}
+        {/* Return policy: the admin's own lines (Content → support pages) */}
         <Rise>
-          <section id="exchange-policy" className="scroll-mt-28">
-            <SupportHeading icon={ArrowLeftRight} testId="text-returns-section">{t.shipping.returnsTitle}</SupportHeading>
+          <section id="return-policy" className="scroll-mt-28">
+            <SupportHeading icon={Undo2} testId="text-returns-section">{t.shipping.returnsTitle}</SupportHeading>
             <ul className="space-y-3 rounded-2xl bg-white p-5 sm:p-6">
               {returnsLines.map((line, i) => (
                 <li key={i} className="flex items-start gap-3 text-sm leading-relaxed text-foreground/75" data-testid={`text-returns-detail-${i}`}>
@@ -131,6 +139,44 @@ export default function ShippingReturns() {
             </ul>
           </section>
         </Rise>
+
+        {/* Exchange policy: written from the rules set on the dashboard's Exchanges page */}
+        {showExchangePolicy && (
+          <Rise>
+            <section id="exchange-policy" className="scroll-mt-28">
+              <SupportHeading icon={ArrowLeftRight} testId="text-exchange-section">{t.shipping.exchangeTitle}</SupportHeading>
+              <ul className="space-y-3 rounded-2xl bg-white p-5 sm:p-6">
+                {windowLabel && (
+                  <li className="flex items-start gap-3 text-sm leading-relaxed text-foreground/75" data-testid="text-exchange-period">
+                    <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-blush text-berry">
+                      <Check className="h-3 w-3" strokeWidth={2.5} />
+                    </span>
+                    {isAr
+                      ? `الاستبدال متاح خلال ${windowLabel} من استلام الطرد.`
+                      : `Exchanges are accepted within ${windowLabel} of receiving the parcel.`}
+                  </li>
+                )}
+                {notExchangeable.length > 0 && (
+                  <li className="flex items-start gap-3 text-sm leading-relaxed text-foreground/75" data-testid="text-exchange-excluded">
+                    <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-blush text-berry">
+                      <X className="h-3 w-3" strokeWidth={2.5} />
+                    </span>
+                    <div className="min-w-0">
+                      <p>{isAr ? "لا يمكن استبدال المنتجات من هذه الأقسام:" : "Items from these categories can't be exchanged:"}</p>
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {notExchangeable.map((name) => (
+                          <span key={name} className="rounded-full bg-blush px-3 py-1 text-xs font-semibold text-berry-deep" data-testid="chip-not-exchangeable">
+                            {name}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  </li>
+                )}
+              </ul>
+            </section>
+          </Rise>
+        )}
 
             {exchangesEnabled && (
               <div

@@ -2506,7 +2506,8 @@ function SupportPagesCard({ values, onChange }: { values: Record<string, string>
                   </div>
                 </div>
                 <div>
-                  <Label className="mb-2 block text-xs font-semibold text-muted-foreground uppercase tracking-wide">تفاصيل الإرجاع (سطر لكل نقطة)</Label>
+                  <Label className="mb-2 block text-xs font-semibold text-muted-foreground uppercase tracking-wide">سياسة الترجيع (سطر لكل نقطة)</Label>
+                  <p className="mb-2 -mt-1 text-[11px] text-muted-foreground">سياسة الاستبدال تُكتب تلقائياً من صفحة «الاستبدالات»: مدة الاستبدال والتصنيفات المستثناة.</p>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1">
                       <p className="text-xs text-muted-foreground">عربي</p>
