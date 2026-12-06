@@ -420,16 +420,24 @@ export function useSeasonSkin(): SeasonSkin | null {
   };
 }
 
-/* Butterflies: each follows its own slow wandering path (layered sines), turns to
-   face the way it flies and beats its wings with a soft 3D fold. One shared
-   animation frame drives them all; they stop while the tab is hidden. */
+/* Butterflies: each follows its own slow wandering path (layered sines), turns round
+   to face the way it flies and beats its wings with a soft 3D fold. One shared
+   animation frame drives them all; they stop while the tab is hidden.
+
+   The beat is the same calm rhythm for the small ones as for the big ones (a small one
+   used to beat much faster, which read as a flutter), the wings fold about the body line
+   (not about the middle of the picture, which made the whole butterfly swivel like a coin),
+   and a turn is a smooth swing round instead of an instant mirror flip. */
+const BODY_ORIGIN = "25.4% 50%"; // the body line of the artwork (x = 100 of 393): the wings fold about it
+const FOLD_LEAST = 6; //  degrees away from the flat drawing at the bottom of the beat
+const FOLD_SPAN = 52; //  …and this much more at the top of it
 interface Flyer { size: number; speed: number; opacity: number; cx: number; cy: number; ax: number; ay: number; f: [number, number, number, number]; ph: [number, number, number, number] }
 const FLYERS: Flyer[] = [
   { size: 60, speed: 1.0, opacity: 0.95, cx: 62, cy: 40, ax: 26, ay: 26, f: [0.093, 0.221, 0.117, 0.263], ph: [1.4, 4.2, 0.6, 2.1] },
-  { size: 42, speed: 1.3, opacity: 0.85, cx: 34, cy: 34, ax: 24, ay: 22, f: [0.081, 0.197, 0.131, 0.241], ph: [3.9, 0.8, 2.7, 5.1] },
+  { size: 42, speed: 1.0, opacity: 0.85, cx: 34, cy: 34, ax: 24, ay: 22, f: [0.081, 0.197, 0.131, 0.241], ph: [3.9, 0.8, 2.7, 5.1] },
   { size: 50, speed: 0.85, opacity: 0.9, cx: 78, cy: 62, ax: 16, ay: 22, f: [0.071, 0.183, 0.122, 0.251], ph: [0.2, 3.3, 1.8, 4.7] },
-  { size: 34, speed: 1.55, opacity: 0.8, cx: 48, cy: 66, ax: 30, ay: 18, f: [0.113, 0.207, 0.097, 0.229], ph: [2.6, 5.4, 3.5, 0.4] },
-  { size: 38, speed: 1.15, opacity: 0.82, cx: 18, cy: 58, ax: 13, ay: 24, f: [0.087, 0.191, 0.109, 0.237], ph: [4.8, 1.6, 5.9, 3.0] },
+  { size: 34, speed: 1.1, opacity: 0.8, cx: 48, cy: 66, ax: 30, ay: 18, f: [0.113, 0.207, 0.097, 0.229], ph: [2.6, 5.4, 3.5, 0.4] },
+  { size: 38, speed: 1.0, opacity: 0.82, cx: 18, cy: 58, ax: 13, ay: 24, f: [0.087, 0.191, 0.109, 0.237], ph: [4.8, 1.6, 5.9, 3.0] },
 ];
 
 export function FlyingButterflies({ count = 5 }: { count?: number }) {
@@ -453,6 +461,10 @@ export function FlyingButterflies({ count = 5 }: { count?: number }) {
       y: c.cy + c.ay * Math.sin(t * c.f[2] + c.ph[2]) + c.ay * 0.33 * Math.sin(t * c.f[3] + c.ph[3]),
     });
     const flap = flyers.map((_, i) => i * 1.7);
+    /* Which way each one is facing now (1 / -1, and in between while it turns) and which way it wants to face. */
+    const face = flyers.map(() => 1);
+    const want = flyers.map(() => 1);
+    const placed = flyers.map(() => false);
     let raf = 0;
     let last = performance.now();
     const t0 = last;
@@ -468,15 +480,26 @@ export function FlyingButterflies({ count = 5 }: { count?: number }) {
           const q = pos(c, t + 0.04);
           const dx = q.x - p.x;
           const dy = q.y - p.y;
-          const dir = dx >= 0 ? 1 : -1;
+          /* It only changes its mind about the way it faces when it is really moving that way. */
+          if (dx > 0.01) want[i] = 1;
+          else if (dx < -0.01) want[i] = -1;
+          else if (!placed[i]) want[i] = dx >= 0 ? 1 : -1;
+          if (!placed[i]) {
+            face[i] = want[i]; // starts out already facing its way
+            placed[i] = true;
+          } else {
+            face[i] += (want[i] - face[i]) * (1 - Math.exp(-dt * 7)); // swings round in about a third of a second
+          }
           const tilt = Math.max(-15, Math.min(15, dy * 85));
-          flap[i] += 2 * Math.PI * (0.9 + 12 / c.size + Math.min(1.4, (Math.hypot(dx, dy) / 0.04) * 0.09)) * c.speed * dt;
+          /* A calm beat, the same for every size (the pace of the big ones), a touch livelier while it moves. */
+          flap[i] += 2 * Math.PI * Math.min(1.7, 0.9 + 12 / Math.max(c.size, 60) + Math.min(1.4, (Math.hypot(dx, dy) / 0.04) * 0.09)) * c.speed * dt;
+          const beat = 0.5 - 0.5 * Math.cos(flap[i]);
           const wrap = wrapRefs.current[i];
           const mid = midRefs.current[i];
           const fl = flapRefs.current[i];
           if (wrap) wrap.style.transform = `translate3d(${(p.x / 100) * w - c.size / 2}px, ${(p.y / 100) * h - c.size / 2}px, 0)`;
-          if (mid) mid.style.transform = `scaleX(${dir}) rotate(${tilt}deg)`;
-          if (fl) fl.style.transform = `rotateY(${Math.sin(flap[i]) * 46 + 8}deg)`;
+          if (mid) mid.style.transform = `scaleX(${face[i].toFixed(3)}) rotate(${tilt}deg)`;
+          if (fl) fl.style.transform = `perspective(300px) rotateY(${(FOLD_LEAST + FOLD_SPAN * beat).toFixed(2)}deg)`;
         }
       }
       if (!still) raf = requestAnimationFrame(frame);
@@ -489,8 +512,8 @@ export function FlyingButterflies({ count = 5 }: { count?: number }) {
     <div ref={layerRef} className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true" data-testid="hero-butterflies">
       {flyers.map((c, i) => (
         <div key={i} ref={(el) => { wrapRefs.current[i] = el; }} className={`absolute left-0 top-0 will-change-transform ${i > 2 ? "hidden sm:block" : ""}`} style={{ opacity: c.opacity }}>
-          <div ref={(el) => { midRefs.current[i] = el; }} style={{ perspective: 300 }} className="[zoom:.6] sm:[zoom:1]">
-            <div ref={(el) => { flapRefs.current[i] = el; }} style={{ width: c.size, height: c.size * 0.78, filter: `drop-shadow(0 ${c.size * 0.14}px ${c.size * 0.18}px rgba(74,24,43,.18))` }}>
+          <div ref={(el) => { midRefs.current[i] = el; }} className="[zoom:.6] sm:[zoom:1]">
+            <div ref={(el) => { flapRefs.current[i] = el; }} style={{ width: c.size, height: c.size * 0.78, transformOrigin: BODY_ORIGIN, willChange: "transform", filter: `drop-shadow(0 ${c.size * 0.14}px ${c.size * 0.18}px rgba(74,24,43,.18))` }}>
               <BrandButterfly className="h-full w-full" />
             </div>
           </div>
