@@ -116,7 +116,6 @@ import {
   type ColorFamily,
   type ColorMember,
 } from "@/lib/colorFamilies";
-import { getOllamaConfig, generateWithOllama, AI_PROMPT } from "@/lib/ollamaAI";
 
 function BarcodeSvg({ value }: { value: string }) {
   const svgRef = useRef<SVGSVGElement>(null);
@@ -3591,14 +3590,6 @@ export default function Products() {
 
 
   const [aiAutofilling, setAiAutofilling] = useState(false);
-  const [aiProvider, setAiProvider] = useState<"gemini" | "ollama">(() => {
-    return (localStorage.getItem("admin_ai_provider") as "gemini" | "ollama") || "gemini";
-  });
-
-  const switchAiProvider = (p: "gemini" | "ollama") => {
-    setAiProvider(p);
-    localStorage.setItem("admin_ai_provider", p);
-  };
 
   const handleAiAutofill = async () => {
     const isMultiColor = variants.length > 1;
@@ -3641,7 +3632,7 @@ export default function Products() {
         (vi) => variants[vi.variantIdx]?.name || ""
       );
 
-      if (aiProvider === "gemini") {
+      {
         const res = await fetch("/api/admin/ai-generate", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -3652,16 +3643,13 @@ export default function Products() {
           if (json.noKey) {
             throw new Error(
               language === "ar"
-                ? "مفتاح Gemini API غير مضبوط. أضف GEMINI_API_KEY في الأسرار أو بدّل إلى Ollama."
-                : "Gemini API key not configured. Add GEMINI_API_KEY in Secrets or switch to Ollama.",
+                ? "مفتاح Gemini API غير مضبوط. أضف GEMINI_API_KEY في الأسرار."
+                : "Gemini API key not configured. Add GEMINI_API_KEY in Secrets.",
             );
           }
           throw new Error(json.message || "AI generation failed");
         }
         results = json.results || [];
-      } else {
-        const config = getOllamaConfig();
-        results = await generateWithOllama(imageUrls, config.model, isMultiColor);
       }
 
       const firstSuccess = results.find((r) => r.success);
@@ -3706,10 +3694,8 @@ export default function Products() {
       // ── Generate the AI campaign photos for each variant ─────────────────
       // The image the admin uploaded is kept as a side photo. Two new photos
       // are generated per variant — a model-worn shot (new main photo) and a
-      // clean product-only shot (added as a side photo). Only Gemini can
-      // generate photos, so this step is skipped when Ollama (text-only,
-      // local) is the active provider.
-      if (aiProvider === "gemini") {
+      // clean product-only shot (added as a side photo).
+      {
         toast({
           title: language === "ar" ? "جاري توليد صور المنتج..." : "Generating product photos...",
           description: language === "ar"
@@ -7861,34 +7847,6 @@ export default function Products() {
                   ? "أضف صورة أولاً ثم اضغط لملء البيانات تلقائياً"
                   : "Add an image first, then click to autofill"}
               </span>
-              <div className="flex items-center gap-1 shrink-0 rounded-full border border-border bg-background p-0.5">
-                <button
-                  type="button"
-                  onClick={() => switchAiProvider("gemini")}
-                  className={`flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-all ${
-                    aiProvider === "gemini"
-                      ? "bg-primary text-primary-foreground shadow-sm"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                  title="Google Gemini"
-                >
-                  <Bot className="w-3 h-3" />
-                  Gemini
-                </button>
-                <button
-                  type="button"
-                  onClick={() => switchAiProvider("ollama")}
-                  className={`flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium transition-all ${
-                    aiProvider === "ollama"
-                      ? "bg-primary text-primary-foreground shadow-sm"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                  title="Ollama (local)"
-                >
-                  <Bot className="w-3 h-3" />
-                  Ollama
-                </button>
-              </div>
               <button
                 type="button"
                 onClick={handleAiAutofill}

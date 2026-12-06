@@ -29,7 +29,6 @@ import { detectIntent } from "./chatbot/intentDetector";
 import { extractEntities } from "./chatbot/entityExtractor";
 import { buildResponse, orderStatusReply } from "./chatbot/responses";
 import { askLucy } from "./chatbot/assistant";
-import { registerOllamaRoutes } from "./ollama";
 import { registerAiStudioRoutes } from "./aiStudioRoutes";
 import { registerTranslationRoutes, storeLanguageMiddleware } from "./translations";
 import { SITE_URL } from "./seo";
@@ -7096,8 +7095,6 @@ Respond with ONLY valid JSON, no markdown, no extra text, in this exact shape:
     res.json({ status: job.status, url: job.url, message: job.message, noKey: job.noKey });
   });
 
-  // ── Ollama backend proxy (tags / chat / health / url) ──────────────────────
-  registerOllamaRoutes(app);
 
   // ── English / Arabic names: find what is missing, write it with AI ────────
   registerTranslationRoutes(app);

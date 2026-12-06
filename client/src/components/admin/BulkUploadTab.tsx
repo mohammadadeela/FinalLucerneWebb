@@ -35,8 +35,6 @@ import {
   Hash,
   Trash2,
   Settings2,
-  Wifi,
-  WifiOff,
   Bot,
   Copy,
   Link2,
@@ -51,10 +49,6 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from "@/components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import {
-  getOllamaConfig, saveOllamaConfig, checkOllamaHealth,
-  getOllamaUrl, saveOllamaUrl, generateWithOllama,
-} from "@/lib/ollamaAI";
 import { cn, optimizeCloudinaryUrl } from "@/lib/utils";
 import { R2MediaUploader, type R2UploadedMedia } from "@/components/admin/R2MediaUploader";
 import { FullCostIls, SuggestedPrice } from "@/components/admin/SuggestedPrice";
@@ -1390,56 +1384,7 @@ export function BulkUploadTab() {
     return s;
   }, [existingProducts]);
 
-  // ── Ollama (via backend proxy) ──────────────────────────────────────────────
-  const [showOllamaSettings, setShowOllamaSettings] = useState(false);
-  const useOllama = false;
-  const [ollamaHost, setOllamaHost] = useState("");
-  const [ollamaModel, setOllamaModel] = useState(() => getOllamaConfig().model);
-  const [ollamaStatus, setOllamaStatus] = useState<"idle" | "checking" | "ok" | "error">("idle");
-  const [ollamaModels, setOllamaModels] = useState<string[]>([]);
-  const [ollamaError, setOllamaError] = useState<string>("");
-  const [ollamaLastCode, setOllamaLastCode] = useState<number | null>(null);
-  const [savingOllamaUrl, setSavingOllamaUrl] = useState(false);
   const [downloadingKit, setDownloadingKit] = useState(false);
-
-  // Load the server-configured Ollama URL once.
-  useEffect(() => {
-    getOllamaUrl().then(({ url }) => setOllamaHost(url)).catch(() => {});
-  }, []);
-
-  const testOllama = async () => {
-    setOllamaStatus("checking");
-    setOllamaError("");
-    const health = await checkOllamaHealth();
-    setOllamaLastCode(health.upstreamStatus ?? health.status ?? null);
-    if (health.tunnelUrl) setOllamaHost(health.tunnelUrl);
-    setOllamaStatus(health.reachable ? "ok" : "error");
-    if (health.reachable) {
-      setOllamaModels(health.models);
-      if (health.models.length === 0) {
-        toast({ title: "Ollama connected, but no models",
-          description: "Run `ollama pull llava` on the Ollama machine to install a vision model.",
-          variant: "destructive" });
-      }
-    } else {
-      setOllamaError(health.error || "");
-      toast({ title: "Ollama not reachable", description: health.error || "", variant: "destructive" });
-    }
-  };
-
-  const applyOllamaUrl = async () => {
-    setSavingOllamaUrl(true);
-    try {
-      const { url } = await saveOllamaUrl(ollamaHost);
-      setOllamaHost(url);
-      toast({ title: "Ollama URL saved", description: url });
-      await testOllama();
-    } catch (err: any) {
-      toast({ title: "Couldn't save URL", description: err?.message, variant: "destructive" });
-    } finally {
-      setSavingOllamaUrl(false);
-    }
-  };
 
   const { data: categories = [] } = useQuery<any[]>({ queryKey: ["/api/categories"] });
   const { data: subcategories = [] } = useQuery<any[]>({ queryKey: ["/api/subcategories"] });
@@ -1682,21 +1627,7 @@ export function BulkUploadTab() {
     try {
       const all: GeneratedProduct[] = [];
 
-      if (useOllama) {
-        // ── Ollama via backend proxy (browser → our server → Ollama) ──────
-        // Process ONE image at a time: a home CPU runs a single vision request
-        // far more reliably than several at once. Slower, but rock-solid for 50+.
-        for (let i = 0; i < urls.length; i++) {
-          const [r] = await generateWithOllama([urls[i]], ollamaModel);
-          if (!r || !r.success) {
-            toast({ title: "Ollama error", description: r?.error, variant: "destructive" });
-            all.push(makeBlank(urls[i]));
-          } else {
-            pushResult(r, all);
-          }
-          tick(i + 1);
-        }
-      } else {
+      {
         // ── Server-side AI (Gemini / OpenAI) ─────────────────────────────
         // Small batches keep each request short so it never hits a gateway timeout.
         const SERVER_BATCH = 2;
@@ -2188,84 +2119,10 @@ export function BulkUploadTab() {
                 </div>
               </div>
 
-              {/* Ollama diagnostics panel */}
-              {useOllama ? (
-                <div className="bg-background/60 rounded-lg border border-border p-2.5 space-y-2">
-                  {/* Health status */}
-                  <div className="flex items-center gap-1.5">
-                    {ollamaStatus === "ok" && <Wifi className="w-3 h-3 text-green-500" />}
-                    {ollamaStatus === "error" && <WifiOff className="w-3 h-3 text-red-500" />}
-                    {ollamaStatus === "checking" && <Loader2 className="w-3 h-3 animate-spin text-primary" />}
-                    {ollamaStatus === "idle" && <Wifi className="w-3 h-3 text-muted-foreground" />}
-                    <span className="text-xs text-muted-foreground">
-                      {ollamaStatus === "ok" && <span className="text-green-600 font-medium">Connected</span>}
-                      {ollamaStatus === "error" && <span className="text-red-600 font-medium">Not reachable</span>}
-                      {ollamaStatus === "checking" && "Checking…"}
-                      {ollamaStatus === "idle" && "Not tested"}
-                    </span>
-                    {ollamaLastCode !== null && (
-                      <span className="ms-auto text-[10px] text-muted-foreground font-mono">HTTP {ollamaLastCode}</span>
-                    )}
-                  </div>
-
-                  {/* Last error */}
-                  {ollamaStatus === "error" && ollamaError && (
-                    <p className="text-[11px] leading-snug text-red-600/90 bg-red-50 border border-red-200 rounded p-1.5">
-                      {ollamaError}
-                    </p>
-                  )}
-
-                  {/* Ollama URL (saved on the server) */}
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] font-medium text-muted-foreground">Ollama URL (local or Cloudflare Tunnel)</label>
-                    <div className="flex gap-1.5">
-                      <Input
-                        value={ollamaHost}
-                        onChange={e => setOllamaHost(e.target.value)}
-                        placeholder="https://your-tunnel.trycloudflare.com"
-                        className="h-7 text-xs font-mono"
-                      />
-                      <button
-                        onClick={applyOllamaUrl}
-                        disabled={savingOllamaUrl}
-                        className="px-2 h-7 rounded-md border border-border text-xs hover:bg-accent whitespace-nowrap disabled:opacity-50"
-                      >{savingOllamaUrl ? "Saving…" : "Save"}</button>
-                      <button
-                        onClick={testOllama}
-                        className="px-2 h-7 rounded-md border border-border text-xs hover:bg-accent whitespace-nowrap"
-                      >Test</button>
-                    </div>
-
-                    {/* Model picker */}
-                    {ollamaModels.length > 0 ? (
-                      <select
-                        value={ollamaModel}
-                        onChange={e => { setOllamaModel(e.target.value); saveOllamaConfig({ model: e.target.value }); }}
-                        className="w-full h-7 rounded-md border border-input bg-background px-2 text-xs"
-                      >
-                        {ollamaModels.map(m => <option key={m} value={m}>{m}</option>)}
-                      </select>
-                    ) : (
-                      <Input
-                        value={ollamaModel}
-                        onChange={e => setOllamaModel(e.target.value)}
-                        placeholder="e.g. llava, llava-phi3, moondream"
-                        className="h-7 text-xs"
-                        onBlur={() => saveOllamaConfig({ model: ollamaModel })}
-                      />
-                    )}
-                  </div>
-                  <p className="text-[10px] text-muted-foreground">
-                    Requests are proxied through this site's server (no browser CORS). Set the URL to your local Ollama
-                    (<span className="font-mono">http://localhost:11434</span>) only if the server runs on the same machine, otherwise paste your Cloudflare Tunnel URL. Needs a vision model (llava, llava-phi3, moondream).
-                  </p>
-                </div>
-              ) : (
-                <div className="flex items-start gap-2 text-xs text-muted-foreground">
-                  <Key className="w-3 h-3 mt-0.5 shrink-0 text-amber-500" />
-                  <span>Requires <strong>GEMINI_API_KEY</strong> securely configured on the server.</span>
-                </div>
-              )}
+              <div className="flex items-start gap-2 text-xs text-muted-foreground">
+                <Key className="w-3 h-3 mt-0.5 shrink-0 text-amber-500" />
+                <span>Requires <strong>GEMINI_API_KEY</strong> securely configured on the server.</span>
+              </div>
             </div>
           </div>
         </div>
@@ -2407,15 +2264,6 @@ export function BulkUploadTab() {
                 onKeyDown={e => e.key==="Enter" && selectFirstN()} />
               <Button size="sm" variant="outline" className="h-7 text-xs px-3" onClick={selectFirstN}>Go</Button>
               <div className="ms-auto flex items-center gap-1.5">
-                {useOllama && (
-                  <span className={cn(
-                    "text-[10px] px-1.5 py-0.5 rounded border flex items-center gap-1",
-                    ollamaStatus === "ok" ? "border-green-400 text-green-700 bg-green-50" : "border-amber-400 text-amber-700 bg-amber-50"
-                  )}>
-                    <Bot className="w-2.5 h-2.5" />
-                    {ollamaModel || "llava"}
-                  </span>
-                )}
                 <Button size="sm" disabled={!selectedImages.size} onClick={generateAI}
                   className="gap-1.5 bg-gradient-to-r from-violet-600 to-primary hover:opacity-90 shadow">
                   <Wand2 className="w-3.5 h-3.5" /> AI Generate ({selectedImages.size})
@@ -2620,9 +2468,7 @@ export function BulkUploadTab() {
           <div className="text-center">
             <h3 className="font-bold text-lg">Analyzing images with AI…</h3>
             <p className="text-muted-foreground text-sm mt-1">
-              {useOllama
-                ? "Your local Ollama is writing names, descriptions & colors — one image at a time"
-                : "Gemini Vision is writing names, descriptions & colors"}
+              Gemini Vision is writing names, descriptions & colors
             </p>
           </div>
           <div className="w-56 bg-muted rounded-full h-1.5 overflow-hidden">
@@ -2633,11 +2479,6 @@ export function BulkUploadTab() {
             {aiProgress}% — {aiCount.done}/{aiCount.total || selectedImages.size} done
             {aiEtaMs != null && aiEtaMs > 0 && <> · ~{formatEta(aiEtaMs)} left</>}
           </p>
-          {useOllama && (
-            <p className="text-[11px] text-muted-foreground max-w-xs text-center">
-              On a home PC without a graphics card this can take ~30s–2min per image. You can leave this open — it keeps going.
-            </p>
-          )}
         </div>
       )}
 

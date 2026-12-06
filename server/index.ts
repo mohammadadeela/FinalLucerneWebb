@@ -19,7 +19,7 @@ import path from "path";
 
 // Safety net: by default Node.js kills the ENTIRE process the instant any
 // single error escapes without a .catch()/try-catch — even one triggered by
-// a third-party library (Stripe/Cloudinary/Sharp/ffmpeg/Ollama/WhatsApp
+// a third-party library (Stripe/Cloudinary/Sharp/ffmpeg/WhatsApp
 // calls, timers, etc.), and totally outside of any Express route. That is
 // what was silently taking the whole site down with no explanation: Node
 // exits immediately, before anything gets a chance to log why, so Hostinger
