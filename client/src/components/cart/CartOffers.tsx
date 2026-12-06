@@ -55,8 +55,8 @@ export function CartOffers({
         return region
           ? interior
             ? tr(`أضيفي ${money(remaining)} واحصلي على خصم ${money(settings.interiorDiscount)} على التوصيل`, `Add ${money(remaining)} for ${money(settings.interiorDiscount)} off delivery`)
-            : tr(`أضيفي ${money(remaining)} للتوصيل المجاني`, `Add ${money(remaining)} for free delivery`)
-          : tr(`أضيفي ${money(remaining)} للتوصيل المجاني للقدس والضفة`, "");
+            : tr(`أضيفي ${money(remaining)} لتحصلي على توصيل مجاني`, `Add ${money(remaining)} to get free delivery`)
+          : tr(`أضيفي ${money(remaining)} لتحصلي على توصيل مجاني للقدس والضفة`, "");
       }
       if (!region) return tr("مبروك! توصيلك مجاني للقدس والضفة", "");
       return interior ? tr(`مبروك! حصلتِ على خصم ${money(saving)} على التوصيل`, `${money(saving)} off delivery`) : tr("مبروك! توصيلك مجاني", "Free delivery");
@@ -67,8 +67,6 @@ export function CartOffers({
       : tr(`أضيفي ${remaining === 1 ? "قطعة واحدة" : remaining === 2 ? "قطعتين" : `${remaining} قطع`} ووفّري ${settings.bundlePercent}%`, `Add ${remaining} more ${remaining === 1 ? "piece" : "pieces"} to save ${settings.bundlePercent}%`);
   };
   const Icon = { delivery: Truck, gift: Gift, bundle: Layers } as const;
-  // Shown under the delivery offer until a zone is chosen: what the Interior gets.
-  const interiorLine = !region ? `ولمنطقة الداخل خصم ${money(settings.interiorDiscount)} من سعر التوصيل` : "";
 
   // A short burst of confetti the moment an offer is reached (not when the cart simply opens
   // with it already reached), so the customer notices she earned it.
@@ -124,7 +122,6 @@ export function CartOffers({
                 <OfferIcon className="mt-0.5 h-4 w-4 shrink-0" />
                 <span className="min-w-0 flex-1 whitespace-normal break-words text-start">
                   <span className={offer.unlocked ? "font-semibold" : ""}>{label(offer.id, offer.unlocked, offer.remaining, offer.saving)}</span>
-                  {offer.id === "delivery" && interiorLine && <span className="mt-0.5 block text-[12px] font-normal text-foreground/65">{interiorLine}</span>}
                 </span>
                 {applied && unlockedCount > 1 && (
                   <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary px-2 py-0.5 text-[10px] font-semibold text-primary-foreground">
