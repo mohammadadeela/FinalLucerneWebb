@@ -113,6 +113,14 @@ app.use(
   }),
 );
 
+// A request from a site we do not allow (or from a page with no origin, "Origin: null": scripts,
+// scanners, sandboxed frames) is refused here with a plain 403. It used to fall into the global
+// error handler and fill the log with a stack trace for every single one.
+app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
+  if (err?.message === "Not allowed by CORS") return res.status(403).json({ message: "Origin not allowed" });
+  return next(err);
+});
+
 // Global rate limiter — protects every /api endpoint against scraper / bot
 // abuse that previously could hammer the server unchecked and drive CPU to
 // 100% on the Hostinger VPS. 300 requests / minute / IP is generous for real
