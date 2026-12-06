@@ -46,12 +46,9 @@ export function ProductDeliveryOffer({
   const offer = quote.offers.find((o) => o.id === "delivery");
   if (!offer) return null;
 
-  const interiorNote = ar
-    ? `ولمنطقة الداخل خصم ${money(settings.interiorDiscount)} من سعر التوصيل`
-    : `${money(settings.interiorDiscount)} off delivery for the ’48 territories`;
   const title = offer.unlocked
     ? ar ? "مبروك! توصيلك مجاني للقدس والضفة مع هذا الطلب" : "Free delivery to Jerusalem & the West Bank with this order"
-    : ar ? `أضيفي ${money(offer.remaining)} للتوصيل المجاني للقدس والضفة` : `Add ${money(offer.remaining)} more for free delivery to Jerusalem & the West Bank`;
+    : ar ? `أضيفي ${money(offer.remaining)} لتحصلي على توصيل مجاني للقدس والضفة` : `Add ${money(offer.remaining)} to get free delivery to Jerusalem & the West Bank`;
 
   return (
     <div className={cn("rounded-2xl bg-secondary px-3.5 py-3", className)} data-testid="card-product-delivery-offer">
@@ -63,7 +60,6 @@ export function ProductDeliveryOffer({
         )}
         <span className="min-w-0 flex-1">
           <span className={offer.unlocked ? "font-semibold" : ""} data-testid="text-product-delivery-offer">{title}</span>
-          {interiorNote && <span className="mt-0.5 block text-[12px] font-normal text-foreground/65">{interiorNote}</span>}
         </span>
       </p>
       <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(offer.progress * 100)}>

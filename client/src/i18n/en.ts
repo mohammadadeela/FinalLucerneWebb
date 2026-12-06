@@ -101,7 +101,7 @@ export const en = {
     inStock: "In Stock",
     shipping: "Shipping",
     freeDelivery:
-      "Delivery available across the West Bank, Jerusalem and the ’48 territories",
+      "Delivery available to all areas of the West Bank, Jerusalem, and the Interior",
     loading: "Loading...",
     notFound: "Product not found.",
     selectSize: "Please select a size",
