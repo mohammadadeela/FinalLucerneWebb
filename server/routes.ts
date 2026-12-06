@@ -47,6 +47,7 @@ import {
 } from "./checkoutHelpers";
 import { registerGuestVerifyRoutes } from "./guestVerify";
 import { registerCartSuggestionRoutes } from "./cartSuggestions";
+import { isStaffRole, settingsFor } from "./publicSettings";
 
 // Rate limiters for auth endpoints
 const loginLimiter = rateLimit({
@@ -64,6 +65,17 @@ const otpLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { message: "Too many verification attempts. Please try again in an hour." },
+});
+
+// Discount codes are money: only wrong tries count, so a shopper who types a code right is never held up,
+// but a script that guesses codes is stopped after a few dozen misses.
+const discountGuessLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 25,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: "Too many wrong codes. Please try again in a few minutes." },
+  skipSuccessfulRequests: true,
 });
 
 const passwordResetLimiter = rateLimit({
@@ -4055,8 +4067,17 @@ Sitemap: ${SITE_URL}/sitemap.xml
   });
 
   app.post(api.reviews.create.path, async (req, res) => {
+    // A review belongs to the signed-in customer who writes it: the name is never taken from the
+    // request, or anyone could post as someone else, and an anonymous script could fill the table.
+    if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
     try {
-      const input = api.reviews.create.input.parse(req.body);
+      const parsed = api.reviews.create.input.parse(req.body);
+      const input = {
+        ...parsed,
+        userId: (req.user as any).id,
+        rating: Math.min(5, Math.max(1, Math.round(Number(parsed.rating)) || 1)),
+        comment: typeof parsed.comment === "string" ? parsed.comment.slice(0, 2000) : parsed.comment,
+      };
       const review = await storage.createReview(input);
       res.status(201).json(review);
     } catch (err) {
@@ -4212,7 +4233,7 @@ Sitemap: ${SITE_URL}/sitemap.xml
   });
 
   // --- Discount Codes ---
-  app.post(api.discounts.validate.path, async (req, res) => {
+  app.post(api.discounts.validate.path, discountGuessLimiter, async (req, res) => {
     try {
       const input = api.discounts.validate.input.parse(req.body);
       const discount = await storage.validateDiscountCode(input.code);
@@ -4827,12 +4848,15 @@ Sitemap: ${SITE_URL}/sitemap.xml
   registerGuestVerifyRoutes(app);
 
   // Site Settings (public read, admin write)
-  app.get("/api/site-settings", async (_req, res) => {
+  app.get("/api/site-settings", async (req, res) => {
     try {
       const settings = await storage.getSiteSettings();
-      const map: Record<string, string> = {};
-      settings.forEach(s => { map[s.key] = s.value; });
-      res.json(map);
+      // A visitor gets what the shop page needs; the staff-only values (the shop's AI server,
+      // POS bookkeeping, anything named like a secret) go to a signed-in admin or employee only.
+      const staff = req.isAuthenticated() && isStaffRole((req.user as any)?.role);
+      res.setHeader("Vary", "Cookie");
+      if (staff) res.setHeader("Cache-Control", "private, no-store");
+      res.json(settingsFor(settings, staff));
     } catch (err: any) {
       res.status(500).json({ message: "Failed to get site settings" });
     }

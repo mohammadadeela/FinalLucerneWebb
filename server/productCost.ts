@@ -22,6 +22,11 @@ import { estimatedCostIls, fullCostIls, parseCostUsd } from "@shared/pricing";
  */
 const costPassword = () => (process.env.COST_PASSWORD || "").trim() || "4412";
 
+// This code is public on GitHub, so the fallback above protects nothing: say so at every start.
+if (!(process.env.COST_PASSWORD || "").trim()) {
+  console.warn("[security] COST_PASSWORD is not set: the cost password is the default one written in the public code. Set COST_PASSWORD in the server .env.");
+}
+
 /** JSON replacer for every `res.json`: the cost never leaves in an ordinary answer. */
 export function hideCost(key: string, value: unknown) {
   return key === "costPrice" || key === "cost_price" ? null : value;
