@@ -421,24 +421,8 @@ export function useSeasonSkin(): SeasonSkin | null {
 }
 
 /* Butterflies: each follows its own slow wandering path (layered sines), turns to
-   face the way it flies and beats its wings. One shared animation frame drives them
-   all; they stop while the tab is hidden.
-
-   Each one is built the way the opening butterfly is (see ButterflyIntro): the logo's
-   artwork is cut along the body into the body itself and a near wing, and a far wing
-   (a second copy of the wing) turns the other way behind it, so a flying butterfly
-   shows two wings and not one. The numbers below are the opening's own. */
-const BOX_W = 393;
-const HINGE_X = 100; //   the body line: the wings turn about this vertical (the logo's own units)
-const FOLD_LEAST = 12; // wings never close flat, like the opening one in flight (degrees)
-const FOLD_SPAN = 60; //  …and open this much further at the top of the beat
-const FAR_WING = { turn: 0.6, opacity: 0.78 }; // the far wing turns less and sits a little back
-const hinge = `${(HINGE_X / BOX_W) * 100}% 50%`;
-/* The body and the wings overlap by a hair so no seam shows where they join. */
-const bodyClip = `inset(0 ${(1 - (HINGE_X + 1.5) / BOX_W) * 100}% 0 0)`;
-const wingClip = `inset(0 0 0 ${((HINGE_X - 1.5) / BOX_W) * 100}%)`;
-const BF_LAYER: React.CSSProperties = { position: "absolute", left: 0, top: 0, width: "100%", height: "100%", display: "block" };
-
+   face the way it flies and beats its wings with a soft 3D fold. One shared
+   animation frame drives them all; they stop while the tab is hidden. */
 interface Flyer { size: number; speed: number; opacity: number; cx: number; cy: number; ax: number; ay: number; f: [number, number, number, number]; ph: [number, number, number, number] }
 const FLYERS: Flyer[] = [
   { size: 60, speed: 1.0, opacity: 0.95, cx: 62, cy: 40, ax: 26, ay: 26, f: [0.093, 0.221, 0.117, 0.263], ph: [1.4, 4.2, 0.6, 2.1] },
@@ -453,8 +437,7 @@ export function FlyingButterflies({ count = 5 }: { count?: number }) {
   const layerRef = useRef<HTMLDivElement | null>(null);
   const wrapRefs = useRef<(HTMLDivElement | null)[]>([]);
   const midRefs = useRef<(HTMLDivElement | null)[]>([]);
-  const nearRefs = useRef<(HTMLDivElement | null)[]>([]);
-  const farRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const flapRefs = useRef<(HTMLDivElement | null)[]>([]);
 
   useEffect(() => {
     const layer = layerRef.current;
@@ -490,16 +473,10 @@ export function FlyingButterflies({ count = 5 }: { count?: number }) {
           flap[i] += 2 * Math.PI * (0.9 + 12 / c.size + Math.min(1.4, (Math.hypot(dx, dy) / 0.04) * 0.09)) * c.speed * dt;
           const wrap = wrapRefs.current[i];
           const mid = midRefs.current[i];
-          const near = nearRefs.current[i];
-          const far = farRefs.current[i];
+          const fl = flapRefs.current[i];
           if (wrap) wrap.style.transform = `translate3d(${(p.x / 100) * w - c.size / 2}px, ${(p.y / 100) * h - c.size / 2}px, 0)`;
           if (mid) mid.style.transform = `scaleX(${dir}) rotate(${tilt}deg)`;
-          /* The wing beat: how far the wings are open (degrees away from the flat logo). The near
-             wing comes toward the viewer, the far one turns the other way, as in the opening. */
-          const open = FOLD_LEAST + FOLD_SPAN * (0.5 - 0.5 * Math.cos(flap[i]));
-          const persp = `perspective(${(c.size * 3.2).toFixed(0)}px)`;
-          if (near) near.style.transform = `${persp} rotateY(${(-open).toFixed(2)}deg)`;
-          if (far) far.style.transform = `${persp} rotateY(${(open * FAR_WING.turn).toFixed(2)}deg)`;
+          if (fl) fl.style.transform = `rotateY(${Math.sin(flap[i]) * 46 + 8}deg)`;
         }
       }
       if (!still) raf = requestAnimationFrame(frame);
@@ -512,18 +489,9 @@ export function FlyingButterflies({ count = 5 }: { count?: number }) {
     <div ref={layerRef} className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true" data-testid="hero-butterflies">
       {flyers.map((c, i) => (
         <div key={i} ref={(el) => { wrapRefs.current[i] = el; }} className={`absolute left-0 top-0 will-change-transform ${i > 2 ? "hidden sm:block" : ""}`} style={{ opacity: c.opacity }}>
-          <div ref={(el) => { midRefs.current[i] = el; }} className="[zoom:.6] sm:[zoom:1]">
-            <div style={{ position: "relative", width: c.size, height: c.size * 0.78, filter: `drop-shadow(0 ${c.size * 0.14}px ${c.size * 0.18}px rgba(74,24,43,.18))` }}>
-              {/* far wing, body, near wing — the same artwork cut along the body */}
-              <div ref={(el) => { farRefs.current[i] = el; }} style={{ ...BF_LAYER, clipPath: wingClip, transformOrigin: hinge, opacity: FAR_WING.opacity, willChange: "transform" }}>
-                <BrandButterfly style={BF_LAYER} />
-              </div>
-              <div style={{ ...BF_LAYER, clipPath: bodyClip }}>
-                <BrandButterfly style={BF_LAYER} />
-              </div>
-              <div ref={(el) => { nearRefs.current[i] = el; }} style={{ ...BF_LAYER, clipPath: wingClip, transformOrigin: hinge, willChange: "transform" }}>
-                <BrandButterfly style={BF_LAYER} />
-              </div>
+          <div ref={(el) => { midRefs.current[i] = el; }} style={{ perspective: 300 }} className="[zoom:.6] sm:[zoom:1]">
+            <div ref={(el) => { flapRefs.current[i] = el; }} style={{ width: c.size, height: c.size * 0.78, filter: `drop-shadow(0 ${c.size * 0.14}px ${c.size * 0.18}px rgba(74,24,43,.18))` }}>
+              <BrandButterfly className="h-full w-full" />
             </div>
           </div>
         </div>
