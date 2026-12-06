@@ -56,7 +56,8 @@ import {
 } from "@/lib/ollamaAI";
 import { cn, optimizeCloudinaryUrl } from "@/lib/utils";
 import { R2MediaUploader, type R2UploadedMedia } from "@/components/admin/R2MediaUploader";
-import { SuggestedPrice } from "@/components/admin/SuggestedPrice";
+import { FullCostIls, SuggestedPrice } from "@/components/admin/SuggestedPrice";
+import { VideoPreviewDialog } from "@/components/admin/R2VideoPicker";
 import { formulaPriceIls, parseCostUsd, suggestedPriceIls } from "@shared/pricing";
 
 /* ─── Types ─── */
@@ -542,6 +543,7 @@ function MediaPickerDialog({
   const [nextCursorVid, setNextCursorVid] = useState<string | null>(null);
   const [photos, setPhotos] = useState<string[]>(initialPhotos);
   const [video, setVideo] = useState<string | undefined>(initialVideo);
+  const [preview, setPreview] = useState<CloudVideo | null>(null);
 
   const fetchImages = useCallback((append = false, cursor?: string | null) => {
     setLoadingImg(true);
@@ -663,6 +665,7 @@ function MediaPickerDialog({
 
           {/* Video tab */}
           <TabsContent value="video" className="flex-1 overflow-y-auto mt-3">
+            <p className="text-[11px] text-muted-foreground mb-2">Click a video to choose it · press ▶ to watch it first.</p>
             {loadingVid ? (
               <div className="flex items-center justify-center py-12 text-muted-foreground">
                 <Loader2 className="w-5 h-5 animate-spin me-2" /> Loading videos…
@@ -679,30 +682,35 @@ function MediaPickerDialog({
                   const sel = v.url === video;
                   const inUse = !!(usedVideoUrls?.has(v.publicId) || usedVideoUrls?.has(mediaPublicId(v.url)));
                   return (
-                    <button key={v.publicId} type="button"
-                      onClick={() => setVideo(sel ? undefined : v.url)}
+                    <div key={v.publicId}
                       className={cn(
                         "relative aspect-video rounded-lg overflow-hidden border-2 transition-all bg-black",
                         sel ? "border-emerald-500 ring-2 ring-emerald-500/30" : "border-transparent hover:border-border",
                       )}>
-                      <img src={v.poster} alt="" className="w-full h-full object-cover opacity-90" loading="lazy" />
-                      <span className="absolute inset-0 flex items-center justify-center">
-                        <span className="w-8 h-8 rounded-full bg-black/60 flex items-center justify-center">
-                          <Play className="w-4 h-4 text-white fill-white" />
-                        </span>
-                      </span>
+                      {/* The picture chooses the video; the play button next to it only watches it. */}
+                      <button type="button" aria-label="Choose video"
+                        onClick={() => setVideo(sel ? undefined : v.url)}
+                        className="absolute inset-0 w-full h-full">
+                        <img src={v.poster} alt="" className="w-full h-full object-cover opacity-90" loading="lazy" />
+                      </button>
+                      <button type="button" title="Play" aria-label="Play video"
+                        onClick={() => setPreview(v)}
+                        className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/60 hover:bg-black/80 hover:scale-110 transition-transform flex items-center justify-center"
+                        data-testid={`button-bulk-play-video-${v.publicId}`}>
+                        <Play className="w-4 h-4 text-white fill-white" />
+                      </button>
                       {fmtDur(v.duration) && (
-                        <span className="absolute bottom-1 right-1 text-[9px] bg-black/70 text-white px-1 rounded">{fmtDur(v.duration)}</span>
+                        <span className="pointer-events-none absolute bottom-1 right-1 text-[9px] bg-black/70 text-white px-1 rounded">{fmtDur(v.duration)}</span>
                       )}
                       {inUse && !sel && (
-                        <span className="absolute bottom-1 left-1 text-[9px] bg-amber-500 text-white px-1 rounded leading-tight">In use</span>
+                        <span className="pointer-events-none absolute bottom-1 left-1 text-[9px] bg-amber-500 text-white px-1 rounded leading-tight">In use</span>
                       )}
                       {sel && (
-                        <span className="absolute top-1 right-1 w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center">
+                        <span className="pointer-events-none absolute top-1 right-1 w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center">
                           <Check className="w-3 h-3" />
                         </span>
                       )}
-                    </button>
+                    </div>
                   );
                 })}
                 {!videos.length && !loadingVid && (
@@ -728,6 +736,7 @@ function MediaPickerDialog({
             <Check className="w-4 h-4 me-1.5" /> Attach media
           </Button>
         </DialogFooter>
+        <VideoPreviewDialog video={preview} onClose={() => setPreview(null)} />
       </DialogContent>
     </Dialog>
   );
@@ -832,6 +841,7 @@ function ProductCard({
 }) {
   const [paletteOpen, setPaletteOpen] = useState<string | null>(null);
   const [mediaOpen, setMediaOpen] = useState(false);
+  const [videoPreviewOpen, setVideoPreviewOpen] = useState(false);
   const cardSubs = subcategories.filter(
     (s: any) => String(s.categoryId) === String(product.categoryId),
   );
@@ -918,7 +928,11 @@ function ProductCard({
               {product.videoUrl && (
                 <span className="relative w-12 h-12 rounded overflow-hidden border border-border bg-black flex items-center justify-center">
                   <video src={product.videoUrl} className="w-full h-full object-cover" muted playsInline />
-                  <Play className="absolute w-4 h-4 text-white fill-white pointer-events-none" />
+                  <button type="button" title="Play" aria-label="Play video" onClick={() => setVideoPreviewOpen(true)}
+                    className="absolute inset-0 flex items-center justify-center bg-black/10 hover:bg-black/30 transition-colors"
+                    data-testid={`button-bulk-play-attached-video-${idx}`}>
+                    <Play className="w-4 h-4 text-white fill-white" />
+                  </button>
                   <button type="button" onClick={() => onUpdate(idx, { videoUrl: undefined })}
                     className="absolute top-0 right-0 w-4 h-4 bg-black/70 text-white flex items-center justify-center rounded-bl">
                     <X className="w-2.5 h-2.5" />
@@ -953,6 +967,10 @@ function ProductCard({
         onSave={(photos, video) => onUpdate(idx, { extraImages: photos, videoUrl: video })}
         usedImageUrls={usedImageUrls}
         usedVideoUrls={usedVideoUrls}
+      />
+      <VideoPreviewDialog
+        video={videoPreviewOpen && product.videoUrl ? { url: product.videoUrl } : null}
+        onClose={() => setVideoPreviewOpen(false)}
       />
 
       {/* ── Form body ── */}
@@ -1026,7 +1044,8 @@ function ProductCard({
                     data-testid={`input-bulk-price-${idx}`} />
                 </div>
               </div>
-              <div className="mt-1 flex justify-end">
+              <div className="mt-1 flex flex-col items-end gap-0.5">
+                <FullCostIls costUsd={product.costPrice} testId={`text-bulk-full-cost-${idx}`} />
                 <SuggestedPrice costUsd={product.costPrice} onApply={price => onUpdate(idx,{price})}
                   testId={`button-bulk-suggested-price-${idx}`} />
               </div>

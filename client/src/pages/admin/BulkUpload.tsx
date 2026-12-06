@@ -34,7 +34,7 @@ import {
 } from "lucide-react";
 import { cn, optimizeCloudinaryUrl } from "@/lib/utils";
 import { R2MediaUploader, type R2UploadedMedia } from "@/components/admin/R2MediaUploader";
-import { SuggestedPrice } from "@/components/admin/SuggestedPrice";
+import { FullCostIls, SuggestedPrice } from "@/components/admin/SuggestedPrice";
 
 interface MediaImage {
   publicId: string;
@@ -830,6 +830,7 @@ export default function AdminBulkUpload() {
                               onChange={(e) => updateProduct(idx, "costPrice", e.target.value)}
                               placeholder="Optional"
                             />
+                            <FullCostIls costUsd={product.costPrice} />
                             <SuggestedPrice costUsd={product.costPrice} onApply={(price) => updateProduct(idx, "price", price)} />
                           </div>
                           <div className="grid grid-cols-2 gap-2">

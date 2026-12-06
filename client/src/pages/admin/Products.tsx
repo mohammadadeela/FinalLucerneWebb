@@ -11,6 +11,7 @@ import { useLocation } from "wouter";
 import { AdminLayout } from "@/components/layout/AdminLayout";
 import { BulkUploadTab } from "@/components/admin/BulkUploadTab";
 import { ProductCostField } from "@/components/admin/ProductCostField";
+import { R2VideoPickerDialog, type R2Video } from "@/components/admin/R2VideoPicker";
 import {
   useProducts,
   useCreateProduct,
@@ -99,6 +100,7 @@ import {
   FolderX,
   Barcode,
   Clapperboard,
+  Film,
 } from "lucide-react";
 import { useSiteSettings, getSetting } from "@/hooks/use-site-settings";
 import {
@@ -1501,6 +1503,8 @@ export default function Products() {
   const [mediaUrlInputs, setMediaUrlInputs] = useState<Record<string, string>>(
     {},
   );
+  /** The colour (variant id) whose "Add video from R2" picker is open, if any. */
+  const [r2VideoVariantId, setR2VideoVariantId] = useState<string | null>(null);
   const [stockPopup, setStockPopup] = useState<{
     productId: number;
     variantName: string;
@@ -2964,6 +2968,30 @@ export default function Products() {
         language === "ar"
           ? `تمت الإضافة (${urls.length})`
           : `Added ${urls.length} URL(s)`,
+    });
+  };
+
+  /** Videos chosen from the R2 library: they go onto the colour like an uploaded video does. */
+  const handleAddR2Videos = (variantId: string, picked: R2Video[]) => {
+    if (picked.length === 0) return;
+    setVariants((prev) =>
+      prev.map((v) => {
+        if (v.id !== variantId) return v;
+        const cur = v.media || [];
+        const added: MediaItem[] = picked.map((p, idx) => ({
+          type: "video",
+          url: p.url,
+          poster: p.poster || getVideoPosterUrl(p.url),
+          isPrimary: cur.length === 0 && idx === 0,
+        }));
+        return normalizeVariantMediaState(v, [...cur, ...added]);
+      }),
+    );
+    toast({
+      title:
+        language === "ar"
+          ? `تمت إضافة ${picked.length} فيديو من R2`
+          : `Added ${picked.length} video(s) from R2`,
     });
   };
 
@@ -9211,18 +9239,31 @@ export default function Products() {
 
                       {/* ── Videos Section ── */}
                       <div className="space-y-2 mt-4">
-                        <div className="flex items-center justify-between">
+                        <div className="flex items-center justify-between gap-2">
                           <label className="text-xs font-semibold uppercase tracking-wider text-foreground">
                             {language === "ar" ? "🎬 الفيديوهات" : "🎬 Videos"}
                           </label>
-                          {variant.media.filter((m) => m.type === "video")
-                            .length > 0 && (
-                            <span className="text-[10px] text-muted-foreground bg-muted px-2 py-0.5 rounded-full">
+                          <div className="flex items-center gap-2">
+                            {variant.media.filter((m) => m.type === "video")
+                              .length > 0 && (
+                              <span className="text-[10px] text-muted-foreground bg-muted px-2 py-0.5 rounded-full">
+                                {language === "ar"
+                                  ? "تتكرر تلقائياً بدون أيقونات"
+                                  : "auto-loop · no controls shown"}
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setR2VideoVariantId(variant.id)}
+                              className="inline-flex h-7 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-[11px] font-medium text-foreground transition-colors hover:border-primary hover:text-primary"
+                              data-testid={`button-add-video-from-r2-${vIdx}`}
+                            >
+                              <Film className="h-3.5 w-3.5" />
                               {language === "ar"
-                                ? "تتكرر تلقائياً بدون أيقونات"
-                                : "auto-loop · no controls shown"}
-                            </span>
-                          )}
+                                ? "إضافة فيديو من R2"
+                                : "Add video from R2"}
+                            </button>
+                          </div>
                         </div>
 
                         {/* Video thumbnails */}
@@ -9380,6 +9421,22 @@ export default function Products() {
                           {language === "ar" ? "إضافة" : "Add"}
                         </button>
                       </div>
+
+                      <R2VideoPickerDialog
+                        open={r2VideoVariantId === variant.id}
+                        onOpenChange={(o) => {
+                          if (!o) setR2VideoVariantId(null);
+                        }}
+                        ar={language === "ar"}
+                        addedUrls={
+                          new Set(
+                            variant.media
+                              .filter((m) => m.type === "video")
+                              .map((m) => m.url),
+                          )
+                        }
+                        onAdd={(picked) => handleAddR2Videos(variant.id, picked)}
+                      />
 
                       <div className="space-y-2">
                         <label className="text-xs font-medium">
