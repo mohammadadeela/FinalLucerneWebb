@@ -99,6 +99,7 @@ export const defaultSettings: Record<string, string> = {
 
   card_payment_enabled: "true",
   loyalty_points_enabled: "true",
+  cart_suggestions_smart: "true",
   phone_signup_enabled: "true",
   firebase_sms_enabled: "false",
   twilio_sms_enabled: "false",

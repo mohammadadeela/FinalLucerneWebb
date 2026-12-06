@@ -16,7 +16,7 @@ import { useSiteSettings } from "@/hooks/use-site-settings";
 import { optimizeCloudinaryUrl, blurCloudinaryUrl } from "@/lib/utils";
 import { quoteCartOffers, readCartOfferSettings } from "@shared/cartOffers";
 import { CartOffers, useCartOfferChoice } from "@/components/cart/CartOffers";
-import { useBestSellers } from "@/hooks/use-products";
+import { useCartSuggestions } from "@/hooks/use-cart-suggestions";
 
 function getItemImage(item: CartItem): string {
   const { product, color } = item;
@@ -213,10 +213,9 @@ export function CartContents({ mode, onNavigate }: { mode: "drawer" | "page"; on
   });
   const cartTotalAfterOffer = Math.max(0, availableTotal - offerQuote.bundleDiscount);
 
-  // "Goes well with your cart": real best sellers that are not in the cart yet.
-  const { data: bestSellersData } = useBestSellers(12);
-  const inCart = new Set(items.map((i) => i.product.id));
-  const suggestions = (bestSellersData || []).filter((p: any) => !inCart.has(p.id) && (p.stockQuantity ?? 0) > 0).slice(0, 4);
+  // "Goes well with your cart": picked for this cart and this customer (see /api/cart/suggestions),
+  // with the best sellers as the fallback when the server cannot.
+  const { suggestions } = useCartSuggestions(availableItems, 4);
 
   if (items.length === 0) {
     return (
@@ -347,8 +346,8 @@ export function CartContents({ mode, onNavigate }: { mode: "drawer" | "page"; on
     <div className="mt-2" data-testid="section-cart-suggestions">
       <p className="mb-2 text-[13px] font-semibold text-muted-foreground">{isAr ? "يليق مع سلتك" : "Goes well with your cart"}</p>
       <div className={mode === "page" ? "grid items-start gap-2 sm:grid-cols-2" : "grid gap-2"}>
-        {suggestions.slice(0, mode === "page" ? 4 : 3).map((p: any) => (
-          <QuickAddCard key={p.id} product={p} isAr={isAr} onOpen={() => go(`/product/${p.id}`)} />
+        {suggestions.slice(0, mode === "page" ? 4 : 3).map((s) => (
+          <QuickAddCard key={s.product.id} product={s.product} reasons={s.reasons} suggestedSize={s.size} isAr={isAr} onOpen={() => go(`/product/${s.product.id}`)} />
         ))}
       </div>
     </div>

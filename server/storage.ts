@@ -604,6 +604,14 @@ export class DatabaseStorage implements IStorage {
    */
   private salesCache: { at: number; days: number; rows: Map<number, { all: number; recent: number }> } | null = null;
 
+  /** Pieces sold per product (website + POS), for the cart suggestions. */
+  async getSalesSnapshot(recentDays = 45): Promise<Record<number, { all: number; recent: number }>> {
+    const rows = await this.salesByProduct(recentDays);
+    const out: Record<number, { all: number; recent: number }> = {};
+    rows.forEach((v, k) => { out[k] = v; });
+    return out;
+  }
+
   private async salesByProduct(recentDays = 45): Promise<Map<number, { all: number; recent: number }>> {
     if (this.salesCache && this.salesCache.days === recentDays && Date.now() - this.salesCache.at < 120_000) return this.salesCache.rows;
     const result = await db.execute(sql`

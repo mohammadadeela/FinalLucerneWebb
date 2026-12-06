@@ -46,6 +46,7 @@ import {
   canonicalPhone,
 } from "./checkoutHelpers";
 import { registerGuestVerifyRoutes } from "./guestVerify";
+import { registerCartSuggestionRoutes } from "./cartSuggestions";
 
 // Rate limiters for auth endpoints
 const loginLimiter = rateLimit({
@@ -632,6 +633,7 @@ export async function registerRoutes(
   registerAuditRoutes(app);
   registerAdminUndoRoutes(app);
   registerProductCostRoutes(app);
+  registerCartSuggestionRoutes(app);
   registerProductPhotoExportRoutes(app);
   registerSocialImageRoutes(app);
 

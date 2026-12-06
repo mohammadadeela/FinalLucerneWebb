@@ -4,10 +4,38 @@ import { useCart } from "@/store/use-cart";
 import { optimizeCloudinaryUrl } from "@/lib/utils";
 import { colourOptions, colourStock, sizeOptions } from "@/lib/cartSizes";
 import { translateColorName } from "@/lib/colorFamilies";
+import type { ReasonKey } from "@shared/cartSuggest";
+
+/* Why this piece is here, in a few words. The server lists the reasons strongest first, and the
+   card shows the first one: it tells her the list was chosen for her and not copied from a shelf. */
+const REASON_TEXT: Record<ReasonKey, { ar: string; en: string }> = {
+  wishlist: { ar: "من مفضلتك", en: "From your wishlist" },
+  delivery: { ar: "تكمّل التوصيل المجاني", en: "Gets you free delivery" },
+  together: { ar: "تُشترى كثيراً مع قطعك", en: "Often bought with your pieces" },
+  completes: { ar: "تكمّل إطلالتك", en: "Completes your look" },
+  size: { ar: "متوفرة بمقاسك", en: "Available in your size" },
+  viewed: { ar: "شاهدتِها مؤخراً", en: "You looked at this" },
+  popular: { ar: "الأكثر طلباً", en: "Popular right now" },
+  sale: { ar: "عليها خصم", en: "On sale" },
+  new: { ar: "وصلت حديثاً", en: "New arrival" },
+};
 
 /* A suggested piece inside the cart. The plus button adds it right there: if the piece has
    colours or sizes they are picked in the card itself, with no trip to the product page. */
-export function QuickAddCard({ product, isAr, onOpen }: { product: any; isAr: boolean; onOpen: () => void }) {
+export function QuickAddCard({
+  product,
+  isAr,
+  onOpen,
+  reasons,
+  suggestedSize,
+}: {
+  product: any;
+  isAr: boolean;
+  onOpen: () => void;
+  reasons?: ReasonKey[];
+  /** The size she usually wears for this kind of piece; adds with one tap when nothing else needs choosing. */
+  suggestedSize?: string;
+}) {
   const { addToCart } = useCart();
   const colours = colourOptions(product).filter((c) => colourStock(product, c.name) > 0);
   const [open, setOpen] = useState(false);
@@ -15,6 +43,8 @@ export function QuickAddCard({ product, isAr, onOpen }: { product: any; isAr: bo
   const [added, setAdded] = useState(false);
   const sizes = sizeOptions(product, color);
   const needsChoice = colours.length > 1 || sizes.length > 0;
+  const oneTapSize = suggestedSize && colours.length <= 1 && sizes.some((s) => s.size === suggestedSize && s.stock > 0) ? suggestedSize : undefined;
+  const reason = reasons?.[0] ? REASON_TEXT[reasons[0]] : undefined;
   const sale = product.discountPrice && Number(product.discountPrice) > 0 && Number(product.discountPrice) < Number(product.price);
   const image = colours.find((c) => c.name === color)?.mainImage || product.mainImage;
 
@@ -34,14 +64,20 @@ export function QuickAddCard({ product, isAr, onOpen }: { product: any; isAr: bo
             <span className="text-[13px] text-muted-foreground">
               ₪{Number(sale ? product.discountPrice : product.price)}
               {sale && <s className="ms-1.5 text-[11px]">₪{Number(product.price)}</s>}
+              {oneTapSize && <span className="ms-1.5 text-[12px]">· {isAr ? `مقاس ${oneTapSize}` : `Size ${oneTapSize}`}</span>}
             </span>
+            {reason && (
+              <span className="mt-1 inline-block max-w-full truncate rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary" data-testid={`text-suggestion-reason-${product.id}`}>
+                {isAr ? reason.ar : reason.en}
+              </span>
+            )}
           </span>
         </button>
         <button
           type="button"
-          onClick={() => (needsChoice ? setOpen((v) => !v) : add())}
-          aria-expanded={needsChoice ? open : undefined}
-          aria-label={isAr ? "أضيفي للسلة" : "Add to cart"}
+          onClick={() => (oneTapSize ? add(oneTapSize) : needsChoice ? setOpen((v) => !v) : add())}
+          aria-expanded={needsChoice && !oneTapSize ? open : undefined}
+          aria-label={oneTapSize ? (isAr ? `أضيفي مقاس ${oneTapSize} للسلة` : `Add size ${oneTapSize} to cart`) : isAr ? "أضيفي للسلة" : "Add to cart"}
           className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-background transition-colors ${added ? "bg-primary" : "bg-foreground hover:bg-primary"}`}
           data-testid={`button-quick-add-${product.id}`}
         >
@@ -77,7 +113,7 @@ export function QuickAddCard({ product, isAr, onOpen }: { product: any; isAr: bo
                   type="button"
                   disabled={s.stock <= 0}
                   onClick={() => add(s.size)}
-                  className="h-8 min-w-[42px] rounded-full border border-foreground/15 bg-card px-2.5 text-[12.5px] font-semibold transition-colors hover:border-primary hover:bg-primary hover:text-primary-foreground disabled:cursor-not-allowed disabled:opacity-35 disabled:line-through"
+                  className={`h-8 min-w-[42px] rounded-full border bg-card px-2.5 ${s.size === suggestedSize ? "border-primary text-primary" : "border-foreground/15"} text-[12.5px] font-semibold transition-colors hover:border-primary hover:bg-primary hover:text-primary-foreground disabled:cursor-not-allowed disabled:opacity-35 disabled:line-through`}
                   data-testid={`button-quick-size-${product.id}-${s.size}`}
                 >
                   {s.size}

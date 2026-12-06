@@ -3,7 +3,7 @@ import BulkAIGenerate from "@/components/admin/BulkAIGenerate";
 import ImageCropDialog from "@/components/admin/ImageCropDialog";
 import AIGenerateImageButton from "@/components/admin/AIGenerateImageButton";
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { Save, Upload, Image, ChevronDown, ChevronUp, Move, Megaphone, Eye, EyeOff, Languages, Type, Truck, Plus, Trash2, CreditCard, Video, X, Search, Gift, ImageIcon, Repeat, BarChart2, Smartphone, UserRound, Store, LayoutDashboard, House, Shirt, Footprints, BadgePercent, CircleHelp, MessageSquareText, ListFilter, Crop, Bot } from "lucide-react";
+import { Save, Upload, Image, ChevronDown, ChevronUp, Move, Megaphone, Eye, EyeOff, Languages, Type, Truck, Plus, Trash2, CreditCard, Video, X, Search, Gift, ImageIcon, Repeat, BarChart2, Smartphone, UserRound, Store, LayoutDashboard, House, Shirt, Footprints, BadgePercent, CircleHelp, MessageSquareText, ListFilter, Crop, Bot, Sparkles } from "lucide-react";
  import { SEASONS, getActiveTheme } from "@/lib/seasonal";
 import SeasonalThemeCard from "@/components/admin/SeasonalThemeCard";
 import LanguageCheckCard from "@/components/admin/LanguageCheckCard";
@@ -2724,6 +2724,15 @@ const QUICK_TOGGLES: QuickToggle[] = [
     titleEn: "Loyalty Points & Credit at Checkout",
     descAr: "السماح باستخدام رصيد الولاء وعرض النقاط في صفحة الدفع",
     hiddenNoteAr: "سيُخفى رصيد الولاء وشارة النقاط من صفحتي السلة والدفع",
+  },
+  {
+    key: "cart_suggestions_smart",
+    group: "orders",
+    icon: Sparkles,
+    titleAr: "اقتراحات السلة الذكية",
+    titleEn: "Smart Cart Suggestions",
+    descAr: "يختار \"يليق مع سلتك\" لكل زبونة حسب سلتها ومفضلتها ومقاسها ومشترياتها وما يُشترى معاً، بدل نفس القطع للجميع",
+    hiddenNoteAr: "سيعود \"يليق مع سلتك\" لعرض الأكثر مبيعاً لكل الزبونات",
   },
   {
     key: "phone_signup_enabled",
