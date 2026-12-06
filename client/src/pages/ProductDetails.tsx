@@ -49,6 +49,8 @@ DialogTitle,
 } from "@/components/ui/dialog";
 import { useWishlist } from "@/hooks/use-wishlist";
 import { useAuth } from "@/hooks/use-auth";
+import { ProductPointsCard } from "@/components/product/ProductPointsCard";
+import { ProductDeliveryOffer } from "@/components/product/ProductDeliveryOffer";
 import { useCategories } from "@/hooks/use-categories";
 import { trackProductEvent } from "@/lib/tracking";
 import { unwrapApiResponse } from "@/lib/queryClient";
@@ -2824,7 +2826,19 @@ data-testid="button-share"
 </button>
 </div>
 
-<div className="border-t border-border pt-4 mt-4 text-sm">
+<div className="border-t border-border pt-4 mt-4 text-sm space-y-2">
+{!isSoldOut && (
+<>
+<ProductPointsCard
+unitPrice={parseFloat(discountPrice || price) || 0}
+quantity={quantity}
+/>
+<ProductDeliveryOffer
+unitPrice={parseFloat(discountPrice || price) || 0}
+quantity={quantity}
+/>
+</>
+)}
 <div className="flex items-start gap-3 rounded-2xl bg-muted/50 px-3.5 py-3" data-testid="row-delivery">
 <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-muted-foreground">
 <Truck className="w-4 h-4 flex-shrink-0" />
