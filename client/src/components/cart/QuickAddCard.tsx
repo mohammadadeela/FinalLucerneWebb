@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, Plus, X } from "lucide-react";
+import { BadgePercent, Check, Eye, Flame, Heart, Plus, Ruler, Shirt, Sparkles, Truck, Users, X, type LucideIcon } from "lucide-react";
 import { useCart } from "@/store/use-cart";
 import { optimizeCloudinaryUrl } from "@/lib/utils";
 import { colourOptions, colourStock, sizeOptions } from "@/lib/cartSizes";
@@ -8,16 +8,16 @@ import type { ReasonKey } from "@shared/cartSuggest";
 
 /* Why this piece is here, in a few words. The server lists the reasons strongest first, and the
    card shows the first one: it tells her the list was chosen for her and not copied from a shelf. */
-const REASON_TEXT: Record<ReasonKey, { ar: string; en: string }> = {
-  wishlist: { ar: "من مفضلتك", en: "From your wishlist" },
-  delivery: { ar: "تكمّل التوصيل المجاني", en: "Gets you free delivery" },
-  together: { ar: "تُشترى كثيراً مع قطعك", en: "Often bought with your pieces" },
-  completes: { ar: "تكمّل إطلالتك", en: "Completes your look" },
-  size: { ar: "متوفرة بمقاسك", en: "Available in your size" },
-  viewed: { ar: "شاهدتِها مؤخراً", en: "You looked at this" },
-  popular: { ar: "الأكثر طلباً", en: "Popular right now" },
-  sale: { ar: "عليها خصم", en: "On sale" },
-  new: { ar: "وصلت حديثاً", en: "New arrival" },
+const REASON_TEXT: Record<ReasonKey, { ar: string; en: string; icon: LucideIcon }> = {
+  wishlist: { ar: "من مفضلتك", en: "From your wishlist", icon: Heart },
+  delivery: { ar: "تكمّل التوصيل المجاني", en: "Free delivery", icon: Truck },
+  together: { ar: "تُشترى كثيراً مع قطعك", en: "Often bought together", icon: Users },
+  completes: { ar: "تكمّل إطلالتك", en: "Completes your look", icon: Shirt },
+  size: { ar: "متوفرة بمقاسك", en: "In your size", icon: Ruler },
+  viewed: { ar: "شاهدتِها مؤخراً", en: "You viewed this", icon: Eye },
+  popular: { ar: "الأكثر طلباً", en: "Popular now", icon: Flame },
+  sale: { ar: "عليها خصم", en: "On sale", icon: BadgePercent },
+  new: { ar: "وصلت حديثاً", en: "New arrival", icon: Sparkles },
 };
 
 /* A suggested piece inside the cart. The plus button adds it right there: if the piece has
@@ -61,14 +61,15 @@ export function QuickAddCard({
           <img src={optimizeCloudinaryUrl(image, 200) || image} alt="" loading="lazy" className="h-14 w-12 shrink-0 rounded-xl object-cover" />
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[13.5px] font-medium">{product.name}</span>
-            <span className="text-[13px] text-muted-foreground">
+            <span className="mt-0.5 block text-[13px] text-muted-foreground">
               ₪{Number(sale ? product.discountPrice : product.price)}
               {sale && <s className="ms-1.5 text-[11px]">₪{Number(product.price)}</s>}
               {oneTapSize && <span className="ms-1.5 text-[12px]">· {isAr ? `مقاس ${oneTapSize}` : `Size ${oneTapSize}`}</span>}
             </span>
             {reason && (
-              <span className="mt-1 inline-block max-w-full truncate rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary" data-testid={`text-suggestion-reason-${product.id}`}>
-                {isAr ? reason.ar : reason.en}
+              <span className="mt-1 flex items-center gap-1 text-[11.5px] font-medium leading-none text-primary" data-testid={`text-suggestion-reason-${product.id}`}>
+                <reason.icon className="h-3 w-3 shrink-0" strokeWidth={2.2} aria-hidden />
+                <span className="truncate">{isAr ? reason.ar : reason.en}</span>
               </span>
             )}
           </span>
