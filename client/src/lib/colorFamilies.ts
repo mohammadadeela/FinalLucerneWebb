@@ -374,3 +374,91 @@ export function productMatchesColorFamily(
   }
   return false;
 }
+
+/* ─── Which filter family does a colour belong to? ───────────────────────────
+ * The customer colour filter groups products by these family keys, so the key
+ * has to be right. Raw RGB distance is NOT good enough: a dark brown such as
+ * #3a261d is numerically closer to black than to the catalogue's brown, and a
+ * beige such as #efece1 is closer to white than to "Neutral / Off-White".
+ * So the colour's NAME decides first (the same lookup the storefront filter
+ * uses), and only when the name is unknown do we classify by hue / lightness. */
+
+function hexToHsl(hex: string): { h: number; s: number; l: number; chroma: number } | null {
+  let x = String(hex || "").replace("#", "").trim();
+  if (x.length === 3) x = x.split("").map((c) => c + c).join("");
+  if (x.length !== 6 || /[^0-9a-fA-F]/.test(x)) return null;
+  const r = parseInt(x.slice(0, 2), 16) / 255;
+  const g = parseInt(x.slice(2, 4), 16) / 255;
+  const b = parseInt(x.slice(4, 6), 16) / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const d = max - min;
+  const l = (max + min) / 2;
+  const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+  let h = 0;
+  if (d !== 0) {
+    if (max === r) h = ((g - b) / d) % 6;
+    else if (max === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    h = (h * 60 + 360) % 360;
+  }
+  return { h, s, l, chroma: d };
+}
+
+/** Family key for a colour code, judged by hue / lightness (no name needed). */
+export function familyKeyFromHex(hex: string): string | null {
+  const c = hexToHsl(hex);
+  if (!c) return null;
+  const { h, s, l, chroma } = c;
+
+  // On the grey axis: black, white or gray by lightness only.
+  if (chroma < 0.05) return l < 0.25 ? "black" : l > 0.93 ? "white" : "gray";
+  // Practically black whatever the tint (a vivid dark green is still green).
+  if (l < 0.1 && chroma < 0.14) return "black";
+  // Dark and nearly colourless cool tones (charcoal, onyx) are black. Warm dark
+  // tones are NOT: those are dark browns.
+  const warm = h >= 5 && h < 55;
+  if (l < 0.3 && chroma < 0.12 && !warm) return "black";
+  // Pale lavender / lilac.
+  if (l > 0.85 && chroma < 0.12 && h >= 235 && h < 300) return "purple";
+  // Near-white.
+  if (l > 0.93 && chroma < 0.08) return "white";
+  // Light, muted, warm tones: beige, linen, cream.
+  if (l > 0.8 && chroma < 0.2 && h >= 20 && h < 70) return "neutral";
+  // Greyish cool mid-tones: slate / gunmetal.
+  if (chroma < 0.16 && l >= 0.3 && l <= 0.85 && h >= 170 && h < 260) return "gray";
+
+  if (h < 15 || h >= 345) return l > 0.7 ? "pink" : "red";
+  if (h < 45) {
+    if (l > 0.8) return "orange"; // peach
+    if (s >= 0.7 && l >= 0.45) return "orange";
+    return "brown";
+  }
+  if (h < 70) {
+    if (l < 0.3 && h < 55) return "brown";
+    if (l < 0.4) return "green"; // olive
+    return "yellow";
+  }
+  if (h < 165) return "green";
+  if (h < 200) return l > 0.65 && h >= 185 ? "blue" : "turquoise"; // sky / baby blue vs turquoise / teal
+  if (h < 255) return "blue";
+  if (h < 295) return "purple";
+  return l < 0.35 ? "purple" : "pink";
+}
+
+/**
+ * The family a colour belongs to: its NAME first (same matching the customer
+ * filter uses, so the tag and the filter always agree), then an exact catalogue
+ * hex, then hue / lightness.
+ */
+export function resolveColorFamily(hex: string, name?: string | null): ColorFamily | null {
+  if (name && String(name).trim()) {
+    const byName = getColorFamily(String(name));
+    if (byName) return byName;
+  }
+  const lower = String(hex || "").toLowerCase();
+  const exact = COLOR_FAMILIES.find((f) => f.members.some((m) => m.hex.toLowerCase() === lower));
+  if (exact) return exact;
+  const key = familyKeyFromHex(hex);
+  return (key && COLOR_FAMILIES.find((f) => f.key === key)) || null;
+}

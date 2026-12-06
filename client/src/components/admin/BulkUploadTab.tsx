@@ -7,6 +7,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useQuery } from "@tanstack/react-query";
 import {
   COLOR_FAMILIES,
+  resolveColorFamily,
   type ColorFamily,
   type ColorMember,
 } from "@/lib/colorFamilies";
@@ -179,35 +180,36 @@ function isLight(hex: string) {
   const b = parseInt(hex.slice(5,7),16);
   return (r*299+g*587+b*114)/1000 > 200;
 }
-function getFamilyForHex(hex: string): ColorFamily | undefined {
-  return COLOR_FAMILIES.find(f => f.members.some(m => m.hex.toLowerCase() === hex.toLowerCase()));
-}
 function hexToRgb(hex: string): { r: number; g: number; b: number } | null {
   let h = hex.replace("#", "").trim();
   if (h.length === 3) h = h.split("").map(c => c + c).join("");
   if (h.length !== 6 || /[^0-9a-fA-F]/.test(h)) return null;
   return { r: parseInt(h.slice(0,2),16), g: parseInt(h.slice(2,4),16), b: parseInt(h.slice(4,6),16) };
 }
-// Closest known color in our families (used to always produce a readable name).
-function nearestMember(hex: string): { member: ColorMember; family: ColorFamily } | undefined {
+// Closest known shade INSIDE one colour family (used to give a readable name).
+function nearestMemberIn(family: ColorFamily, hex: string): ColorMember | undefined {
   const target = hexToRgb(hex);
-  if (!target) return undefined;
-  let best: { member: ColorMember; family: ColorFamily } | undefined;
+  if (!target) return family.members[0];
+  let best: ColorMember | undefined;
   let bestD = Infinity;
-  for (const f of COLOR_FAMILIES) for (const m of f.members) {
+  for (const m of family.members) {
     const c = hexToRgb(m.hex);
     if (!c) continue;
     const d = (c.r-target.r)**2 + (c.g-target.g)**2 + (c.b-target.b)**2;
-    if (d < bestD) { bestD = d; best = { member: m, family: f }; }
+    if (d < bestD) { bestD = d; best = m; }
   }
   return best;
 }
+// A readable name for a colour code. The family is decided by hue (see
+// resolveColorFamily), never by raw RGB distance across ALL families, so a dark
+// brown is never named after a black.
 function hexToName(hex: string): string {
   for (const f of COLOR_FAMILIES) {
     const m = f.members.find(m => m.hex.toLowerCase() === hex.toLowerCase());
     if (m) return m.nameAr || m.nameEn;
   }
-  const near = nearestMember(hex)?.member;
+  const family = resolveColorFamily(hex);
+  const near = family ? nearestMemberIn(family, hex) : undefined;
   return near ? (near.nameAr || near.nameEn) : hex;
 }
 // Match Add Product's existing presets exactly (Products.tsx/getDefaultSizes).
@@ -226,10 +228,12 @@ function defaultSizeRows(catId: string | number): SizeRow[] {
 function copySizeRows(rows: SizeRow[]): SizeRow[] {
   return rows.map(({ size, qty }) => ({ size, qty }));
 }
-function makeVariant(hex = "#000000", catId: string | number = "", sizeTemplate?: SizeRow[]): ColorVariant {
-  const family = getFamilyForHex(hex) || nearestMember(hex)?.family;
+function makeVariant(hex = "#000000", catId: string | number = "", sizeTemplate?: SizeRow[], colorName?: string): ColorVariant {
+  // The colour's name decides its filter family first (بني → Brown, بيج → Neutral),
+  // then its hue; this is what the customer colour filter reads.
+  const family = resolveColorFamily(hex, colorName);
   return {
-    name: hexToName(hex),
+    name: (colorName && colorName.trim()) || hexToName(hex),
     colorCode: hex,
     colorTags: family ? [family.key] : [],
     sizeRows: copySizeRows(sizeTemplate ?? defaultSizeRows(catId)),
@@ -856,7 +860,7 @@ function ProductCard({
     onUpdate(idx, { variants: product.variants.filter((_,i) => i!==vIdx) });
   const addVariantFromPalette = (member: ColorMember) => {
     if (product.variants.some(v => v.colorCode.toLowerCase() === member.hex.toLowerCase())) return;
-    const family = getFamilyForHex(member.hex);
+    const family = resolveColorFamily(member.hex, member.nameEn);
     onUpdate(idx, { variants: [
       ...product.variants,
       { name: member.nameEn, colorCode: member.hex, colorTags: family?[family.key]:[], sizeRows: getSizesForCategory(product.categoryId), newSizeName:"" },
@@ -1644,8 +1648,7 @@ export function BulkUploadTab() {
       // Only the ONE main color of this photo — secondary accents are ignored.
       let variants: ColorVariant[] = aiColors.slice(0,1).map((hex, ci) => {
         try {
-          const v = makeVariant(hex.startsWith("#") ? hex : "#" + hex, globalCategory, getSizesForCategory(globalCategory));
-          if (aiNames[ci]) v.name = String(aiNames[ci]);
+          const v = makeVariant(hex.startsWith("#") ? hex : "#" + hex, globalCategory, getSizesForCategory(globalCategory), aiNames[ci] ? String(aiNames[ci]) : undefined);
           v.mainImage = r.url;
           return v;
         } catch { const v = makeVariant("#000000", globalCategory, getSizesForCategory(globalCategory)); v.mainImage = r.url; return v; }
