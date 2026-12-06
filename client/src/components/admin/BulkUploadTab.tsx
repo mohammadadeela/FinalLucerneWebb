@@ -59,6 +59,7 @@ import { R2MediaUploader, type R2UploadedMedia } from "@/components/admin/R2Medi
 import { FullCostIls, SuggestedPrice } from "@/components/admin/SuggestedPrice";
 import { VideoPreviewDialog } from "@/components/admin/R2VideoPicker";
 import { formulaPriceIls, parseCostUsd, suggestedPriceIls } from "@shared/pricing";
+import { normalizeAiNames } from "@shared/productNames";
 
 /* ─── Types ─── */
 interface SizeRow { size: string; qty: number }
@@ -983,22 +984,15 @@ function ProductCard({
             <span className="text-xs font-semibold">Basic Info</span>
           </div>
           <div className="p-3 space-y-2.5">
-            {/* Name EN */}
+            {/* Main name — Arabic. The Arabic shop and the admin tools read this one. */}
             <div>
               <div className="flex justify-between mb-1">
                 <span className="text-[11px] text-destructive font-medium">Required *</span>
-                <span className="text-[11px] text-muted-foreground">Name (EN)</span>
-              </div>
-              <Input className="h-9 text-sm text-right" value={product.name}
-                onChange={e => onUpdate(idx,{name:e.target.value})} placeholder="Product name" />
-            </div>
-            {/* Name AR */}
-            <div>
-              <div className="flex justify-end mb-1">
                 <span className="text-[11px] text-muted-foreground">Name (AR)</span>
               </div>
-              <Input className="h-9 text-sm text-right" dir="rtl" value={product.nameAr}
-                onChange={e => onUpdate(idx,{nameAr:e.target.value})} placeholder="اسم المنتج" />
+              <Input className="h-9 text-sm text-right" dir="rtl" value={product.name}
+                onChange={e => onUpdate(idx,{name:e.target.value, nameAr:e.target.value})} placeholder="اسم المنتج"
+                data-testid={`input-bulk-name-ar-${idx}`} />
             </div>
             {/* English name — shown to customers browsing in English */}
             <div>
@@ -1658,9 +1652,14 @@ export function BulkUploadTab() {
       });
       // Always ship at least one variant so the default sizes are present.
       if (variants.length === 0) { const v = makeVariant("#000000", globalCategory, getSizesForCategory(globalCategory)); v.mainImage = r.url; variants = [v]; }
-      all.push({ imageUrl: r.url, name: r.data?.name||"", nameAr: r.data?.nameAr||"",
-        nameEn: r.data?.nameEn||"", descriptionEn: r.data?.descriptionEn||"",
-        description: r.data?.description||"", price: String(r.data?.suggestedPrice||""),
+      // Each name goes to its own language: Arabic → name / nameAr, English → nameEn only.
+      const nm = normalizeAiNames({
+        name: r.data?.name, nameAr: r.data?.nameAr, nameEn: r.data?.nameEn,
+        description: r.data?.description, descriptionEn: r.data?.descriptionEn,
+      });
+      all.push({ imageUrl: r.url, name: nm.name||"", nameAr: nm.nameAr||"",
+        nameEn: nm.nameEn||"", descriptionEn: nm.descriptionEn||"",
+        description: nm.description||"", price: String(r.data?.suggestedPrice||""),
         categoryId: globalCategory, subcategoryId: globalSubcategory,
         isFeatured: false, isNewArrival: true, isBestSeller: false,
         variants, aiGenerated: r.success, styleKey: r.data?.styleKey || "" });

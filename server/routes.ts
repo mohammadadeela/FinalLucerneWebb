@@ -3,6 +3,7 @@ import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { hideCost, mayChangeCost, registerProductCostRoutes, savedCostUsd } from "./productCost";
 import { parseCostUsd } from "@shared/pricing";
+import { normalizeAiNames } from "@shared/productNames";
 import { exchangeWindowDays } from "@shared/exchangePolicy";
 import { api } from "@shared/routes";
 import { setupAuth, destroyUserSessions, comparePasswords } from "./auth";
@@ -6432,11 +6433,11 @@ Sitemap: ${SITE_URL}/sitemap.xml
 - "بابوج بكعب 8 سم لون بيج"
 
 أعد الرد كـ JSON فقط بهذه الحقول بالضبط — بدون markdown وبدون أي نص إضافي:
-- name: اسم المنتج بالعربية (2-3 كلمات)
+- name: اسم المنتج بالعربية فقط (2-3 كلمات) — بحروف عربية، ممنوع كتابته بالإنجليزية
 - nameAr: نفس اسم المنتج بالعربية
 - description: وصف المنتج بالعربية (12 كلمة كحد أقصى)
 - descriptionAr: نفس الوصف بالعربية
-- nameEn: اسم المنتج بالإنجليزية (2-4 كلمات، Title Case، بدون ذكر اللون) — ترجمة طبيعية كما يكتبها متجر أزياء، مثال: "Lace Evening Dress"
+- nameEn: اسم المنتج بالإنجليزية فقط (2-4 كلمات، Title Case، بدون ذكر اللون) — بحروف إنجليزية A-Z فقط وممنوع أي حرف عربي فيه — ترجمة طبيعية كما يكتبها متجر أزياء، مثال: "Lace Evening Dress"
 - descriptionEn: نفس الوصف بالإنجليزية (جملة واحدة قصيرة، 14 كلمة كحد أقصى، بدون مبالغة)
 - colors: مصفوفة تحتوي على كود لون HEX واحد فقط — اللون الرئيسي للمنتج (مثال: ["#c0392b"])
 - colorNames: مصفوفة تحتوي على اسم اللون الرئيسي بالعربية (مثال: ["أحمر"])
@@ -6512,6 +6513,9 @@ Respond ONLY with valid JSON, no markdown, no extra text.`;
           const text = await callAI(url);
           const cleaned = text.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim();
           const parsed = JSON.parse(cleaned);
+          // Keep each name in its own language: Arabic stays in name/nameAr,
+          // English goes only to nameEn (never Arabic there, never both English).
+          normalizeAiNames(parsed);
           return { url, success: true, data: parsed };
         } catch (err: any) {
           const msg = String(err?.message || err);
