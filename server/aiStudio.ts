@@ -967,7 +967,10 @@ export async function finishVideo(
   });
 }
 
-/** Burns the Lucerne watermark into the centre of a video (same mark as the photo export). */
+/**
+ * Burns the Lucerne watermark into the centre of a video (same mark as the photo export).
+ * The mark is 30% of the frame width: clearly readable on a phone, without covering the shoe.
+ */
 export async function watermarkVideo(input: Buffer): Promise<Buffer> {
   return withTempDir(async (dir) => {
     const inFile = path.join(dir, "in.mp4");
@@ -975,7 +978,7 @@ export async function watermarkVideo(input: Buffer): Promise<Buffer> {
     const outFile = path.join(dir, "out.mp4");
     await fs.promises.writeFile(inFile, input);
     const { width } = await videoSize(inFile);
-    const markWidth = Math.max(120, Math.round(width * 0.4));
+    const markWidth = Math.max(120, Math.round(width * 0.3));
     await sharp(buildWatermarkSvg(markWidth)).png().toFile(markFile);
     await ffmpeg([
       "-i", inFile,
