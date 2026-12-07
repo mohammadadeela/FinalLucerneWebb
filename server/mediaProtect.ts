@@ -46,7 +46,19 @@ const UPLOADS_DIR = path.resolve(process.cwd(), "uploads");
 
 /** Share of the photo's width taken by the watermark (same look as the old on-screen mark). */
 const IMAGE_MARK_SHARE = 0.2;
-const VIDEO_MARK_SHARE = 0.22;
+/** Videos (and their poster frames) carry the mark at the same size as photos. */
+const VIDEO_MARK_SHARE = IMAGE_MARK_SHARE;
+/**
+ * Watermarked videos and poster frames made with an older mark size sit in the cache under
+ * their plain names. Copies made with the current size carry this tag, so every video is
+ * remade once with the new mark; until its new copy is ready, the old watermarked copy keeps
+ * playing (never the clean video).
+ */
+const VIDEO_MARK_TAG = "m20";
+const VIDEO_MARK_FILES = new Set(["video.mp4", "video.jpg", "poster.webp"]);
+function cacheName(file: string): string {
+  return VIDEO_MARK_FILES.has(file) ? `${VIDEO_MARK_TAG}-${file}` : file;
+}
 
 const IMAGE_WIDTHS: Record<string, number> = { "main.webp": 1600, "1200.webp": 1200, "800.webp": 800, "400.webp": 400 };
 const IMAGE_FILES = new Set([...Object.keys(IMAGE_WIDTHS), "blur.webp"]);
@@ -487,7 +499,7 @@ async function runWarmQueue(): Promise<void> {
       for (const file of first ? WARM_FIRST : WARM_LATER) {
         // Shoppers first: wait while any of their photos is being prepared.
         while (imageJobs > 0 || imageWaiters.length > 0) await pause(250);
-        const target = cacheFile(source, file);
+        const target = cacheFile(source, cacheName(file));
         if (await exists(target)) continue;
         await protectedImage(source, file);
         done++;
@@ -507,7 +519,7 @@ const imageInFlight = new Map<string, Promise<string | null>>();
 
 /** Makes (once) and returns the path of the watermarked photo. */
 function protectedImage(source: string, file: string): Promise<string | null> {
-  const target = cacheFile(source, file);
+  const target = cacheFile(source, cacheName(file));
   const running = imageInFlight.get(target);
   if (running) return running;
 
@@ -632,7 +644,7 @@ function videoIsReady(source: string): boolean {
   if (videoCheckedAt.size > 20000) videoCheckedAt.clear();
   videoCheckedAt.set(source, now);
   try {
-    const stat = fs.statSync(cacheFile(source, "video.mp4"));
+    const stat = fs.statSync(cacheFile(source, cacheName("video.mp4")));
     if (stat.isFile() && stat.size > 0) {
       markVideoReady(source, stat.mtimeMs);
       return true;
@@ -661,7 +673,7 @@ async function runVideoQueue(): Promise<void> {
     while (videoQueue.length) {
       const source = videoQueue.shift()!;
       try {
-        const target = cacheFile(source, "video.mp4");
+        const target = cacheFile(source, cacheName("video.mp4"));
         if (!(await exists(target))) await encodeProtectedVideo(source, target);
         markVideoReady(source);
       } catch (err: any) {
@@ -834,18 +846,23 @@ export function installMediaProtection(app: Express): void {
       if (!source || !(IMAGE_FILES.has(file) || VIDEO_FILES.has(file))) return notFound(res);
 
       if (file === "video.mp4" || file === RAW_VIDEO) {
-        const target = cacheFile(source, "video.mp4");
+        const target = cacheFile(source, cacheName("video.mp4"));
         const ready = videoIsReady(source) || (await exists(target) && (markVideoReady(source), true));
+        // A copy made with the earlier mark size keeps playing until the new one is ready,
+        // so a video is never shown without a watermark while it is being remade.
+        const olderCopy = cacheFile(source, "video.mp4");
         if (file === RAW_VIDEO) {
           // The raw address keeps playing the stored video while its watermarked copy is being
           // prepared and for a while after (a shopper may be in the middle of watching it).
           const readySince = videoReadyAt.get(source) || 0;
           if (ready && Date.now() - readySince > RAW_GRACE_MS) return sendUncached(res, target);
           if (!ready) warmVideo(source);
+          if (await exists(olderCopy)) return sendUncached(res, olderCopy);
           return await relayVideo(req, res, source);
         }
         if (ready) return sendCached(res, target, file);
         warmVideo(source);
+        if (await exists(olderCopy)) return sendUncached(res, olderCopy);
         return await relayVideo(req, res, source);
       }
 
