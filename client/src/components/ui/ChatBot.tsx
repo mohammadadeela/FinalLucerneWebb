@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { ArrowUp, MessageCircle, RotateCcw, X } from "lucide-react";
 import { useLanguage } from "@/i18n";
-import { useFloatingWidgets, trackDismissHover, finishDismissDrag } from "@/components/ui/DismissTarget";
+import { useFloatingWidgets } from "@/components/ui/DismissTarget";
+import { useDraggableWidget } from "@/hooks/use-draggable-widget";
 
 /* Lucy, the store assistant.
    The answers come from the server (/api/chat), where a language model reads the
@@ -86,12 +87,14 @@ export default function ChatBot() {
   const [waiting, setWaiting] = useState(false);
   const [isPhone, setIsPhone] = useState(() => window.innerWidth < 640);
   const [viewport, setViewport] = useState<{ height: number; top: number } | null>(null);
-  const [fabPos, setFabPos] = useState<{ x: number; y: number } | null>(null);
+  // Where the round button was when the panel opened; the desktop panel sits above it.
+  const [panelAnchor, setPanelAnchor] = useState<{ x: number; y: number } | null>(null);
+  // Drag it anywhere; on a touch screen drop it on the X at the bottom to hide it.
+  const fab = useDraggableWidget("chat", FAB);
 
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const contextRef = useRef<Record<string, unknown>>({});
-  const drag = useRef({ active: false, moved: false, dx: 0, dy: 0 });
 
   /* Keep the conversation while the customer browses; it ends with the tab. */
   useEffect(() => {
@@ -103,17 +106,7 @@ export default function ChatBot() {
   }, [messages]);
 
   useEffect(() => {
-    const onResize = () => {
-      setIsPhone(window.innerWidth < 640);
-      setFabPos((prev) => {
-        if (!prev) return prev;
-        const zoom = pageZoom();
-        return {
-          x: Math.max(0, Math.min(window.innerWidth - FAB * zoom, prev.x * zoom)) / zoom,
-          y: Math.max(0, Math.min(window.innerHeight - FAB * zoom, prev.y * zoom)) / zoom,
-        };
-      });
-    };
+    const onResize = () => setIsPhone(window.innerWidth < 640);
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, []);
@@ -207,38 +200,12 @@ export default function ChatBot() {
 
   /* ── The round button: tap to open, drag to move it out of the way ── */
   const startPos = () => ({ x: 24, y: window.innerHeight / pageZoom() - (igVisible ? 96 : 24) - FAB });
-  const pos = fabPos ?? null;
 
-  const onPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    drag.current = { active: true, moved: false, dx: e.clientX - rect.left, dy: e.clientY - rect.top };
-    e.currentTarget.setPointerCapture(e.pointerId);
-  };
-  const onPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
-    const d = drag.current;
-    if (!d.active) return;
+  const openChat = () => {
+    const rect = fab.node.current?.getBoundingClientRect();
     const zoom = pageZoom();
-    const x = Math.max(0, Math.min(window.innerWidth - FAB * zoom, e.clientX - d.dx));
-    const y = Math.max(0, Math.min(window.innerHeight - FAB * zoom, e.clientY - d.dy));
-    const current = fabPos ?? startPos();
-    if (!d.moved) {
-      if (Math.hypot(x / zoom - current.x, y / zoom - current.y) < 6) return;
-      d.moved = true;
-      useFloatingWidgets.getState().setDragging(true);
-    }
-    setFabPos({ x: x / zoom, y: y / zoom });
-    trackDismissHover(x + (FAB * zoom) / 2, y + (FAB * zoom) / 2);
-  };
-  const onPointerUp = () => {
-    const moved = drag.current.moved;
-    drag.current.active = false;
-    if (!moved) setOpen(true);
-    else finishDismissDrag("chat");
-  };
-  const onPointerCancel = () => {
-    const moved = drag.current.moved;
-    drag.current.active = false;
-    if (moved) useFloatingWidgets.getState().setDragging(false);
+    setPanelAnchor(rect ? { x: rect.left / zoom, y: rect.top / zoom } : null);
+    setOpen(true);
   };
 
   /* Desktop panel sits just above the button, kept inside the window. */
@@ -255,7 +222,7 @@ export default function ChatBot() {
     const width = 384;
     const winW = window.innerWidth / zoom;
     const winH = window.innerHeight / zoom;
-    const anchor = pos ?? startPos();
+    const anchor = panelAnchor ?? startPos();
     const left = Math.max(12, Math.min(winW - width - 12, anchor.x));
     const height = Math.min(620, winH - 32);
     const top = Math.max(16, Math.min(winH - height - 16, anchor.y - height - 12));
@@ -269,20 +236,22 @@ export default function ChatBot() {
   return (
     <>
       {!open && !chatHidden && (
-        <button
-          type="button"
-          aria-label={copy.open}
-          data-testid="button-chat-open"
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
-          onPointerCancel={onPointerCancel}
-          onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && setOpen(true)}
-          style={pos ? { left: pos.x, top: pos.y, width: FAB, height: FAB } : { left: 24, bottom: igVisible ? 96 : 24, width: FAB, height: FAB }}
-          className="fixed z-[60] flex touch-none select-none items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg shadow-black/20 transition-transform duration-150 hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+        <div
+          ref={fab.setRef}
+          {...fab.handlers}
+          style={{ left: 24, bottom: igVisible ? 96 : 24, width: FAB, height: FAB, touchAction: "none" }}
+          className="fixed z-[60] select-none"
         >
-          <MessageCircle className="h-6 w-6" strokeWidth={1.8} />
-        </button>
+          <button
+            type="button"
+            aria-label={copy.open}
+            data-testid="button-chat-open"
+            onClick={openChat}
+            className="flex h-full w-full touch-none select-none items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg shadow-black/20 transition-transform duration-150 hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+          >
+            <MessageCircle className="h-6 w-6" strokeWidth={1.8} />
+          </button>
+        </div>
       )}
 
       {open && isPhone && <div className="fixed inset-0 z-[69] bg-black/40" onClick={() => setOpen(false)} data-testid="chat-backdrop" />}
