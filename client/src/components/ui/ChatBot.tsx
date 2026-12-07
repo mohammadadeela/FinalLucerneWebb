@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { ArrowUp, MessageCircle, RotateCcw, X } from "lucide-react";
 import { useLanguage } from "@/i18n";
+import { useFloatingWidgets, trackDismissHover, finishDismissDrag } from "@/components/ui/DismissTarget";
 
 /* Lucy, the store assistant.
    The answers come from the server (/api/chat), where a language model reads the
@@ -70,8 +71,11 @@ function loadMessages(): Message[] {
 
 const price = (n: number) => `₪${Number.isInteger(n) ? n : n.toFixed(2)}`;
 
-export default function ChatBot({ igVisible = true }: { igVisible?: boolean }) {
+export default function ChatBot() {
   const { language } = useLanguage();
+  // Dragged onto the X it is hidden until the page is refreshed.
+  const chatHidden = useFloatingWidgets((s) => s.hidden.chat);
+  const igVisible = useFloatingWidgets((s) => !s.hidden.instagram);
   const lang: "ar" | "en" = language === "en" ? "en" : "ar";
   const copy = COPY[lang];
   const [, navigate] = useLocation();
@@ -217,14 +221,24 @@ export default function ChatBot({ igVisible = true }: { igVisible?: boolean }) {
     const x = Math.max(0, Math.min(window.innerWidth - FAB * zoom, e.clientX - d.dx));
     const y = Math.max(0, Math.min(window.innerHeight - FAB * zoom, e.clientY - d.dy));
     const current = fabPos ?? startPos();
-    if (!d.moved && Math.hypot(x / zoom - current.x, y / zoom - current.y) < 6) return;
-    d.moved = true;
+    if (!d.moved) {
+      if (Math.hypot(x / zoom - current.x, y / zoom - current.y) < 6) return;
+      d.moved = true;
+      useFloatingWidgets.getState().setDragging(true);
+    }
     setFabPos({ x: x / zoom, y: y / zoom });
+    trackDismissHover(x + (FAB * zoom) / 2, y + (FAB * zoom) / 2);
   };
   const onPointerUp = () => {
     const moved = drag.current.moved;
     drag.current.active = false;
     if (!moved) setOpen(true);
+    else finishDismissDrag("chat");
+  };
+  const onPointerCancel = () => {
+    const moved = drag.current.moved;
+    drag.current.active = false;
+    if (moved) useFloatingWidgets.getState().setDragging(false);
   };
 
   /* Desktop panel sits just above the button, kept inside the window. */
@@ -254,7 +268,7 @@ export default function ChatBot({ igVisible = true }: { igVisible?: boolean }) {
 
   return (
     <>
-      {!open && (
+      {!open && !chatHidden && (
         <button
           type="button"
           aria-label={copy.open}
@@ -262,6 +276,7 @@ export default function ChatBot({ igVisible = true }: { igVisible?: boolean }) {
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
+          onPointerCancel={onPointerCancel}
           onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && setOpen(true)}
           style={pos ? { left: pos.x, top: pos.y, width: FAB, height: FAB } : { left: 24, bottom: igVisible ? 96 : 24, width: FAB, height: FAB }}
           className="fixed z-[60] flex touch-none select-none items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg shadow-black/20 transition-transform duration-150 hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"

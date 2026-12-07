@@ -27,6 +27,7 @@ import NotFound from "@/pages/not-found";
 import { SiInstagram } from "react-icons/si";
 import { X } from "lucide-react";
 import ChatBot from "@/components/ui/ChatBot";
+import DismissTarget, { useFloatingWidgets, trackDismissHover, finishDismissDrag } from "@/components/ui/DismissTarget";
 import { ButterflyIntro } from "@/components/intro/ButterflyIntro";
 
 import Home from "@/pages/Home";
@@ -226,30 +227,53 @@ function ThemeController() {
   return null;
 }
 
-function InstagramButton({
-  dismissed,
-  onDismiss,
-}: {
-  dismissed: boolean;
-  onDismiss: () => void;
-}) {
+function InstagramButton() {
   const [location] = useLocation();
+  const dismissed = useFloatingWidgets((s) => s.hidden.instagram);
   const [labelOpen, setLabelOpen] = useState(false);
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  // While it is being dragged it rides above the X that appears at the bottom-centre.
+  const [lifted, setLifted] = useState(false);
   const isDragging = useRef(false);
   const hasMoved = useRef(false);
   const dragOffset = useRef({ x: 0, y: 0 });
+  const startPoint = useRef({ x: 0, y: 0 });
   const containerRef = useRef<HTMLDivElement>(null);
-
-  const currentPos = pos ?? { x: 24, y: window.innerHeight - 24 - 56 };
 
   const beginDrag = (clientX: number, clientY: number) => {
     const rect = containerRef.current?.getBoundingClientRect();
     const actualX = rect ? rect.left : (pos?.x ?? 24);
     const actualY = rect ? rect.top : (pos?.y ?? window.innerHeight - 24 - 56);
     dragOffset.current = { x: clientX - actualX, y: clientY - actualY };
+    startPoint.current = { x: clientX, y: clientY };
     isDragging.current = true;
     hasMoved.current = false;
+  };
+
+  const moveTo = (clientX: number, clientY: number) => {
+    if (!isDragging.current) return;
+    if (!hasMoved.current) {
+      // A finger or mouse always wobbles a little; only a real drag counts as one.
+      if (Math.hypot(clientX - startPoint.current.x, clientY - startPoint.current.y) < 6) return;
+      hasMoved.current = true;
+      setLifted(true);
+      useFloatingWidgets.getState().setDragging(true);
+    }
+    const zoom = getPageZoom();
+    const iconSize = 56 * zoom;
+    const screenX = Math.max(0, Math.min(window.innerWidth - iconSize, clientX - dragOffset.current.x));
+    const screenY = Math.max(0, Math.min(window.innerHeight - iconSize, clientY - dragOffset.current.y));
+    setPos({ x: screenX / zoom, y: screenY / zoom });
+    trackDismissHover(screenX + iconSize / 2, screenY + iconSize / 2);
+  };
+
+  // Dropped on the X: it is hidden until the page is refreshed.
+  const endDrag = (cancelled = false) => {
+    isDragging.current = false;
+    setLifted(false);
+    if (!hasMoved.current) return;
+    if (cancelled) useFloatingWidgets.getState().setDragging(false);
+    else finishDismissDrag("instagram");
   };
 
   const handleMouseDown = (e: React.MouseEvent) => {
@@ -257,19 +281,11 @@ function InstagramButton({
     e.preventDefault();
     beginDrag(e.clientX, e.clientY);
 
-    const onMove = (ev: MouseEvent) => {
-      if (!isDragging.current) return;
-      hasMoved.current = true;
-      const zoom = getPageZoom();
-      const iconSize = 56 * zoom;
-      const screenX = Math.max(0, Math.min(window.innerWidth - iconSize, ev.clientX - dragOffset.current.x));
-      const screenY = Math.max(0, Math.min(window.innerHeight - iconSize, ev.clientY - dragOffset.current.y));
-      setPos({ x: screenX / zoom, y: screenY / zoom });
-    };
+    const onMove = (ev: MouseEvent) => moveTo(ev.clientX, ev.clientY);
     const onUp = () => {
-      isDragging.current = false;
       document.removeEventListener("mousemove", onMove);
       document.removeEventListener("mouseup", onUp);
+      endDrag();
     };
     document.addEventListener("mousemove", onMove);
     document.addEventListener("mouseup", onUp);
@@ -281,22 +297,18 @@ function InstagramButton({
     beginDrag(touch.clientX, touch.clientY);
 
     const onMove = (ev: TouchEvent) => {
-      if (!isDragging.current) return;
-      hasMoved.current = true;
       const t = ev.touches[0];
-      const zoom = getPageZoom();
-      const iconSize = 56 * zoom;
-      const screenX = Math.max(0, Math.min(window.innerWidth - iconSize, t.clientX - dragOffset.current.x));
-      const screenY = Math.max(0, Math.min(window.innerHeight - iconSize, t.clientY - dragOffset.current.y));
-      setPos({ x: screenX / zoom, y: screenY / zoom });
+      if (t) moveTo(t.clientX, t.clientY);
     };
-    const onEnd = () => {
-      isDragging.current = false;
+    const onEnd = (ev: TouchEvent) => {
       document.removeEventListener("touchmove", onMove);
       document.removeEventListener("touchend", onEnd);
+      document.removeEventListener("touchcancel", onEnd);
+      endDrag(ev.type === "touchcancel");
     };
     document.addEventListener("touchmove", onMove, { passive: true });
     document.addEventListener("touchend", onEnd);
+    document.addEventListener("touchcancel", onEnd);
   };
 
   const handleLinkClick = (e: React.MouseEvent) => {
@@ -306,7 +318,7 @@ function InstagramButton({
   const dismiss = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    onDismiss();
+    useFloatingWidgets.getState().hide("instagram");
   };
 
   useEffect(() => {
@@ -332,7 +344,7 @@ function InstagramButton({
     <div
       ref={containerRef}
       className="fixed z-50 group select-none"
-      style={{ ...posStyle, touchAction: "none", cursor: "grab" }}
+      style={{ ...posStyle, touchAction: "none", cursor: "grab", zIndex: lifted ? 61 : undefined }}
       onMouseDown={handleMouseDown}
       onTouchStart={handleTouchStart}
       data-testid="instagram-widget"
@@ -446,15 +458,6 @@ function SessionWatcher() {
 }
 
 function App() {
-  const [igDismissed, setIgDismissed] = useState(
-    () => sessionStorage.getItem("ig_dismissed") === "1"
-  );
-
-  const handleIgDismiss = () => {
-    setIgDismissed(true);
-    sessionStorage.setItem("ig_dismissed", "1");
-  };
-
   return (
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
@@ -467,8 +470,9 @@ function App() {
           <ProductImagePreloader />
           <Router />
 
-          <ChatBot igVisible={!igDismissed} />
-          <InstagramButton dismissed={igDismissed} onDismiss={handleIgDismiss} />
+          <ChatBot />
+          <InstagramButton />
+          <DismissTarget />
           <CartDrawer />
           <Toaster />
           <ButterflyIntro />
