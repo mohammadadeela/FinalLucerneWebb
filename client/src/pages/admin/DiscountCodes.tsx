@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/hooks/use-toast";
-import { useLanguage } from "@/i18n";
+import { useLanguage, tx } from "@/i18n";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { Plus, Trash2, Pencil, X, Check, Copy, ToggleLeft, ToggleRight, Search, ChevronDown, TicketPercent, Mail, Send, Loader2, Crown, Users, UserCheck, MessageSquare } from "lucide-react";
 import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
@@ -556,7 +556,7 @@ export default function DiscountCodes() {
                   <span className="truncate">
                     {form.categoryIds.length === 0
                       ? (ar ? "كل الأقسام" : "All categories")
-                      : form.categoryIds.map(id => categories.find((c: any) => c.id === id)?.[ar ? "nameAr" : "name"] || `#${id}`).join("، ")}
+                      : form.categoryIds.map(id => categories.find((c: any) => c.id === id)?.[ar ? "nameAr" : "name"] || `#${id}`).join(tx("، ", ", "))}
                   </span>
                   <ChevronDown className={`w-4 h-4 flex-shrink-0 transition-transform ${showCatPicker ? "rotate-180" : ""}`} />
                 </button>
@@ -599,7 +599,7 @@ export default function DiscountCodes() {
                   <span className="truncate">
                     {form.subcategoryIds.length === 0
                       ? (ar ? "كل الفئات الفرعية" : "All subcategories")
-                      : form.subcategoryIds.map(id => allSubcategories.find((s: any) => s.id === id)?.[ar ? "nameAr" : "name"] || `#${id}`).join("، ")}
+                      : form.subcategoryIds.map(id => allSubcategories.find((s: any) => s.id === id)?.[ar ? "nameAr" : "name"] || `#${id}`).join(tx("، ", ", "))}
                   </span>
                   <ChevronDown className={`w-4 h-4 flex-shrink-0 transition-transform ${showSubCatPicker ? "rotate-180" : ""}`} />
                 </button>
@@ -646,7 +646,7 @@ export default function DiscountCodes() {
                   <span className="truncate">
                     {form.categoryExcludeIds.length === 0
                       ? (ar ? "كل الأقسام مشمولة" : "All categories included")
-                      : form.categoryExcludeIds.map(id => categories.find((c: any) => c.id === id)?.[ar ? "nameAr" : "name"] || `#${id}`).join("، ")}
+                      : form.categoryExcludeIds.map(id => categories.find((c: any) => c.id === id)?.[ar ? "nameAr" : "name"] || `#${id}`).join(tx("، ", ", "))}
                   </span>
                   <ChevronDown className={`w-4 h-4 flex-shrink-0 transition-transform ${showCatExcludePicker ? "rotate-180" : ""}`} />
                 </button>
@@ -689,7 +689,7 @@ export default function DiscountCodes() {
                   <span className="truncate">
                     {form.subcategoryExcludeIds.length === 0
                       ? (ar ? "كل الفئات الفرعية مشمولة" : "All subcategories included")
-                      : form.subcategoryExcludeIds.map(id => allSubcategories.find((s: any) => s.id === id)?.[ar ? "nameAr" : "name"] || `#${id}`).join("، ")}
+                      : form.subcategoryExcludeIds.map(id => allSubcategories.find((s: any) => s.id === id)?.[ar ? "nameAr" : "name"] || `#${id}`).join(tx("، ", ", "))}
                   </span>
                   <ChevronDown className={`w-4 h-4 flex-shrink-0 transition-transform ${showSubCatExcludePicker ? "rotate-180" : ""}`} />
                 </button>

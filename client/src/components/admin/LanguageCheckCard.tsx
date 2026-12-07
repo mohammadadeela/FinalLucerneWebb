@@ -1,3 +1,4 @@
+import { tx, useLanguage } from "@/i18n";
 import { useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Languages, Sparkles, Loader2, ChevronDown, ChevronUp, Check, RefreshCw, CheckCircle2, AlertTriangle, X } from "lucide-react";
@@ -25,16 +26,16 @@ type Result = {
   detail: string;
 };
 
-const GROUPS: { id: string; label: string; match: (r: Row) => boolean }[] = [
-  { id: "category", label: "الفئات", match: (r) => r.kind === "category" },
-  { id: "subcategory", label: "الفئات الفرعية", match: (r) => r.kind === "subcategory" },
-  { id: "product-name", label: "أسماء المنتجات", match: (r) => r.kind === "product" && r.field === "name" },
-  { id: "product-description", label: "أوصاف المنتجات", match: (r) => r.kind === "product" && r.field === "description" },
-  { id: "colour", label: "أسماء الألوان", match: (r) => r.kind === "colour" },
-  { id: "text", label: "عناوين ونصوص الموقع", match: (r) => r.kind === "text" },
+const GROUPS: { id: string; label: string; labelEn: string; match: (r: Row) => boolean }[] = [
+  { id: "category", label: "الفئات", labelEn: "Categories", match: (r) => r.kind === "category" },
+  { id: "subcategory", label: "الفئات الفرعية", labelEn: "Subcategories", match: (r) => r.kind === "subcategory" },
+  { id: "product-name", label: "أسماء المنتجات", labelEn: "Product names", match: (r) => r.kind === "product" && r.field === "name" },
+  { id: "product-description", label: "أوصاف المنتجات", labelEn: "Product descriptions", match: (r) => r.kind === "product" && r.field === "description" },
+  { id: "colour", label: "أسماء الألوان", labelEn: "Colour names", match: (r) => r.kind === "colour" },
+  { id: "text", label: "عناوين ونصوص الموقع", labelEn: "Site titles and texts", match: (r) => r.kind === "text" },
 ];
 
-const STOP_TEXT: Record<string, string> = {
+const STOP_TEXT_AR: Record<string, string> = {
   no_key: "مفتاح Gemini غير مضاف على السيرفر (GEMINI_API_KEY).",
   no_credit: "رصيد Gemini خلص. اشحن الرصيد ثم أعد المحاولة — توقفنا عن إرسال طلبات.",
   busy: "Gemini مشغول الآن. جرّب بعد دقيقة.",
@@ -42,8 +43,19 @@ const STOP_TEXT: Record<string, string> = {
   network: "انقطع الاتصال بالسيرفر. ما تم حفظه بقي محفوظاً — اضغط مرة ثانية ليكمل الباقي.",
   cancelled: "أوقفتَ الكتابة. ما تم حفظه بقي محفوظاً.",
 };
+const STOP_TEXT_EN: Record<string, string> = {
+  no_key: "The Gemini key is not set on the server (GEMINI_API_KEY).",
+  no_credit: "Gemini credit has run out. Top it up and try again — we stopped sending requests.",
+  busy: "Gemini is busy right now. Try again in a minute.",
+  failed: "The translation could not be finished. What was saved stays saved — try again for the rest.",
+  network: "The connection to the server dropped. What was saved stays saved — press again to finish the rest.",
+  cancelled: "You stopped the writing. What was saved stays saved.",
+};
+/** The reason a run stopped, in the admin's language. */
+const stopText = (code: string) => (useLanguage.getState().language === "ar" ? STOP_TEXT_AR : STOP_TEXT_EN)[code];
 
 export default function LanguageCheckCard() {
+  useLanguage(); // re-render when the admin language changes
   const { toast } = useToast();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -78,7 +90,7 @@ export default function LanguageCheckCard() {
     if (busy) return;
     const target = (keys ? rows.filter((r) => keys.includes(r.key)) : rows.filter((r) => r.missing)).filter((r) => overwrite || r.missing);
     if (!target.length) {
-      toast({ title: "لا يوجد شيء ناقص هنا" });
+      toast({ title: tx("لا يوجد شيء ناقص هنا", "Nothing is missing here") });
       return;
     }
     const groups: Row[][] = [];
@@ -138,10 +150,10 @@ export default function LanguageCheckCard() {
       body: JSON.stringify({ key: row.key, lang, value }),
     });
     if (res.ok) {
-      toast({ title: "تم الحفظ" });
+      toast({ title: tx("تم الحفظ", "Saved") });
       refetch();
     } else {
-      toast({ title: "تعذّر الحفظ", variant: "destructive" });
+      toast({ title: tx("تعذّر الحفظ", "Could not save"), variant: "destructive" });
     }
   };
 
@@ -155,14 +167,14 @@ export default function LanguageCheckCard() {
   const allPicked = visible.length > 0 && pickedHere === visible.length;
 
   return (
-    <div className="border border-border rounded-xl overflow-hidden shadow-sm" dir="rtl" data-testid="section-language-check">
+    <div className="border border-border rounded-xl overflow-hidden shadow-sm" data-testid="section-language-check">
       <button type="button" onClick={() => setOpen((v) => !v)} className="w-full flex items-center justify-between px-5 py-4 bg-foreground/[0.03] hover:bg-foreground/[0.06] transition-colors" data-testid="button-toggle-language-check">
-        <span className="flex items-center gap-3 text-right">
+        <span className="flex items-center gap-3 text-start">
           <span className="flex h-9 w-9 items-center justify-center rounded-full bg-primary/10 text-primary"><Languages className="h-[18px] w-[18px]" /></span>
           <span>
-            <span className="block text-sm font-bold">فحص اللغات — عربي / إنجليزي</span>
+            <span className="block text-sm font-bold">{tx("فحص اللغات — عربي / إنجليزي", "Language check — Arabic / English")}</span>
             <span className="block text-xs text-muted-foreground">
-              {isLoading ? "جارٍ الفحص…" : missingAll ? `${missingAll} اسم أو نص ناقص بإحدى اللغتين` : "كل الأسماء والنصوص موجودة باللغتين"}
+              {isLoading ? tx("جارٍ الفحص…", "Checking…") : missingAll ? tx(`${missingAll} اسم أو نص ناقص بإحدى اللغتين`, `${missingAll} names or texts missing in one of the two languages`) : tx("كل الأسماء والنصوص موجودة باللغتين", "Every name and text exists in both languages")}
             </span>
           </span>
         </span>
@@ -175,8 +187,7 @@ export default function LanguageCheckCard() {
       {open && (
         <div className="p-4 sm:p-5 space-y-4">
           <p className="text-xs leading-relaxed text-muted-foreground">
-            الزبون يرى الموقع بالإنجليزي افتراضياً ويقدر يحوّله عربي. هنا ترى كل اسم بالعربي ومقابله الإنجليزي الحالي. الأصفر = ناقص.
-            اضغط «اكتب الناقص» ليكتبه الذكاء الاصطناعي، أو عدّل أي خانة بيدك (تُحفظ لما تطلع منها). الذكاء الاصطناعي لا يغيّر أي اسم عربي موجود.
+            {tx("الزبون يرى الموقع بالإنجليزي افتراضياً ويقدر يحوّله عربي. هنا ترى كل اسم بالعربي ومقابله الإنجليزي الحالي. الأصفر = ناقص. اضغط «اكتب الناقص» ليكتبه الذكاء الاصطناعي، أو عدّل أي خانة بيدك (تُحفظ لما تطلع منها). الذكاء الاصطناعي لا يغيّر أي اسم عربي موجود.", "Customers see the site in English by default and can switch it to Arabic. Here you see every Arabic name next to its current English one. Yellow = missing. Press “Write the missing” to have AI write it, or edit any field by hand (it saves when you leave the field). AI never changes an existing Arabic name.")}
           </p>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -188,25 +199,25 @@ export default function LanguageCheckCard() {
               data-testid="button-generate-all"
             >
               {busy === "all" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-              اكتب كل الناقص في الموقع ({missingAll})
+              {tx("اكتب كل الناقص في الموقع (", "Write everything missing on the site (")}{missingAll})
             </button>
             <button type="button" onClick={() => refetch()} disabled={isFetching} className="inline-flex h-10 items-center gap-2 rounded-full border border-border px-4 text-sm font-medium" data-testid="button-recheck">
               <RefreshCw className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`} />
-              افحص من جديد
+              {tx("افحص من جديد", "Check again")}
             </button>
-            {data && !data.aiReady && <span className="text-xs font-medium text-destructive">{STOP_TEXT.no_key}</span>}
+            {data && !data.aiReady && <span className="text-xs font-medium text-destructive">{stopText("no_key")}</span>}
           </div>
 
           {progress && (
             <div className="rounded-xl border border-primary/30 bg-primary/5 p-4" role="status" data-testid="panel-language-progress">
               <div className="mb-2 flex items-center justify-between gap-3 text-sm font-semibold">
-                <span className="flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin text-primary" />يكتب الآن… {progress.done} من {progress.total}</span>
-                <button type="button" onClick={() => { cancelRef.current = true; }} className="rounded-full border border-border px-3 py-1 text-xs font-semibold hover:bg-background" data-testid="button-stop-generate">إيقاف</button>
+                <span className="flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin text-primary" />{tx("يكتب الآن… ", "Writing… ")}{progress.done}{tx(" من ", " of ")}{progress.total}</span>
+                <button type="button" onClick={() => { cancelRef.current = true; }} className="rounded-full border border-border px-3 py-1 text-xs font-semibold hover:bg-background" data-testid="button-stop-generate">{tx("إيقاف", "Stop")}</button>
               </div>
               <div className="h-2 overflow-hidden rounded-full bg-background" dir="ltr">
                 <div className="h-full rounded-full bg-primary transition-all duration-500" style={{ width: `${Math.max(3, Math.round((progress.done / progress.total) * 100))}%` }} />
               </div>
-              <p className="mt-2 text-[11px] text-muted-foreground">كل مجموعة تُحفظ فور كتابتها. لا تغلق الصفحة حتى ينتهي.</p>
+              <p className="mt-2 text-[11px] text-muted-foreground">{tx("كل مجموعة تُحفظ فور كتابتها. لا تغلق الصفحة حتى ينتهي.", "Each batch is saved as soon as it is written. Do not close the page until it finishes.")}</p>
             </div>
           )}
 
@@ -218,14 +229,14 @@ export default function LanguageCheckCard() {
                   <div>
                     <p className={`text-sm font-bold ${result.stop ? "text-amber-900" : "text-emerald-900"}`}>
                       {result.written.length === result.total
-                        ? `تمت كتابة وحفظ ${result.written.length} نص بنجاح`
-                        : `تمت كتابة وحفظ ${result.written.length} من ${result.total}`}
+                        ? tx(`تمت كتابة وحفظ ${result.written.length} نص بنجاح`, `${result.written.length} texts written and saved`)
+                        : tx(`تمت كتابة وحفظ ${result.written.length} من ${result.total}`, `${result.written.length} of ${result.total} written and saved`)}
                     </p>
-                    {result.stop && <p className="mt-1 text-xs text-amber-900">{STOP_TEXT[result.stop] || STOP_TEXT.failed}{result.detail ? ` (${result.detail})` : ""}</p>}
-                    {!result.stop && result.failed > 0 && <p className="mt-1 text-xs text-amber-800">{result.failed} نص لم يُكتب بشكل صحيح وبقي في قائمة الناقص — اضغط مرة ثانية أو اكتبه بيدك.</p>}
+                    {result.stop && <p className="mt-1 text-xs text-amber-900">{stopText(result.stop) || stopText("failed")}{result.detail ? ` (${result.detail})` : ""}</p>}
+                    {!result.stop && result.failed > 0 && <p className="mt-1 text-xs text-amber-800">{result.failed}{tx(" نص لم يُكتب بشكل صحيح وبقي في قائمة الناقص — اضغط مرة ثانية أو اكتبه بيدك.", " texts were not written correctly and stay in the missing list — press again or write them by hand.")}</p>}
                   </div>
                 </div>
-                <button type="button" onClick={() => setResult(null)} aria-label="إغلاق" className="rounded-full p-1 hover:bg-black/5" data-testid="button-close-language-result"><X className="h-4 w-4" /></button>
+                <button type="button" onClick={() => setResult(null)} aria-label={tx("إغلاق", "Close")} className="rounded-full p-1 hover:bg-black/5" data-testid="button-close-language-result"><X className="h-4 w-4" /></button>
               </div>
               {result.written.length > 0 && (
                 <div className="mt-3 max-h-56 space-y-1 overflow-y-auto rounded-lg bg-white/70 p-2">
@@ -235,7 +246,7 @@ export default function LanguageCheckCard() {
                       <span className="truncate font-semibold" dir="auto">{w.to}</span>
                     </div>
                   ))}
-                  {result.written.length > 80 && <p className="px-1 py-1 text-[11px] text-muted-foreground">و {result.written.length - 80} غيرها — كلها تظهر في القوائم بالأسفل.</p>}
+                  {result.written.length > 80 && <p className="px-1 py-1 text-[11px] text-muted-foreground">{tx("و ", "and ")}{result.written.length - 80}{tx(" غيرها — كلها تظهر في القوائم بالأسفل.", " more — all of them appear in the lists below.")}</p>}
                 </div>
               )}
             </div>
@@ -252,7 +263,7 @@ export default function LanguageCheckCard() {
                 className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-[13px] font-semibold transition-colors ${group === g.id ? "border-foreground bg-foreground text-background" : "border-border text-muted-foreground hover:border-foreground/40"}`}
                 data-testid={`tab-language-${g.id}`}
               >
-                {g.label}
+                {tx(g.label, g.labelEn)}
                 {counts[g.id] > 0 ? (
                   <span className="rounded-full bg-amber-500 px-1.5 text-[10px] font-bold text-white">{counts[g.id]}</span>
                 ) : (
@@ -271,11 +282,11 @@ export default function LanguageCheckCard() {
                 className="h-4 w-4 accent-pink-600"
                 data-testid="checkbox-pick-all"
               />
-              تحديد الكل ({visible.length})
+              {tx("تحديد الكل (", "Select all (")}{visible.length})
             </label>
             <label className="flex items-center gap-2 text-[13px]">
               <input type="checkbox" checked={onlyMissing} onChange={(e) => setOnlyMissing(e.target.checked)} className="h-4 w-4 accent-pink-600" data-testid="checkbox-only-missing" />
-              الناقص فقط
+              {tx("الناقص فقط", "Missing only")}
             </label>
             <div className="flex flex-wrap gap-2">
               <button
@@ -286,7 +297,7 @@ export default function LanguageCheckCard() {
                 data-testid="button-generate-group"
               >
                 {busy === "group" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-                اكتب الناقص في «{current.label}»
+                {tx("اكتب الناقص في «", "Write the missing in «")}{tx(current.label, current.labelEn)}»
               </button>
               <button
                 type="button"
@@ -296,24 +307,24 @@ export default function LanguageCheckCard() {
                 data-testid="button-generate-picked"
               >
                 {busy === "picked" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-                اكتب للمحدد ({pickedHere})
+                {tx("اكتب للمحدد (", "Write for selected (")}{pickedHere})
               </button>
             </div>
           </div>
-          <p className="text-[11px] text-muted-foreground">«اكتب للمحدد» يعيد كتابة الإنجليزي حتى لو كان موجوداً — استخدمه لما اسم إنجليزي ما يعجبك.</p>
+          <p className="text-[11px] text-muted-foreground">{tx("«اكتب للمحدد» يعيد كتابة الإنجليزي حتى لو كان موجوداً — استخدمه لما اسم إنجليزي ما يعجبك.", "“Write for selected” rewrites the English even if it already exists — use it when you don't like an English name.")}</p>
 
           {isLoading ? (
             <div className="flex justify-center py-10"><Loader2 className="h-6 w-6 animate-spin text-primary" /></div>
           ) : visible.length === 0 ? (
             <p className="rounded-lg bg-emerald-50 px-4 py-6 text-center text-sm font-medium text-emerald-700" data-testid="text-language-complete">
-              لا يوجد شيء ناقص في «{current.label}». أزل علامة «الناقص فقط» لترى كل الأسماء وتعدّلها.
+              {tx("لا يوجد شيء ناقص في «", "Nothing is missing in «")}{tx(current.label, current.labelEn)}{tx("». أزل علامة «الناقص فقط» لترى كل الأسماء وتعدّلها.", "». Untick “Missing only” to see and edit all the names.")}
             </p>
           ) : (
             <div className="space-y-2">
               <div className="hidden sm:grid grid-cols-[28px_1fr_1fr] gap-3 px-2 text-[11px] font-bold text-muted-foreground">
                 <span />
-                <span>العربي</span>
-                <span>الإنجليزي (ما يراه الزبون بالموقع الإنجليزي)</span>
+                <span>{tx("العربي", "Arabic")}</span>
+                <span>{tx("الإنجليزي (ما يراه الزبون بالموقع الإنجليزي)", "English (what customers see on the English site)")}</span>
               </div>
               {visible.slice(0, shown).map((r) => {
                 const long = r.field !== "name";
@@ -321,15 +332,15 @@ export default function LanguageCheckCard() {
                 const Field: any = long ? "textarea" : "input";
                 return (
                   <div key={r.key} className={`grid grid-cols-[28px_1fr] sm:grid-cols-[28px_1fr_1fr] items-start gap-x-3 gap-y-1.5 rounded-lg border p-2 ${r.missing ? "border-amber-300 bg-amber-50/60" : "border-border"}`} data-testid={`row-language-${r.key}`}>
-                    <input type="checkbox" checked={picked.has(r.key)} onChange={() => toggle(r.key)} className="mt-2.5 h-4 w-4 accent-pink-600" aria-label="تحديد" data-testid={`checkbox-language-${r.key}`} />
+                    <input type="checkbox" checked={picked.has(r.key)} onChange={() => toggle(r.key)} className="mt-2.5 h-4 w-4 accent-pink-600" aria-label={tx("تحديد", "Select")} data-testid={`checkbox-language-${r.key}`} />
                     <div className="min-w-0">
-                      {r.label && <p className="mb-1 truncate text-[11px] text-muted-foreground">{r.label}</p>}
+                      {r.label && <p className="mb-1 truncate text-[11px] text-muted-foreground">{r.kind === "colour" ? r.label.replace(/ منتج$/, tx(" منتج", " products")) : r.label}</p>}
                       <Field
                         key={r.key + ":ar:" + r.ar}
                         defaultValue={r.ar}
                         dir="rtl"
                         rows={long ? 3 : undefined}
-                        placeholder={r.missing === "ar" ? "ناقص بالعربي" : ""}
+                        placeholder={r.missing === "ar" ? tx("ناقص بالعربي", "Missing — no Arabic yet") : ""}
                         onBlur={(e: any) => saveOne(r, "ar", e.target.value)}
                         className={`${cell} ${r.missing === "ar" ? "border-amber-400" : "border-border"}`}
                         data-testid={`input-ar-${r.key}`}
@@ -342,7 +353,7 @@ export default function LanguageCheckCard() {
                         defaultValue={r.en}
                         dir="ltr"
                         rows={long ? 3 : undefined}
-                        placeholder={r.missing === "en" ? "Missing — no English yet" : ""}
+                        placeholder={r.missing === "en" ? tx("ناقص بالإنجليزي", "Missing — no English yet") : ""}
                         onBlur={(e: any) => saveOne(r, "en", e.target.value)}
                         className={`${cell} text-left ${r.missing === "en" ? "border-amber-400" : "border-border"}`}
                         data-testid={`input-en-${r.key}`}
@@ -353,7 +364,7 @@ export default function LanguageCheckCard() {
               })}
               {visible.length > shown && (
                 <button type="button" onClick={() => setShown((n) => n + 100)} className="w-full rounded-lg border border-dashed border-border py-2.5 text-[13px] font-semibold text-muted-foreground hover:border-foreground/40" data-testid="button-show-more-language">
-                  اعرض المزيد ({visible.length - shown} باقي)
+                  {tx("اعرض المزيد (", "Show more (")}{visible.length - shown}{tx(" باقي)", " left)")}
                 </button>
               )}
             </div>

@@ -110,7 +110,7 @@ import {
   type MediaItem,
 } from "@shared/schema";
 import { useToast } from "@/hooks/use-toast";
-import { useLanguage } from "@/i18n";
+import { useLanguage, tx } from "@/i18n";
 import {
   COLOR_FAMILIES,
   type ColorFamily,
@@ -7032,7 +7032,7 @@ export default function Products() {
                 <option value="">{language === "ar" ? "— لا تغيير —" : "— no change —"}</option>
                 {(categories || []).map((c: any) => (
                   <option key={c.id} value={String(c.id)}>
-                    {c.nameAr ? `${c.nameAr} / ${c.name}` : c.name}
+                    {tx(c.nameAr ? `${c.nameAr} / ${c.name}` : c.name, c.name)}
                   </option>
                 ))}
               </select>
@@ -7080,7 +7080,7 @@ export default function Products() {
                               : "bg-background border-border hover:border-primary/50"
                           }`}
                         >
-                          {s.nameAr ? `${s.nameAr} / ${s.name}` : s.name}
+                          {tx(s.nameAr ? `${s.nameAr} / ${s.name}` : s.name, s.name)}
                         </button>
                       );
                     })}
@@ -8268,7 +8268,7 @@ export default function Products() {
                     </option>
                     {categories?.map((c) => (
                       <option key={c.id} value={c.id}>
-                        {c.nameAr ? `${c.nameAr} — ${c.name}` : c.name}
+                        {tx(c.nameAr ? `${c.nameAr} — ${c.name}` : c.name, c.name)}
                       </option>
                     ))}
                   </select>
@@ -8328,7 +8328,7 @@ export default function Products() {
                               }`}
                               data-testid={`toggle-subcategory-${s.id}`}
                             >
-                              {s.nameAr ? `${s.nameAr} — ${s.name}` : s.name}
+                              {tx(s.nameAr ? `${s.nameAr} — ${s.name}` : s.name, s.name)}
                             </button>
                           );
                         })}
@@ -8511,7 +8511,7 @@ export default function Products() {
                           }
                         }}
                         className={`flex flex-col items-center gap-1 p-1.5 rounded-md transition-all ${isExpanded ? "bg-secondary ring-2 ring-primary" : "hover:bg-secondary/50"}`}
-                        title={`${family.nameAr} — ${family.nameEn}`}
+                        title={tx(`${family.nameAr} — ${family.nameEn}`, family.nameEn)}
                         data-testid={`button-family-${family.key}`}
                       >
                         <span
@@ -8543,7 +8543,7 @@ export default function Products() {
                       <div className="border border-border bg-secondary/30 p-3 space-y-2 rounded-md">
                         <div className="flex items-center justify-between">
                           <p className="text-xs font-semibold">
-                            {family.nameAr} — {family.nameEn}
+                            {tx(`${family.nameAr} — ${family.nameEn}`, family.nameEn)}
                           </p>
                           <button
                             type="button"
@@ -8581,7 +8581,7 @@ export default function Products() {
                                     ? "opacity-40 cursor-not-allowed border-border bg-muted"
                                     : "border-border hover:border-foreground hover:shadow-sm cursor-pointer bg-card"
                                 }`}
-                                title={`${member.nameAr} — ${member.nameEn} (${member.hex})`}
+                                title={tx(`${member.nameAr} — ${member.nameEn} (${member.hex})`, `${member.nameEn} (${member.hex})`)}
                                 data-testid={`button-shade-${member.nameEn.replace(/\s+/g, "-").toLowerCase()}`}
                               >
                                 <span
@@ -8589,11 +8589,13 @@ export default function Products() {
                                   style={{ backgroundColor: member.hex }}
                                 />
                                 <span className="whitespace-nowrap">
-                                  {member.nameAr}
+                                  {tx(member.nameAr, member.nameEn)}
                                 </span>
-                                <span className="whitespace-nowrap text-muted-foreground">
-                                  ({member.nameEn})
-                                </span>
+                                {language === "ar" && (
+                                  <span className="whitespace-nowrap text-muted-foreground">
+                                    ({member.nameEn})
+                                  </span>
+                                )}
                                 {isUsed && (
                                   <Check className="w-3 h-3 text-muted-foreground ms-1" />
                                 )}

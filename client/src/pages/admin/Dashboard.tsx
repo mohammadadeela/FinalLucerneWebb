@@ -276,7 +276,7 @@ export default function Dashboard() {
     const now = new Date();
     if (isSameDay(d, now)) return ar ? "اليوم" : "Today";
     if (isSameDay(d, subDays(now, 1))) return ar ? "أمس" : "Yesterday";
-    return format(d, "EEEE، d MMMM yyyy", { locale });
+    return format(d, ar ? "EEEE، d MMMM yyyy" : "EEEE, d MMMM yyyy", { locale });
   };
 
   return (

@@ -1,3 +1,4 @@
+import { tx, useLanguage } from "@/i18n";
 import { useState, useRef, useCallback } from "react";
 import { AdminLayout } from "@/components/layout/AdminLayout";
 import { Button } from "@/components/ui/button";
@@ -76,6 +77,7 @@ const STEPS = [
 ];
 
 export default function AdminBulkUpload() {
+  useLanguage(); // re-render when the admin language changes
   const { toast } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -808,7 +810,7 @@ export default function AdminBulkUpload() {
                               dir="rtl"
                               value={product.nameAr}
                               onChange={(e) => updateProduct(idx, "nameAr", e.target.value)}
-                              placeholder="اسم المنتج"
+                              placeholder={tx("اسم المنتج", "Product name (Arabic)")}
                             />
                           </div>
                           <div>

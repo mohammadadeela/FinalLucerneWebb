@@ -17,7 +17,7 @@ import {
   X,
   Undo2,
 } from "lucide-react";
-import { useLanguage } from "@/i18n";
+import { useLanguage, tx } from "@/i18n";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 
@@ -459,7 +459,7 @@ export function EmployeeSalesDialog({ user, onClose }: Props) {
                             <span className="text-[10px] text-muted-foreground ltr-num">· {format(r.date, "yyyy-MM-dd · hh:mm a")}</span>
                           </div>
                           <p className="text-[10px] text-muted-foreground mt-0.5 truncate">
-                            {r.qty} {ar ? "قطعة" : "items"}{r.items.length > 0 && ` · ${r.items.slice(0, 3).map((it: any) => it.name || `#${it.productId}`).join("، ")}${r.items.length > 3 ? "…" : ""}`}
+                            {r.qty} {ar ? "قطعة" : "items"}{r.items.length > 0 && ` · ${r.items.slice(0, 3).map((it: any) => it.name || `#${it.productId}`).join(tx("، ", ", "))}${r.items.length > 3 ? "…" : ""}`}
                           </p>
                         </div>
                         <div className="text-end shrink-0">

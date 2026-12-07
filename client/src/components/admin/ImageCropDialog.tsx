@@ -1,3 +1,4 @@
+import { tx, useLanguage } from "@/i18n";
 import { useState, useRef, useCallback, useEffect } from "react";
 import ReactCrop, { type Crop, type PixelCrop, centerCrop, makeAspectCrop } from "react-image-crop";
 import "react-image-crop/dist/ReactCrop.css";
@@ -92,6 +93,7 @@ interface Props {
 }
 
 export default function ImageCropDialog({ file, onConfirm, onCancel, previewType = "general", aspect }: Props) {
+  useLanguage(); // re-render when the admin language changes
   const config = aspect ? { ...CONFIGS[previewType], aspect, circular: false } : CONFIGS[previewType];
   const [src, setSrc] = useState("");
   const [crop, setCrop] = useState<Crop>();
@@ -170,7 +172,7 @@ export default function ImageCropDialog({ file, onConfirm, onCancel, previewType
               </div>
               <div>
                 <p className="font-semibold text-sm leading-tight">
-                  {isVideo ? "Video Preview" : config.label} · {isVideo ? "معاينة الفيديو" : config.labelAr}
+                  {tx(`${isVideo ? "Video Preview" : config.label} · ${isVideo ? "معاينة الفيديو" : config.labelAr}`, isVideo ? "Video Preview" : config.label)}
                 </p>
                 {!isVideo && (
                   <p className="text-[11px] text-background/60 leading-tight mt-0.5">
@@ -237,7 +239,7 @@ export default function ImageCropDialog({ file, onConfirm, onCancel, previewType
                   data-testid="button-reset-crop"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
-                  إعادة · Reset
+                  {tx("إعادة · Reset", "Reset")}
                 </button>
                 <span className="w-px h-4 bg-white/20" />
                 <button
@@ -246,11 +248,11 @@ export default function ImageCropDialog({ file, onConfirm, onCancel, previewType
                   data-testid="button-zoom-crop"
                 >
                   <ZoomIn className="w-3.5 h-3.5" />
-                  {zoomed ? "تصغير · Zoom Out" : "تكبير · Zoom In"}
+                  {zoomed ? tx("تصغير · Zoom Out", "Zoom Out") : tx("تكبير · Zoom In", "Zoom In")}
                 </button>
                 <span className="w-px h-4 bg-white/20" />
                 <span className="text-[11px] text-white/30">
-                  {config.circular ? "اسحب لاختيار المنطقة الدائرية" : "اسحب لاختيار المنطقة"}
+                  {config.circular ? tx("اسحب لاختيار المنطقة الدائرية", "Drag to choose the circular area") : tx("اسحب لاختيار المنطقة", "Drag to choose the area")}
                 </span>
               </div>
             )}
@@ -261,7 +263,7 @@ export default function ImageCropDialog({ file, onConfirm, onCancel, previewType
             <div className="w-full md:w-40 border-t md:border-t-0 md:border-s border-border bg-muted/20 flex flex-col">
               <div className="px-3 pt-2.5 pb-1 shrink-0">
                 <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">
-                  كيف ستظهر · Preview
+                  {tx("كيف ستظهر · Preview", "Preview")}
                 </p>
               </div>
 
@@ -270,7 +272,7 @@ export default function ImageCropDialog({ file, onConfirm, onCancel, previewType
                 {previewType === "product" && (
                   <>
                     <div className="shrink-0 flex flex-col gap-1">
-                      <p className="text-[9px] text-muted-foreground">صفحة المنتج</p>
+                      <p className="text-[9px] text-muted-foreground">{tx("صفحة المنتج", "Product page")}</p>
                       <div className="w-20 rounded-lg overflow-hidden border bg-card shadow-sm">
                         <div className="aspect-[3/4] overflow-hidden bg-muted">
                           {previewUrl ? <img src={previewUrl} className="w-full h-full object-cover" alt="" /> : <div className="w-full h-full bg-muted animate-pulse" />}
@@ -278,7 +280,7 @@ export default function ImageCropDialog({ file, onConfirm, onCancel, previewType
                       </div>
                     </div>
                     <div className="shrink-0 flex flex-col gap-1">
-                      <p className="text-[9px] text-muted-foreground">كارد المنتج</p>
+                      <p className="text-[9px] text-muted-foreground">{tx("كارد المنتج", "Product card")}</p>
                       <div className="w-16 rounded-lg overflow-hidden border bg-card shadow-sm">
                         <div className="aspect-[3/4] overflow-hidden bg-muted">
                           {previewUrl ? <img src={previewUrl} className="w-full h-full object-cover" alt="" /> : <div className="w-full h-full bg-muted animate-pulse" />}
@@ -294,13 +296,13 @@ export default function ImageCropDialog({ file, onConfirm, onCancel, previewType
                 {previewType === "category" && (
                   <>
                     <div className="shrink-0 flex flex-col items-center gap-1">
-                      <p className="text-[9px] text-muted-foreground">صغير</p>
+                      <p className="text-[9px] text-muted-foreground">{tx("صغير", "Small")}</p>
                       <div className="w-12 h-12 rounded-full overflow-hidden border-2 border-border bg-muted">
                         {previewUrl ? <img src={previewUrl} className="w-full h-full object-cover" alt="" /> : <div className="w-full h-full bg-muted animate-pulse rounded-full" />}
                       </div>
                     </div>
                     <div className="shrink-0 flex flex-col items-center gap-1">
-                      <p className="text-[9px] text-muted-foreground">كبير</p>
+                      <p className="text-[9px] text-muted-foreground">{tx("كبير", "Large")}</p>
                       <div className="w-20 h-20 rounded-full overflow-hidden border-2 border-border bg-muted">
                         {previewUrl ? <img src={previewUrl} className="w-full h-full object-cover" alt="" /> : <div className="w-full h-full bg-muted animate-pulse rounded-full" />}
                       </div>
@@ -317,7 +319,7 @@ export default function ImageCropDialog({ file, onConfirm, onCancel, previewType
                 {previewType === "grid" && (
                   <>
                     <div className="shrink-0 flex flex-col gap-1">
-                      <p className="text-[9px] text-muted-foreground">خانة عمودية</p>
+                      <p className="text-[9px] text-muted-foreground">{tx("خانة عمودية", "Tall tile")}</p>
                       <div className="w-16 rounded-lg overflow-hidden border bg-card shadow-sm">
                         <div className="aspect-[3/4] overflow-hidden bg-muted">
                           {previewUrl ? <img src={previewUrl} className="w-full h-full object-cover" alt="" /> : <div className="w-full h-full bg-muted animate-pulse" />}
@@ -325,7 +327,7 @@ export default function ImageCropDialog({ file, onConfirm, onCancel, previewType
                       </div>
                     </div>
                     <div className="shrink-0 flex flex-col gap-1">
-                      <p className="text-[9px] text-muted-foreground">مربعة</p>
+                      <p className="text-[9px] text-muted-foreground">{tx("مربعة", "Square")}</p>
                       <div className="w-16 rounded-lg overflow-hidden border bg-card shadow-sm">
                         <div className="aspect-square overflow-hidden bg-muted">
                           {previewUrl ? <img src={previewUrl} className="w-full h-full object-cover" alt="" /> : <div className="w-full h-full bg-muted animate-pulse" />}
@@ -333,7 +335,7 @@ export default function ImageCropDialog({ file, onConfirm, onCancel, previewType
                       </div>
                     </div>
                     <div className="shrink-0 flex flex-col gap-1">
-                      <p className="text-[9px] text-muted-foreground">أفقية</p>
+                      <p className="text-[9px] text-muted-foreground">{tx("أفقية", "Wide")}</p>
                       <div className="w-20 rounded-lg overflow-hidden border bg-card shadow-sm">
                         <div className="aspect-[4/3] overflow-hidden bg-muted">
                           {previewUrl ? <img src={previewUrl} className="w-full h-full object-cover" alt="" /> : <div className="w-full h-full bg-muted animate-pulse" />}
@@ -349,7 +351,7 @@ export default function ImageCropDialog({ file, onConfirm, onCancel, previewType
                 {previewType === "product" && (
                   <>
                     <div>
-                      <p className="text-[10px] text-muted-foreground mb-1.5">صفحة المنتج · Product page</p>
+                      <p className="text-[10px] text-muted-foreground mb-1.5">{tx("صفحة المنتج · Product page", "Product page")}</p>
                       <div className="w-full rounded-xl overflow-hidden border bg-card shadow-sm">
                         <div className="aspect-[3/4] overflow-hidden bg-muted">
                           {previewUrl ? <img src={previewUrl} className="w-full h-full object-cover" alt="" /> : <div className="w-full h-full bg-muted animate-pulse" />}
@@ -357,7 +359,7 @@ export default function ImageCropDialog({ file, onConfirm, onCancel, previewType
                       </div>
                     </div>
                     <div>
-                      <p className="text-[10px] text-muted-foreground mb-1.5">كارد المنتج · Card</p>
+                      <p className="text-[10px] text-muted-foreground mb-1.5">{tx("كارد المنتج · Card", "Card")}</p>
                       <div className="w-3/4 rounded-xl overflow-hidden border bg-card shadow-sm">
                         <div className="aspect-[3/4] overflow-hidden bg-muted">
                           {previewUrl ? <img src={previewUrl} className="w-full h-full object-cover" alt="" /> : <div className="w-full h-full bg-muted animate-pulse" />}
@@ -373,7 +375,7 @@ export default function ImageCropDialog({ file, onConfirm, onCancel, previewType
                 {previewType === "category" && (
                   <>
                     <div>
-                      <p className="text-[10px] text-muted-foreground mb-2">الصفحة الرئيسية · Home</p>
+                      <p className="text-[10px] text-muted-foreground mb-2">{tx("الصفحة الرئيسية · Home", "Home")}</p>
                       <div className="flex flex-col items-center gap-1.5">
                         <div className="w-16 h-16 rounded-full overflow-hidden border-2 border-border shadow-md bg-muted">
                           {previewUrl ? <img src={previewUrl} className="w-full h-full object-cover" alt="" /> : <div className="w-full h-full bg-muted animate-pulse rounded-full" />}
@@ -382,7 +384,7 @@ export default function ImageCropDialog({ file, onConfirm, onCancel, previewType
                       </div>
                     </div>
                     <div>
-                      <p className="text-[10px] text-muted-foreground mb-2">حجم أكبر · Larger</p>
+                      <p className="text-[10px] text-muted-foreground mb-2">{tx("حجم أكبر · Larger", "Larger")}</p>
                       <div className="flex flex-col items-center gap-1.5">
                         <div className="w-24 h-24 rounded-full overflow-hidden border-2 border-border shadow-md bg-muted">
                           {previewUrl ? <img src={previewUrl} className="w-full h-full object-cover" alt="" /> : <div className="w-full h-full bg-muted animate-pulse rounded-full" />}
@@ -394,7 +396,7 @@ export default function ImageCropDialog({ file, onConfirm, onCancel, previewType
                 )}
                 {previewType === "general" && (
                   <div>
-                    <p className="text-[10px] text-muted-foreground mb-1.5">معاينة · Preview</p>
+                    <p className="text-[10px] text-muted-foreground mb-1.5">{tx("معاينة · Preview", "Preview")}</p>
                     <div className="w-full rounded-xl overflow-hidden border bg-card shadow-sm">
                       <div className="aspect-square overflow-hidden bg-muted">
                         {previewUrl ? <img src={previewUrl} className="w-full h-full object-cover" alt="" /> : <div className="w-full h-full bg-muted animate-pulse" />}
@@ -405,7 +407,7 @@ export default function ImageCropDialog({ file, onConfirm, onCancel, previewType
                 {previewType === "grid" && (
                   <>
                     <div>
-                      <p className="text-[10px] text-muted-foreground mb-1.5">خانة عمودية · Tall</p>
+                      <p className="text-[10px] text-muted-foreground mb-1.5">{tx("خانة عمودية · Tall", "Tall")}</p>
                       <div className="w-full rounded-xl overflow-hidden border bg-card shadow-sm">
                         <div className="aspect-[3/4] overflow-hidden bg-muted">
                           {previewUrl ? <img src={previewUrl} className="w-full h-full object-cover" alt="" /> : <div className="w-full h-full bg-muted animate-pulse" />}
@@ -413,7 +415,7 @@ export default function ImageCropDialog({ file, onConfirm, onCancel, previewType
                       </div>
                     </div>
                     <div>
-                      <p className="text-[10px] text-muted-foreground mb-1.5">خانة مربعة · Square</p>
+                      <p className="text-[10px] text-muted-foreground mb-1.5">{tx("خانة مربعة · Square", "Square")}</p>
                       <div className="w-3/4 rounded-xl overflow-hidden border bg-card shadow-sm">
                         <div className="aspect-square overflow-hidden bg-muted">
                           {previewUrl ? <img src={previewUrl} className="w-full h-full object-cover" alt="" /> : <div className="w-full h-full bg-muted animate-pulse" />}
@@ -421,7 +423,7 @@ export default function ImageCropDialog({ file, onConfirm, onCancel, previewType
                       </div>
                     </div>
                     <div>
-                      <p className="text-[10px] text-muted-foreground mb-1.5">خانة أفقية · Wide</p>
+                      <p className="text-[10px] text-muted-foreground mb-1.5">{tx("خانة أفقية · Wide", "Wide")}</p>
                       <div className="w-full rounded-xl overflow-hidden border bg-card shadow-sm">
                         <div className="aspect-[4/3] overflow-hidden bg-muted">
                           {previewUrl ? <img src={previewUrl} className="w-full h-full object-cover" alt="" /> : <div className="w-full h-full bg-muted animate-pulse" />}
@@ -445,7 +447,7 @@ export default function ImageCropDialog({ file, onConfirm, onCancel, previewType
             data-testid="button-crop-cancel"
           >
             <X className="w-4 h-4 me-1.5" />
-            إلغاء · Cancel
+            {tx("إلغاء · Cancel", "Cancel")}
           </Button>
           <Button
             size="sm"
@@ -454,7 +456,7 @@ export default function ImageCropDialog({ file, onConfirm, onCancel, previewType
             data-testid="button-crop-confirm"
           >
             <Check className="w-4 h-4" />
-            تأكيد ورفع · Confirm & Upload
+            {tx("تأكيد ورفع · Confirm & Upload", "Confirm & Upload")}
           </Button>
         </div>
       </DialogContent>

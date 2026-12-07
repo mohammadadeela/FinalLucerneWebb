@@ -47,6 +47,7 @@ export interface SeasonInfo {
   greetingEn: string;
   /** One line describing the look, for the admin. */
   ideaAr: string;
+  ideaEn: string;
   defaultBarAr: string[];
   defaultBarEn: string[];
 }
@@ -72,6 +73,7 @@ export const SEASONS: Record<SeasonalTheme, SeasonInfo> = {
     greetingAr: "ميلاد مجيد وكل عام وأنتم بخير",
     greetingEn: "Merry Christmas from Lucerne",
     ideaAr: "ميلاد أحمر دافئ: نجمة بيت لحم، كرات زينة متأرجحة، ثلج يتساقط وكومة ثلج ناعمة",
+    ideaEn: "Warm Christmas red: the star of Bethlehem, swinging baubles, falling snow and a soft snowdrift",
     defaultBarAr: ["ميلاد مجيد وكل عام وأنتم بخير", "إطلالات ليلة الميلاد وصلت إلى لوسيرن", "هدايا تليق بمن تحبين"],
     defaultBarEn: ["Merry Christmas from Lucerne", "Your Christmas Eve looks have arrived", "Gifts she will actually wear"],
   },
@@ -92,6 +94,7 @@ export const SEASONS: Record<SeasonalTheme, SeasonInfo> = {
     greetingAr: "عيد فطر مبارك وكل عام وأنتم بخير",
     greetingEn: "Eid Mubarak from Lucerne",
     ideaAr: "بيج دافئ وذهبي: هلال وفوانيس متأرجحة وفوانيس ورقية تصعد في السماء",
+    ideaEn: "Warm beige and gold: a crescent, swinging lanterns and paper lanterns rising into the sky",
     defaultBarAr: ["عيد فطر مبارك وكل عام وأنتم بخير", "إطلالات العيد وصلت إلى لوسيرن", "تقبّل الله طاعاتكم"],
     defaultBarEn: ["Eid Mubarak from Lucerne", "Your Eid looks have arrived", "May your prayers and fasting be accepted"],
   },
@@ -112,6 +115,7 @@ export const SEASONS: Record<SeasonalTheme, SeasonInfo> = {
     greetingAr: "عيد أضحى مبارك وكل عام وأنتم بخير",
     greetingEn: "Eid al-Adha Mubarak from Lucerne",
     ideaAr: "بيج ورملي: خراف صغيرة تركض على التلال وشمس ذهبية تشرق خلف القباب",
+    ideaEn: "Beige and sand: little sheep running over the hills and a golden sun rising behind the domes",
     defaultBarAr: ["عيد أضحى مبارك وكل عام وأنتم بخير", "اختاري إطلالة العيد من لوسيرن", "عساكم من عوّاده"],
     defaultBarEn: ["Eid al-Adha Mubarak from Lucerne", "Pick your Eid look at Lucerne", "Wishing you a blessed Eid"],
   },

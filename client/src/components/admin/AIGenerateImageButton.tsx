@@ -1,3 +1,4 @@
+import { tx, useLanguage } from "@/i18n";
 import { useState } from "react";
 import { Bot } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -38,6 +39,7 @@ export default function AIGenerateImageButton({
   className = "",
   disabled = false,
 }: AIGenerateImageButtonProps) {
+  useLanguage(); // re-render when the admin language changes
   const [loading, setLoading] = useState(false);
   const { toast } = useToast();
 
@@ -45,8 +47,8 @@ export default function AIGenerateImageButton({
     const prompt = getPrompt().trim();
     if (!prompt) {
       toast({
-        title: "اكتبي اسم أو وصف أولاً",
-        description: "أدخلي اسم الفئة أو التصنيف قبل التوليد بالذكاء الاصطناعي",
+        title: tx("اكتبي اسم أو وصف أولاً", "Write a name or description first"),
+        description: tx("أدخلي اسم الفئة أو التصنيف قبل التوليد بالذكاء الاصطناعي", "Enter the category or subcategory name before generating with AI"),
         variant: "destructive",
       });
       return;
@@ -62,20 +64,20 @@ export default function AIGenerateImageButton({
       if (!res.ok) {
         throw new Error(
           data?.noKey
-            ? "ميزة الذكاء الاصطناعي غير مفعّلة على السيرفر (مفتاح API غير موجود)"
-            : data?.message || "فشل توليد الصورة",
+            ? tx("ميزة الذكاء الاصطناعي غير مفعّلة على السيرفر (مفتاح API غير موجود)", "AI is not enabled on the server (the API key is missing)")
+            : data?.message || tx("فشل توليد الصورة", "Image generation failed"),
         );
       }
       if (data.url) {
         onGenerated(data.url);
-        toast({ title: "تم توليد الصورة بنجاح" });
+        toast({ title: tx("تم توليد الصورة بنجاح", "Image generated") });
       } else {
-        throw new Error("لم يتم إرجاع رابط الصورة");
+        throw new Error(tx("لم يتم إرجاع رابط الصورة", "No image link was returned"));
       }
     } catch (err: any) {
       toast({
-        title: "فشل التوليد",
-        description: err?.message || "حاولي مرة أخرى",
+        title: tx("فشل التوليد", "Generation failed"),
+        description: err?.message || tx("حاولي مرة أخرى", "Please try again"),
         variant: "destructive",
       });
     } finally {
@@ -91,7 +93,7 @@ export default function AIGenerateImageButton({
       onClick={handleClick}
       disabled={disabled || loading}
       className={`shrink-0 gap-1.5 border-primary/30 text-primary hover:bg-primary/10 hover:text-primary ${className}`}
-      title="توليد صورة بالذكاء الاصطناعي"
+      title={tx("توليد صورة بالذكاء الاصطناعي", "Generate an image with AI")}
       data-testid="button-ai-generate-image"
     >
       {loading ? (
@@ -100,7 +102,7 @@ export default function AIGenerateImageButton({
         <Bot className="w-4 h-4" />
       )}
       <span className="text-xs font-medium whitespace-nowrap">
-        {loading ? "جارِ التوليد..." : "توليد بالذكاء الاصطناعي"}
+        {loading ? tx("جارِ التوليد...", "Generating...") : tx("توليد بالذكاء الاصطناعي", "Generate with AI")}
       </span>
     </Button>
   );

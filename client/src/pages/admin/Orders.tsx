@@ -63,7 +63,7 @@ import {
 } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useLanguage } from "@/i18n";
+import { useLanguage, tx } from "@/i18n";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@shared/routes";
 import { useSiteSettings, getShippingZones } from "@/hooks/use-site-settings";
@@ -90,6 +90,7 @@ function statusOptionsFor(order: { status?: string; deliveryMethod?: string } | 
 
 /** Small tags that tell staff at a glance how an order is being fulfilled and who placed it. */
 function OrderTags({ order }: { order: { deliveryMethod?: string; pickupCode?: string | null; userId?: number | null } }) {
+  useLanguage(); // re-render when the admin language changes
   const isPickup = order.deliveryMethod === "pickup";
   const isGuest = order.userId == null;
   if (!isPickup && !isGuest) return null;
@@ -97,12 +98,12 @@ function OrderTags({ order }: { order: { deliveryMethod?: string; pickupCode?: s
     <div className="flex flex-wrap items-center gap-1 mt-1">
       {isPickup && (
         <span className="inline-flex items-center gap-1 rounded-full bg-violet-100 text-violet-800 px-2 py-0.5 text-[10px] font-semibold" data-testid="tag-pickup">
-          🛍️ استلام من المتجر{order.pickupCode ? <span className="font-mono tracking-wider ltr-num">· {order.pickupCode}</span> : null}
+          {tx("🛍️ استلام من المتجر", "🛍️ Store pickup")}{order.pickupCode ? <span className="font-mono tracking-wider ltr-num">· {order.pickupCode}</span> : null}
         </span>
       )}
       {isGuest && (
         <span className="inline-flex items-center rounded-full bg-slate-100 text-slate-700 px-2 py-0.5 text-[10px] font-semibold" data-testid="tag-guest">
-          ضيف · Guest
+          {tx("ضيف · Guest", "Guest")}
         </span>
       )}
     </div>
@@ -881,7 +882,7 @@ export default function Orders() {
                 />
               )}
               {s === "All"
-                ? t.admin.allOrders || "الكل"
+                ? t.admin.allOrders || tx("الكل", "All")
                 : (t.orderStatus as any)?.[s] || s}
               <span
                 className={`text-[10px] font-bold min-w-[18px] h-[18px] px-1 rounded-full flex items-center justify-center ${isActive ? "bg-white/20" : "bg-secondary"}`}
@@ -1078,7 +1079,7 @@ export default function Orders() {
                     value={s}
                     className="text-foreground bg-background"
                   >
-                    {isAr ? statusLabelAr[s] : s}
+                    {isAr ? statusLabelAr[s] : (t.orderStatus as any)?.[s] || s}
                   </option>
                 ))}
               </select>
@@ -1224,7 +1225,7 @@ export default function Orders() {
                   colSpan={8}
                   className="text-center py-12 text-muted-foreground"
                 >
-                  {t.admin.noOrders || "لا توجد طلبات"}
+                  {t.admin.noOrders || tx("لا توجد طلبات", "No orders")}
                 </TableCell>
               </TableRow>
             ) : (
@@ -1273,7 +1274,7 @@ export default function Orders() {
                     </TableCell>
                     <TableCell>
                       <p className="text-sm font-medium">{o.fullName}</p>
-                      <p className="text-xs text-muted-foreground">{o.deliveryMethod === "pickup" ? "استلام من المتجر" : o.city}</p>
+                      <p className="text-xs text-muted-foreground">{o.deliveryMethod === "pickup" ? tx("استلام من المتجر", "Store pickup") : o.city}</p>
                       <OrderTags order={o} />
                       </TableCell>
                     <TableCell className="font-semibold">
@@ -1348,7 +1349,7 @@ export default function Orders() {
           </div>
         ) : filteredOrders?.length === 0 ? (
           <div className="text-center py-8 text-muted-foreground">
-            {t.admin.noOrders || "لا توجد طلبات"}
+            {t.admin.noOrders || tx("لا توجد طلبات", "No orders")}
           </div>
         ) : (
           filteredOrders?.map((o, index) => {
@@ -1395,7 +1396,7 @@ export default function Orders() {
                 <div className="flex justify-between items-center">
                   <div>
                     <p className="text-sm font-medium">{o.fullName}</p>
-                    <p className="text-xs text-muted-foreground">{o.deliveryMethod === "pickup" ? "استلام من المتجر" : o.city}</p>
+                    <p className="text-xs text-muted-foreground">{o.deliveryMethod === "pickup" ? tx("استلام من المتجر", "Store pickup") : o.city}</p>
                     <OrderTags order={o} />
                     </div>
                     <p className="font-bold text-base">
@@ -1494,7 +1495,7 @@ export default function Orders() {
                   </p>
                   <p className="font-medium">
                   {(orderDetails.order as any).deliveryMethod === "pickup"
-                  ? `🛍️ استلام من المتجر${(orderDetails.order as any).pickupCode ? ` — رمز الاستلام: ${(orderDetails.order as any).pickupCode}` : ""}`
+                  ? tx(`🛍️ استلام من المتجر${(orderDetails.order as any).pickupCode ? ` — رمز الاستلام: ${(orderDetails.order as any).pickupCode}` : ""}`, `🛍️ Store pickup${(orderDetails.order as any).pickupCode ? ` — pickup code: ${(orderDetails.order as any).pickupCode}` : ""}`)
                   : `${orderDetails.order.address}, ${orderDetails.order.city}`}
                   </p>
                 </div>

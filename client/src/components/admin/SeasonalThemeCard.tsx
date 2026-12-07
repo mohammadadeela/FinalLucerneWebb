@@ -3,6 +3,7 @@ import { PartyPopper, ChevronDown, ChevronUp } from "lucide-react";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { SeasonThumb } from "@/components/seasonal/SeasonalDecor";
+import { useLanguage } from "@/i18n";
 import { SEASONS, SEASONAL_THEMES, getActiveTheme, seasonBarText, daysUntil, daysLabel, type SeasonalTheme } from "@/lib/seasonal";
 
 /** Pick ONE seasonal theme. The choice is stored as a single value (`seasonal_theme`), so two can never be on together. */
@@ -13,6 +14,9 @@ export default function SeasonalThemeCard({
   values: Record<string, string>;
   onChange: (key: string, value: string) => void;
 }) {
+  const { language } = useLanguage();
+  const isAr = language === "ar";
+  const tr = (ar: string, en: string) => (isAr ? ar : en);
   const [open, setOpen] = useState(true);
   const active = getActiveTheme(values);
   const info = active ? SEASONS[active] : null;
@@ -31,16 +35,16 @@ export default function SeasonalThemeCard({
           {info ? (
             <span className="flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              مفعّل: {info.nameAr}
+              {tr("مفعّل:", "On:")} {isAr ? info.nameAr : info.nameEn}
             </span>
           ) : (
-            <span className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-muted text-muted-foreground">معطّل</span>
+            <span className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-muted text-muted-foreground">{tr("معطّل", "Off")}</span>
           )}
         </div>
         <div className="flex items-center gap-3">
-          <div className="text-right">
-            <p className="font-semibold text-sm">المواسم والأعياد</p>
-            <p className="text-xs text-muted-foreground">Seasonal Themes</p>
+          <div className="text-start">
+            <p className="font-semibold text-sm">{tr("المواسم والأعياد", "Seasonal Themes")}</p>
+            {isAr && <p className="text-xs text-muted-foreground">Seasonal Themes</p>}
           </div>
           <div className={`w-9 h-9 rounded-lg flex items-center justify-center ${active ? "bg-foreground text-background" : "bg-muted/60 text-muted-foreground"}`}>
             <PartyPopper className="w-4 h-4" />
@@ -50,8 +54,8 @@ export default function SeasonalThemeCard({
 
       {open && (
         <div className="bg-background px-5 pt-4 pb-5 space-y-4">
-          <p className="text-xs text-muted-foreground text-right" data-testid="text-seasonal-hint">
-            يمكن تفعيل موسم واحد فقط في كل مرة — تفعيل موسم يُطفئ الآخر تلقائياً.
+          <p className="text-xs text-muted-foreground text-start" data-testid="text-seasonal-hint">
+            {tr("يمكن تفعيل موسم واحد فقط في كل مرة — تفعيل موسم يُطفئ الآخر تلقائياً.", "Only one season can be on at a time — turning one on switches the other off automatically.")}
           </p>
 
           <div className="grid sm:grid-cols-3 gap-3" data-testid="season-cards">
@@ -72,19 +76,19 @@ export default function SeasonalThemeCard({
                         type="button"
                         role="switch"
                         aria-checked={on}
-                        aria-label={s.nameAr}
+                        aria-label={isAr ? s.nameAr : s.nameEn}
                         onClick={() => onChange("seasonal_theme", on ? "none" : id)}
                         className={`relative w-11 h-6 rounded-full shrink-0 transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ${on ? "bg-foreground" : "bg-muted-foreground/30"}`}
                         data-testid={`toggle-seasonal-${id}`}
                       >
                         <span className={`absolute top-[3px] w-[18px] h-[18px] rounded-full bg-background shadow-sm transition-transform duration-200 left-[3px] ${on ? "translate-x-[20px]" : "translate-x-0"}`} />
                       </button>
-                      <div className="text-right min-w-0">
-                        <p className="font-semibold text-sm">{s.nameAr}</p>
-                        <p className="text-[11px] text-muted-foreground">{s.nameEn}</p>
+                      <div className="text-start min-w-0">
+                        <p className="font-semibold text-sm">{isAr ? s.nameAr : s.nameEn}</p>
+                        {isAr && <p className="text-[11px] text-muted-foreground">{s.nameEn}</p>}
                       </div>
                     </div>
-                    <p className="text-[11px] leading-relaxed text-muted-foreground text-right">{s.ideaAr}</p>
+                    <p className="text-[11px] leading-relaxed text-muted-foreground text-start">{isAr ? s.ideaAr : s.ideaEn}</p>
                     <div className="flex justify-end gap-1.5" aria-hidden="true">
                       {swatches.map((c) => (
                         <span key={c} className="w-4 h-4 rounded-full border border-black/10" style={{ background: c }} />
@@ -104,12 +108,12 @@ export default function SeasonalThemeCard({
                 data-testid="seasonal-preview"
               >
                 <span style={{ color: info.accent }}>✦</span>
-                <span className="mx-3">{seasonBarText(values, active, "ar").split("|")[0].trim()}</span>
+                <span className="mx-3">{seasonBarText(values, active, language).split("|")[0].trim()}</span>
                 <span style={{ color: info.accent }}>✦</span>
               </div>
 
               <div className="space-y-2">
-                <Label className="text-sm font-medium block text-right">تاريخ المناسبة للعدّ التنازلي (اختياري)</Label>
+                <Label className="text-sm font-medium block text-start">{tr("تاريخ المناسبة للعدّ التنازلي (اختياري)", "Occasion date for the countdown (optional)")}</Label>
                 <Input
                   type="date"
                   value={values["seasonal_countdown_date"] ?? ""}
@@ -117,20 +121,20 @@ export default function SeasonalThemeCard({
                   className="max-w-[220px] ms-auto"
                   data-testid="input-seasonal-date"
                 />
-                <p className="text-[11px] text-muted-foreground text-right">
+                <p className="text-[11px] text-muted-foreground text-start">
                   {days === null
-                    ? "مواعيد الأعياد تتبع رؤية الهلال، لذا أدخليها يدوياً. اتركيه فارغاً لإخفاء العدّاد."
+                    ? tr("مواعيد الأعياد تتبع رؤية الهلال، لذا أدخليها يدوياً. اتركيه فارغاً لإخفاء العدّاد.", "Eid dates follow the moon sighting, so enter them by hand. Leave it empty to hide the countdown.")
                     : days < 0
-                      ? "هذا التاريخ مضى — لن يظهر العدّاد."
+                      ? tr("هذا التاريخ مضى — لن يظهر العدّاد.", "This date has passed — the countdown will not show.")
                       : days === 0
-                        ? "المناسبة اليوم!"
-                        : `سيظهر على البانر: باقي ${daysLabel(days, "ar")}`}
+                        ? tr("المناسبة اليوم!", "The occasion is today!")
+                        : tr(`سيظهر على البانر: باقي ${daysLabel(days, "ar")}`, `The banner will show: ${daysLabel(days, "en")} left`)}
                 </p>
               </div>
 
               <div className="grid sm:grid-cols-2 gap-3">
                 <div className="space-y-2">
-                  <Label className="text-sm font-medium block text-right">نص الشريط بالعربية (اختياري)</Label>
+                  <Label className="text-sm font-medium block text-start">{tr("نص الشريط بالعربية (اختياري)", "Bar text in Arabic (optional)")}</Label>
                   <Input
                     dir="rtl"
                     value={values["seasonal_text_ar"] ?? ""}
@@ -140,7 +144,7 @@ export default function SeasonalThemeCard({
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label className="text-sm font-medium block text-right">Bar text in English (optional)</Label>
+                  <Label className="text-sm font-medium block text-start">Bar text in English (optional)</Label>
                   <Input
                     dir="ltr"
                     value={values["seasonal_text_en"] ?? ""}
@@ -150,8 +154,8 @@ export default function SeasonalThemeCard({
                   />
                 </div>
               </div>
-              <p className="text-[11px] text-muted-foreground text-right">
-                افصلي بين الرسائل بالرمز | — وإن تركتِ الحقول فارغة تظهر رسائل احتفالية جاهزة.
+              <p className="text-[11px] text-muted-foreground text-start">
+                {tr("افصلي بين الرسائل بالرمز | — وإن تركتِ الحقول فارغة تظهر رسائل احتفالية جاهزة.", "Separate messages with | — if you leave the fields empty, ready-made festive messages are shown.")}
               </p>
             </div>
           )}

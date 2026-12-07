@@ -79,3 +79,13 @@ export const useLanguage = create<LanguageStore>()(
   )
 );
 
+
+/**
+ * Picks the Arabic or the English text for the language being shown right now.
+ * It reads the language at the moment it is called, so it is safe in toasts, event
+ * handlers and helpers outside components. A component that shows the result must
+ * also call useLanguage() so it re-renders when the language is switched.
+ */
+export function tx(ar: string, en: string): string {
+  return useLanguage.getState().language === "ar" ? ar : en;
+}

@@ -5,6 +5,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import { useQuery } from "@tanstack/react-query";
+import { tx, useLanguage } from "@/i18n";
 import {
   COLOR_FAMILIES,
   resolveColorFamily,
@@ -838,6 +839,7 @@ function ProductCard({
   usedVideoUrls?: Set<string>;
   getSizesForCategory: (catId: string | number) => SizeRow[];
 }) {
+  const isAr = useLanguage().language === "ar";
   const [paletteOpen, setPaletteOpen] = useState<string | null>(null);
   const [mediaOpen, setMediaOpen] = useState(false);
   const [videoPreviewOpen, setVideoPreviewOpen] = useState(false);
@@ -1109,7 +1111,7 @@ function ProductCard({
                       }}
                       className={cn("flex flex-col items-center gap-0.5 p-1 rounded-md transition-all",
                         isExpanded ? "bg-secondary ring-2 ring-primary" : "hover:bg-secondary/50")}
-                      title={`${family.nameAr} — ${family.nameEn}`}>
+                      title={tx(`${family.nameAr} — ${family.nameEn}`, family.nameEn)}>
                       <span className={cn("w-6 h-6 rounded-full border-2 flex-shrink-0",
                         light ? "border-gray-300" : "border-transparent",
                         isExpanded && "ring-2 ring-offset-1 ring-primary")}
@@ -1126,7 +1128,7 @@ function ProductCard({
                 return (
                   <div className="mt-2 border border-border bg-secondary/30 p-2 rounded-md space-y-1.5">
                     <div className="flex items-center justify-between">
-                      <p className="text-[10px] font-semibold">{family.nameAr} — {family.nameEn}</p>
+                      <p className="text-[10px] font-semibold">{tx(`${family.nameAr} — ${family.nameEn}`, family.nameEn)}</p>
                       <button type="button" onClick={() => setPaletteOpen(null)} className="text-muted-foreground hover:text-foreground">
                         <X className="w-3 h-3" />
                       </button>
@@ -1143,8 +1145,8 @@ function ProductCard({
                                    : "border-border hover:border-foreground hover:shadow-sm cursor-pointer bg-card")}>
                             <span className={cn("w-4 h-4 rounded-full border shrink-0", light?"border-gray-300":"border-transparent")}
                               style={{ backgroundColor: member.hex }} />
-                            <span>{member.nameAr}</span>
-                            <span className="text-muted-foreground">({member.nameEn})</span>
+                            <span>{tx(member.nameAr, member.nameEn)}</span>
+                            {isAr && <span className="text-muted-foreground">({member.nameEn})</span>}
                             {used && <Check className="w-2.5 h-2.5 text-muted-foreground ms-0.5" />}
                           </button>
                         );

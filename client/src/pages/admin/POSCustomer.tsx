@@ -1,3 +1,4 @@
+import { tx, useLanguage } from "@/i18n";
 import { useState, useEffect, useRef, useMemo, memo, type CSSProperties } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ShoppingBag, Check } from "lucide-react";
@@ -685,6 +686,7 @@ const ProductShowcase = memo(function ProductShowcase({ pool }: { pool: Showcase
 
 /* Original welcome layout — used while the photos are still loading or if the catalogue has no photos */
 function WelcomeHero() {
+  useLanguage(); // re-render when the admin language changes
   return (
     <div className="flex-1 flex flex-col items-center justify-center gap-8 px-8 brand-enter">
       <div className="relative brand-float">
@@ -706,7 +708,7 @@ function WelcomeHero() {
         >
           Boutique
         </p>
-        <p className="text-neutral-400 text-sm mt-4">في انتظار إضافة المنتجات...</p>
+        <p className="text-neutral-400 text-sm mt-4">{tx("في انتظار إضافة المنتجات...", "Waiting for items to be added...")}</p>
       </div>
       {/* Decorative line */}
       <div className="w-40 h-px bg-gradient-to-r from-transparent via-neutral-300 to-transparent" />
@@ -715,6 +717,22 @@ function WelcomeHero() {
 }
 
 export default function POSCustomer() {
+  const { language } = useLanguage();
+  // This screen is its own window: when the language is switched on the POS, pick the
+  // change up from the saved setting so both screens always speak the same language.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== "lucerne-lang" || !e.newValue) return;
+      try {
+        const lang = JSON.parse(e.newValue)?.state?.adminLanguage;
+        if (lang === "ar" || lang === "en") useLanguage.getState().setLanguage(lang);
+      } catch {
+        /* a broken saved value changes nothing */
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
   const [cart, setCart] = useState<CartState>(EMPTY_STATE);
   const [flash, setFlash] = useState(false);
   const showcasePool = useShowcasePool();
@@ -741,7 +759,7 @@ export default function POSCustomer() {
   }, []);
 
   useEffect(() => {
-    document.title = "شاشة العميل — Lucerne Boutique";
+    document.title = tx("شاشة العميل — Lucerne Boutique", "Customer screen — Lucerne Boutique");
 
     let channel: BroadcastChannel | null = null;
     try {
@@ -795,7 +813,7 @@ export default function POSCustomer() {
   return (
     <div
       className="min-h-screen w-screen bg-white text-neutral-900 flex flex-col font-sans overflow-hidden relative"
-      dir="rtl"
+      dir={language === "ar" ? "rtl" : "ltr"}
     >
       <style>{`
         @keyframes brandFadeUp {
@@ -911,12 +929,12 @@ export default function POSCustomer() {
               <Check className="w-12 h-12 text-emerald-400" />
             </div>
             <div className="text-center space-y-2">
-              <h2 className="text-3xl font-bold text-emerald-600">شكراً لك!</h2>
-              <p className="text-neutral-600 text-lg">تمت عملية الشراء بنجاح</p>
+              <h2 className="text-3xl font-bold text-emerald-600">{tx("شكراً لك!", "Thank you!")}</h2>
+              <p className="text-neutral-600 text-lg">{tx("تمت عملية الشراء بنجاح", "Your purchase is complete")}</p>
               <p className="text-neutral-400 text-sm">Thank you for shopping with us</p>
             </div>
             <div className="bg-neutral-50 border border-neutral-200 rounded-2xl px-10 py-6 text-center mt-4">
-              <p className="text-neutral-500 text-sm mb-1">المبلغ الإجمالي</p>
+              <p className="text-neutral-500 text-sm mb-1">{tx("المبلغ الإجمالي", "Total amount")}</p>
               <p className="text-5xl font-bold text-neutral-900">{fmt(cart.total)}</p>
             </div>
             <div className="flex items-center gap-2 mt-2 opacity-40">
@@ -936,7 +954,7 @@ export default function POSCustomer() {
             <div className="flex-1 overflow-y-auto p-6 space-y-3">
               <h2 className="text-xs font-semibold text-neutral-400 uppercase tracking-widest mb-4 flex items-center gap-2">
                 <ShoppingBag className="w-3.5 h-3.5" />
-                المنتجات المختارة
+                {tx("المنتجات المختارة", "Your items")}
               </h2>
               {cart.items.map((item, idx) => (
                 <div
@@ -946,7 +964,7 @@ export default function POSCustomer() {
                   {/* Image / placeholder */}
                   <div className="w-24 h-24 rounded-lg overflow-hidden bg-neutral-100 shrink-0 flex items-center justify-center">
                     {item.image ? (
-                      <img src={item.image} alt={item.productNameAr} className="w-full h-full object-cover" />
+                      <img src={item.image} alt={language === "ar" ? item.productNameAr || item.productName : item.productName || item.productNameAr} className="w-full h-full object-cover" />
                     ) : (
                       <BrandMark className="w-12 h-12 opacity-60" />
                     )}
@@ -955,7 +973,7 @@ export default function POSCustomer() {
                   {/* Info */}
                   <div className="flex-1 min-w-0">
                     <p className="font-semibold text-neutral-900 text-sm leading-snug truncate">
-                      {item.productNameAr || item.productName}
+                      {language === "ar" ? item.productNameAr || item.productName : item.productName || item.productNameAr}
                     </p>
                     <div className="flex items-center gap-2 mt-0.5 flex-wrap">
                       {item.size && (
@@ -972,7 +990,7 @@ export default function POSCustomer() {
                   </div>
 
                   {/* Qty × price */}
-                  <div className="text-right shrink-0">
+                  <div className="text-end shrink-0">
                     <p className="text-neutral-900 font-bold text-base">{fmt(item.unitPrice * item.quantity)}</p>
                     <p className="text-neutral-400 text-xs">
                       {item.quantity} × {fmt(item.unitPrice)}
@@ -983,7 +1001,7 @@ export default function POSCustomer() {
             </div>
 
             {/* Totals sidebar */}
-            <div className="w-72 bg-neutral-50 border-r border-neutral-200 p-6 flex flex-col justify-between gap-4">
+            <div className="w-72 bg-neutral-50 border-s border-neutral-200 p-6 flex flex-col justify-between gap-4">
               <div className="flex flex-col items-center justify-center text-center gap-2 opacity-80">
                 <BrandMark className="w-16 h-16" />
                 <span className="text-xs font-bold tracking-[0.2em] uppercase text-neutral-700" style={{ fontFamily: "Georgia, serif" }}>
@@ -993,13 +1011,13 @@ export default function POSCustomer() {
 
               <div className="space-y-3">
                 <div className="flex justify-between items-center text-sm">
-                  <span className="text-neutral-500">المجموع الفرعي</span>
+                  <span className="text-neutral-500">{tx("المجموع الفرعي", "Subtotal")}</span>
                   <span className="text-neutral-800 font-mono">{fmt(cart.subtotal)}</span>
                 </div>
 
                 {cart.discountAmount > 0 && (
                   <div className="flex justify-between items-center text-sm">
-                    <span className="text-emerald-600/80">الخصم</span>
+                    <span className="text-emerald-600/80">{tx("الخصم", "Discount")}</span>
                     <span className="text-emerald-600 font-mono">−{fmt(cart.discountAmount)}</span>
                   </div>
                 )}
@@ -1007,15 +1025,15 @@ export default function POSCustomer() {
                 <div className="h-px bg-neutral-100" />
 
                 <div className="flex justify-between items-center">
-                  <span className="text-neutral-700 text-sm font-semibold">الإجمالي</span>
+                  <span className="text-neutral-700 text-sm font-semibold">{tx("الإجمالي", "Total")}</span>
                   <span className="text-neutral-900 font-bold text-3xl font-mono">{fmt(cart.total)}</span>
                 </div>
 
                 {/* Items count badge */}
                 <div className="bg-neutral-50 rounded-xl px-4 py-2 flex justify-between items-center border border-neutral-200">
-                  <span className="text-neutral-400 text-xs">عدد المنتجات</span>
+                  <span className="text-neutral-400 text-xs">{tx("عدد المنتجات", "Number of items")}</span>
                   <span className="text-neutral-800 text-sm font-semibold">
-                    {cart.items.reduce((s, i) => s + i.quantity, 0)} قطعة
+                    {cart.items.reduce((s, i) => s + i.quantity, 0)}{tx(" قطعة", " pcs")}
                   </span>
                 </div>
               </div>
@@ -1027,7 +1045,7 @@ export default function POSCustomer() {
       {/* Footer */}
       <div className="relative z-10 bg-white/80 backdrop-blur-sm border-t border-neutral-200 px-8 py-3 flex items-center justify-center gap-2 shrink-0">
         <BrandMark className="w-6 h-6 opacity-40" />
-        <p className="text-neutral-400 text-xs">Lucerne Boutique — لوسيرن بوتيك</p>
+        <p className="text-neutral-400 text-xs">{tx("Lucerne Boutique — لوسيرن بوتيك", "Lucerne Boutique")}</p>
       </div>
     </div>
   );

@@ -14,7 +14,7 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Plus, Edit2, Trash2, Upload, ImageIcon, ChevronDown, ChevronUp, Home, AlertTriangle } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { useLanguage } from "@/i18n";
+import { useLanguage, tx } from "@/i18n";
 import type { Subcategory } from "@shared/schema";
 
 interface ConfirmState {
@@ -299,11 +299,11 @@ export default function AdminCategories() {
       <div className="mb-4">
         <BulkAIGenerate
           label={isAr ? "توليد صور كل الفئات والتصنيفات بالذكاء الاصطناعي" : "Generate all category photos with AI"}
-          note="كل صورة تُحفظ مباشرة."
+          note={tx("كل صورة تُحفظ مباشرة.", "Each image is saved straight away.")}
           items={[
             ...(categories ?? []).map((c: any) => ({
               key: `cat-${c.id}`,
-              label: c.nameAr || c.name,
+              label: isAr ? c.nameAr || c.name : c.name || c.nameAr,
               prompt: `women's ${c.name || c.nameAr || ""}`,
               slot: "circle",
               aspect: "square" as const,
@@ -316,7 +316,7 @@ export default function AdminCategories() {
               const parent = (categories ?? []).find((c: any) => c.id === sub.categoryId) as any;
               return {
                 key: `sub-${sub.id}`,
-                label: `${parent ? (parent.nameAr || parent.name) + " ← " : ""}${sub.nameAr || sub.name}`,
+                label: isAr ? `${parent ? (parent.nameAr || parent.name) + " ← " : ""}${sub.nameAr || sub.name}` : `${parent ? (parent.name || parent.nameAr) + " → " : ""}${sub.name || sub.nameAr}`,
                 prompt: `women's ${sub.name || sub.nameAr || ""}${parent?.name ? ` (a kind of ${parent.name})` : ""}`,
                 slot: "circle",
                 aspect: "square" as const,
@@ -418,7 +418,7 @@ export default function AdminCategories() {
                         variant="ghost"
                         size="sm"
                         className="text-red-500 hover:text-red-600 hover:bg-red-50 h-8 px-2 text-xs"
-                        onClick={() => handleDeleteCat(cat.id, (cat as any).nameAr || cat.name)}
+                        onClick={() => handleDeleteCat(cat.id, isAr ? (cat as any).nameAr || cat.name : cat.name)}
                         disabled={deleteCat.isPending}
                         data-testid={`button-delete-cat-${cat.id}`}
                       >

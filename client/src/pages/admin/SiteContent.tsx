@@ -1,3 +1,4 @@
+import { tx, useLanguage } from "@/i18n";
 import { useEffect, useState, useRef, useCallback } from "react";
 import BulkAIGenerate from "@/components/admin/BulkAIGenerate";
 import ImageCropDialog from "@/components/admin/ImageCropDialog";
@@ -17,6 +18,9 @@ import { useToast } from "@/hooks/use-toast";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { defaultSettings, getShippingZones, type ShippingZone } from "@/hooks/use-site-settings";
 import { LucerneMark } from "@/components/ui/BrandButterfly";
+
+/** True while the admin area is shown in Arabic (read at render time). */
+const isArNow = () => useLanguage.getState().language === "ar";
 
 interface PageSection {
   id: string;
@@ -90,15 +94,15 @@ const POSITION_PRESETS = [
 ];
 
 const GRID_9_POSITIONS = [
-  { value: "0% 0%",    labelAr: "أعلى يسار",   col: 0, row: 0 },
-  { value: "50% 0%",   labelAr: "أعلى وسط",    col: 1, row: 0 },
-  { value: "100% 0%",  labelAr: "أعلى يمين",   col: 2, row: 0 },
-  { value: "0% 50%",   labelAr: "وسط يسار",    col: 0, row: 1 },
-  { value: "50% 50%",  labelAr: "المركز",       col: 1, row: 1 },
-  { value: "100% 50%", labelAr: "وسط يمين",    col: 2, row: 1 },
-  { value: "0% 100%",  labelAr: "أسفل يسار",   col: 0, row: 2 },
-  { value: "50% 100%", labelAr: "أسفل وسط",    col: 1, row: 2 },
-  { value: "100% 100%",labelAr: "أسفل يمين",   col: 2, row: 2 },
+  { value: "0% 0%",    labelAr: "أعلى يسار",   labelEn: "Top left",      col: 0, row: 0 },
+  { value: "50% 0%",   labelAr: "أعلى وسط",    labelEn: "Top centre",    col: 1, row: 0 },
+  { value: "100% 0%",  labelAr: "أعلى يمين",   labelEn: "Top right",     col: 2, row: 0 },
+  { value: "0% 50%",   labelAr: "وسط يسار",    labelEn: "Middle left",   col: 0, row: 1 },
+  { value: "50% 50%",  labelAr: "المركز",       labelEn: "Centre",        col: 1, row: 1 },
+  { value: "100% 50%", labelAr: "وسط يمين",    labelEn: "Middle right",  col: 2, row: 1 },
+  { value: "0% 100%",  labelAr: "أسفل يسار",   labelEn: "Bottom left",   col: 0, row: 2 },
+  { value: "50% 100%", labelAr: "أسفل وسط",    labelEn: "Bottom centre", col: 1, row: 2 },
+  { value: "100% 100%",labelAr: "أسفل يمين",   labelEn: "Bottom right",  col: 2, row: 2 },
 ];
 
 function normalizePosition(pos: string): string {
@@ -119,6 +123,15 @@ type SlotShape = {
   /** `photoShare`: the photo fills only this part of the frame's width (the rest is the name side). */
   views: { label: string; aspect: number; width: string; photoShare?: number }[];
 };
+/** English names of the preview shapes (their Arabic names are the keys used below). */
+const VIEW_LABEL_EN: Record<string, string> = {
+  "كمبيوتر": "Desktop",
+  "هاتف": "Phone",
+  "بطاقة القائمة": "Menu card",
+  "البطاقة العريضة (الأخيرة)": "Wide card (the last one)",
+};
+const viewLabel = (label: string) => (isArNow() ? label : VIEW_LABEL_EN[label] ?? label);
+
 const SLOT_SHAPES: Record<string, SlotShape> = {
   homeHero: { slot: "homeHero", crop: 2.3, views: [{ label: "كمبيوتر", aspect: 2.3, width: "100%" }, { label: "هاتف", aspect: 1.25, width: "42%" }] },
   pageHero: { slot: "pageHero", crop: 2.9, views: [{ label: "كمبيوتر", aspect: 2.9, width: "100%" }, { label: "هاتف", aspect: 1.8, width: "48%" }] },
@@ -133,10 +146,11 @@ const SLOT_SHAPES: Record<string, SlotShape> = {
 
 /** Shows the photo cropped to each real shape of its slot, the same way the storefront crops it. */
 function SlotPreviews({ src, position, shape }: { src: string; position?: string; shape: SlotShape }) {
+  useLanguage(); // re-render when the admin language changes
   if (!src) return null;
   return (
     <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3" data-testid="slot-previews">
-      <p className="text-[11px] font-semibold text-muted-foreground text-right">كيف تظهر للعميلة</p>
+      <p className="text-[11px] font-semibold text-muted-foreground text-start">{tx("كيف تظهر للعميلة", "How customers see it")}</p>
       <div className="flex flex-wrap items-end justify-end gap-3">
         {shape.views.map((v) => (
           <div key={v.label} style={{ width: v.width }} className="min-w-[64px]">
@@ -146,14 +160,14 @@ function SlotPreviews({ src, position, shape }: { src: string; position?: string
                 <div className="h-full shrink-0 overflow-hidden" style={{ width: `${v.photoShare * 100}%` }}>
                   <img src={src} alt="" className="h-full w-full object-cover" style={{ objectPosition: position || "50% 50%" }} />
                 </div>
-                <div className="flex flex-1 items-center justify-center text-[10px] text-foreground/70">الاسم</div>
+                <div className="flex flex-1 items-center justify-center text-[10px] text-foreground/70">{tx("الاسم", "Name")}</div>
               </div>
             ) : (
               <div className="overflow-hidden rounded-md border border-border bg-muted" style={{ aspectRatio: String(v.aspect) }}>
                 <img src={src} alt="" className="h-full w-full object-cover" style={{ objectPosition: position || "50% 50%" }} />
               </div>
             )}
-            <p className="mt-1 text-center text-[10px] text-muted-foreground">{v.label}</p>
+            <p className="mt-1 text-center text-[10px] text-muted-foreground">{viewLabel(v.label)}</p>
           </div>
         ))}
       </div>
@@ -188,6 +202,7 @@ function ImageUploadField({
   /** The slot's real shapes: sets the crop frame and shows a preview per shape. */
   shape?: SlotShape;
 }) {
+  useLanguage(); // re-render when the admin language changes
   if (shape && !cropAspect) cropAspect = shape.crop;
   const [uploading, setUploading] = useState(false);
   const [showCropper, setShowCropper] = useState(false);
@@ -226,7 +241,7 @@ function ImageUploadField({
       const url = await uploadOne(cropped);
       if (url) onChangeImage(url);
     } catch {
-      toast({ title: "فشل رفع الصورة", variant: "destructive" });
+      toast({ title: tx("فشل رفع الصورة", "Image upload failed"), variant: "destructive" });
     } finally {
       setUploading(false);
       if (fileRef.current) fileRef.current.value = "";
@@ -248,7 +263,7 @@ function ImageUploadField({
       const url = await uploadOne(cropped);
       if (url) onChangeImage(url);
     } catch {
-      toast({ title: "تعذّر فتح الصورة للقص — ارفعي الصورة من جديد", variant: "destructive" });
+      toast({ title: tx("تعذّر فتح الصورة للقص — ارفعي الصورة من جديد", "Could not open the image for cropping — upload it again"), variant: "destructive" });
     } finally {
       setUploading(false);
     }
@@ -280,14 +295,14 @@ function ImageUploadField({
               />
               <div className="absolute inset-0 bg-black/25 opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none" />
               <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none">
-                <p className="text-white text-xs font-medium bg-black/50 px-2 py-1 rounded">معاينة كبانر</p>
+                <p className="text-white text-xs font-medium bg-black/50 px-2 py-1 rounded">{tx("معاينة كبانر", "Banner preview")}</p>
               </div>
             </div>
           </div>
           {shape ? (
             <SlotPreviews src={value} position={normalizedPos} shape={shape} />
           ) : (
-            <p className="text-[10px] text-muted-foreground">هذه هي الصورة الفعلية بدون تعديل — مرري الفأرة فوقها لرؤية تسمية المعاينة</p>
+            <p className="text-[10px] text-muted-foreground">{tx("هذه هي الصورة الفعلية بدون تعديل — مرري الفأرة فوقها لرؤية تسمية المعاينة", "This is the actual image, unedited — hover over it to see the preview label")}</p>
           )}
 
           <button
@@ -297,7 +312,7 @@ function ImageUploadField({
             data-testid="button-toggle-cropper"
           >
             <Move className="w-3.5 h-3.5" />
-            {showCropper ? "إخفاء أداة التموضع" : "تعديل موضع الصورة (اضغط على الصورة)"}
+            {showCropper ? tx("إخفاء أداة التموضع", "Hide the positioning tool") : tx("تعديل موضع الصورة (اضغط على الصورة)", "Adjust the image position (click the image)")}
           </button>
 
           {showCropper && (
@@ -325,13 +340,13 @@ function ImageUploadField({
                   }}
                 />
                 <div className="absolute bottom-2 left-1/2 -translate-x-1/2 bg-black/60 text-white text-[10px] px-2 py-0.5 rounded-full pointer-events-none">
-                  اضغطي لتحديد نقطة التركيز
+                  {tx("اضغطي لتحديد نقطة التركيز", "Click to set the focus point")}
                 </div>
               </div>
 
               <div className="flex items-start gap-3">
                 <div>
-                  <p className="text-xs text-muted-foreground mb-1.5">اختصارات الموضع:</p>
+                  <p className="text-xs text-muted-foreground mb-1.5">{tx("اختصارات الموضع:", "Position shortcuts:")}</p>
                   <div className="inline-grid grid-cols-3 gap-1 p-2 bg-background rounded-xl border border-border shadow-sm">
                     {GRID_9_POSITIONS.map((pos) => {
                       const active = normalizedPos === pos.value;
@@ -340,7 +355,7 @@ function ImageUploadField({
                           key={pos.value}
                           type="button"
                           onClick={() => onChangePosition(pos.value)}
-                          title={pos.labelAr}
+                          title={tx(pos.labelAr, pos.labelEn)}
                           data-testid={`button-position-${pos.value.replace(/\s|%/g, "")}`}
                           className={`w-8 h-8 rounded-lg flex items-center justify-center transition-all ${
                             active
@@ -367,8 +382,8 @@ function ImageUploadField({
         <div className="flex items-center justify-center w-full h-32 rounded-lg border-2 border-dashed border-border bg-muted/20 text-muted-foreground">
           <div className="text-center space-y-1">
             <Image className="w-8 h-8 mx-auto opacity-40" />
-            <p className="text-xs">لا توجد صورة</p>
-            <p className="mt-1 max-w-xs text-center text-[11px] leading-relaxed">بدون صورة أو فيديو يظهر بانر لوسيرن الافتراضي (الشعار على الزهري)، فلا يبقى المكان فارغاً أبداً.</p>
+            <p className="text-xs">{tx("لا توجد صورة", "No image")}</p>
+            <p className="mt-1 max-w-xs text-center text-[11px] leading-relaxed">{tx("بدون صورة أو فيديو يظهر بانر لوسيرن الافتراضي (الشعار على الزهري)، فلا يبقى المكان فارغاً أبداً.", "With no image or video, the default Lucerne banner (the logo on pink) is shown, so the space is never left empty.")}</p>
           </div>
         </div>
       )}
@@ -377,7 +392,7 @@ function ImageUploadField({
         <Input
           value={value}
           onChange={(e) => onChangeImage(e.target.value)}
-          placeholder="https://... أو ارفع صورة"
+          placeholder={tx("https://... أو ارفع صورة", "https://... or upload an image")}
           className="flex-1 text-sm h-9"
           data-testid="input-hero-image-url"
         />
@@ -404,11 +419,11 @@ function ImageUploadField({
             onClick={handleRecrop}
             disabled={uploading}
             className="shrink-0 h-9 px-3 gap-1.5"
-            title="إعادة قص الصورة"
+            title={tx("إعادة قص الصورة", "Re-crop the image")}
             data-testid="button-recrop-image"
           >
             <Crop className="w-4 h-4" />
-            <span className="text-xs">إعادة القص</span>
+            <span className="text-xs">{tx("إعادة القص", "Re-crop")}</span>
           </Button>
         )}
         {value && (
@@ -418,7 +433,7 @@ function ImageUploadField({
             size="sm"
             onClick={() => onChangeImage("")}
             className="shrink-0 h-9 px-3 text-destructive hover:bg-destructive/10"
-            title="حذف الصورة"
+            title={tx("حذف الصورة", "Remove image")}
             data-testid="button-clear-image"
           >
             <X className="w-4 h-4" />
@@ -472,6 +487,7 @@ function VideoUploadField({
   /** Unused: clips are always generated fresh, not from the slot's photo. */
   aiImage?: string;
 }) {
+  useLanguage(); // re-render when the admin language changes
   const [uploading, setUploading] = useState(false);
   const [generating, setGenerating] = useState(false);
   const handleGenerateVideo = async () => {
@@ -485,7 +501,7 @@ function VideoUploadField({
       });
       const started = await start.json().catch(() => ({}));
       if (!start.ok || !started.jobId) {
-        throw new Error(started?.noKey ? "ميزة الذكاء الاصطناعي غير مفعّلة على السيرفر (مفتاح API غير موجود)" : started?.message || "تعذّر بدء توليد الفيديو");
+        throw new Error(started?.noKey ? tx("ميزة الذكاء الاصطناعي غير مفعّلة على السيرفر (مفتاح API غير موجود)", "AI is not enabled on the server (the API key is missing)") : started?.message || tx("تعذّر بدء توليد الفيديو", "Could not start generating the video"));
       }
       // The clip takes a minute or more: ask every few seconds until it is ready.
       const deadline = Date.now() + 8 * 60 * 1000;
@@ -495,14 +511,14 @@ function VideoUploadField({
         const job = await res.json().catch(() => ({}));
         if (job.status === "done" && job.url) {
           onChange(job.url);
-          toast({ title: "تم توليد الفيديو — راجعيه ثم احفظي" });
+          toast({ title: tx("تم توليد الفيديو — راجعيه ثم احفظي", "Video generated — review it, then save") });
           break;
         }
-        if (job.status === "error" || !res.ok) throw new Error(job?.message || "فشل توليد الفيديو");
-        if (Date.now() > deadline) throw new Error("استغرق التوليد وقتاً طويلاً — حاولي مرة أخرى");
+        if (job.status === "error" || !res.ok) throw new Error(job?.message || tx("فشل توليد الفيديو", "Video generation failed"));
+        if (Date.now() > deadline) throw new Error(tx("استغرق التوليد وقتاً طويلاً — حاولي مرة أخرى", "Generation took too long — please try again"));
       }
     } catch (err: any) {
-      toast({ title: "فشل توليد الفيديو", description: err?.message || "حاولي مرة أخرى", variant: "destructive" });
+      toast({ title: tx("فشل توليد الفيديو", "Video generation failed"), description: err?.message || tx("حاولي مرة أخرى", "Please try again"), variant: "destructive" });
     } finally {
       setGenerating(false);
     }
@@ -522,12 +538,12 @@ function VideoUploadField({
       const data = await res.json();
       if (data.url) {
         onChange(data.url);
-        toast({ title: "تم رفع الفيديو بنجاح" });
+        toast({ title: tx("تم رفع الفيديو بنجاح", "Video uploaded") });
       } else {
-        toast({ title: data.message || "فشل رفع الفيديو", variant: "destructive" });
+        toast({ title: data.message || tx("فشل رفع الفيديو", "Video upload failed"), variant: "destructive" });
       }
     } catch {
-      toast({ title: "فشل رفع الفيديو", variant: "destructive" });
+      toast({ title: tx("فشل رفع الفيديو", "Video upload failed"), variant: "destructive" });
     } finally {
       setUploading(false);
       if (fileRef.current) fileRef.current.value = "";
@@ -555,7 +571,7 @@ function VideoUploadField({
             <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none">
               <p className="text-white text-xs font-medium bg-black/50 px-2 py-1 rounded flex items-center gap-1">
                 <Video className="w-3.5 h-3.5" />
-                معاينة الفيديو
+                {tx("معاينة الفيديو", "Video preview")}
               </p>
             </div>
             <button
@@ -567,7 +583,7 @@ function VideoUploadField({
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
-          <p className="text-[10px] text-muted-foreground">هذا تشغيل حقيقي للفيديو كما سيظهر — بدون صوت وبتكرار مستمر مثل الموقع الفعلي</p>
+          <p className="text-[10px] text-muted-foreground">{tx("هذا تشغيل حقيقي للفيديو كما سيظهر — بدون صوت وبتكرار مستمر مثل الموقع الفعلي", "This is the video playing exactly as it will appear — muted and looping, like on the live site")}</p>
 
           {onChangePosition && (
             <>
@@ -578,12 +594,12 @@ function VideoUploadField({
                 data-testid="button-toggle-video-position"
               >
                 <Move className="w-3.5 h-3.5" />
-                {showPositionControls ? "إخفاء أداة التموضع" : "تعديل موضع الفيديو"}
+                {showPositionControls ? tx("إخفاء أداة التموضع", "Hide the positioning tool") : tx("تعديل موضع الفيديو", "Adjust the video position")}
               </button>
 
               {showPositionControls && (
                 <div className="p-3 rounded-lg border border-border bg-muted/20 space-y-3">
-                  <p className="text-xs text-muted-foreground">اضغط على الموضع المطلوب لضبط بؤرة الفيديو:</p>
+                  <p className="text-xs text-muted-foreground">{tx("اضغط على الموضع المطلوب لضبط بؤرة الفيديو:", "Click the position you want to set the video's focus:")}</p>
                   <div className="flex items-start gap-4">
                     {/* 3×3 grid picker */}
                     <div className="inline-grid grid-cols-3 gap-1 p-2 bg-background rounded-xl border border-border shadow-sm shrink-0">
@@ -594,7 +610,7 @@ function VideoUploadField({
                             key={pos.value}
                             type="button"
                             onClick={() => onChangePosition(pos.value)}
-                            title={pos.labelAr}
+                            title={tx(pos.labelAr, pos.labelEn)}
                             data-testid={`button-video-pos-${pos.value.replace(/\s|%/g, "")}`}
                             className={`w-9 h-9 rounded-lg flex items-center justify-center transition-all ${
                               active
@@ -626,7 +642,7 @@ function VideoUploadField({
                           </div>
                         </div>
                       </div>
-                      <p className="text-[10px] text-muted-foreground text-center">معاينة مباشرة</p>
+                      <p className="text-[10px] text-muted-foreground text-center">{tx("معاينة مباشرة", "Live preview")}</p>
                     </div>
                   </div>
                 </div>
@@ -638,7 +654,7 @@ function VideoUploadField({
         <div className="flex items-center justify-center w-full h-32 rounded-lg border-2 border-dashed border-border bg-muted/20 text-muted-foreground">
           <div className="text-center space-y-1">
             <Video className="w-8 h-8 mx-auto opacity-40" />
-            <p className="text-xs">لا يوجد فيديو</p>
+            <p className="text-xs">{tx("لا يوجد فيديو", "No video")}</p>
           </div>
         </div>
       )}
@@ -647,7 +663,7 @@ function VideoUploadField({
         <Input
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          placeholder="https://... أو ارفع فيديو (mp4, webm, mov)"
+          placeholder={tx("https://... أو ارفع فيديو (mp4, webm, mov)", "https://... or upload a video (mp4, webm, mov)")}
           className="flex-1 text-sm h-9"
           data-testid="input-hero-video-url"
         />
@@ -688,14 +704,14 @@ function VideoUploadField({
           {generating ? <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" /> : <Bot className="w-4 h-4" />}
           <span className="text-xs">
             {generating
-              ? "جاري توليد الفيديو… قد يستغرق دقيقة أو أكثر"
-              : "توليد فيديو جديد بالذكاء الاصطناعي"}
+              ? tx("جاري توليد الفيديو… قد يستغرق دقيقة أو أكثر", "Generating the video… this can take a minute or more")
+              : tx("توليد فيديو جديد بالذكاء الاصطناعي", "Generate a new video with AI")}
           </span>
         </Button>
       )}
 
       <p className="text-[11px] text-muted-foreground">
-        الفيديو يُشغَّل تلقائياً وبدون صوت. عند تعيين فيديو يُستخدم بدلاً من الصورة.
+        {tx("الفيديو يُشغَّل تلقائياً وبدون صوت. عند تعيين فيديو يُستخدم بدلاً من الصورة.", "The video plays automatically and without sound. When a video is set, it is used instead of the image.")}
       </p>
     </div>
   );
@@ -710,6 +726,7 @@ function SectionCard({
   values: Record<string, string>;
   onChange: (key: string, value: string) => void;
 }) {
+  useLanguage(); // re-render when the admin language changes
   const [open, setOpen] = useState(false);
   const prefix = section.id;
 
@@ -724,9 +741,9 @@ function SectionCard({
         <div className="flex items-center gap-3">
           {open ? <ChevronUp className="w-4 h-4 text-muted-foreground" /> : <ChevronDown className="w-4 h-4 text-muted-foreground" />}
         </div>
-        <div className="text-right">
-          <p className="font-semibold text-sm">{section.labelAr}</p>
-          <p className="text-xs text-muted-foreground">{section.labelEn}</p>
+        <div className="text-start">
+          <p className="font-semibold text-sm">{tx(section.labelAr, section.labelEn)}</p>
+          {isArNow() && <p className="text-xs text-muted-foreground">{section.labelEn}</p>}
         </div>
       </button>
 
@@ -735,7 +752,7 @@ function SectionCard({
           <div>
             <Label className="mb-3 flex items-center gap-1.5 text-sm font-semibold">
               <Image className="w-4 h-4" />
-              صورة الخلفية
+              {tx("صورة الخلفية", "Background image")}
             </Label>
             <ImageUploadField
               value={values[`${prefix}_hero_image`] ?? ""}
@@ -753,8 +770,8 @@ function SectionCard({
           <div>
             <Label className="mb-3 flex items-center gap-1.5 text-sm font-semibold">
               <Video className="w-4 h-4" />
-              فيديو الخلفية
-              <span className="text-[10px] font-normal text-muted-foreground ml-1">(يُستخدم بدلاً من الصورة إذا تم تعيينه)</span>
+              {tx("فيديو الخلفية", "Background video")}
+              <span className="text-[10px] font-normal text-muted-foreground ml-1">{tx("(يُستخدم بدلاً من الصورة إذا تم تعيينه)", "(used instead of the image when set)")}</span>
             </Label>
             <VideoUploadField
               value={values[`${prefix}_hero_video`] ?? ""}
@@ -768,10 +785,10 @@ function SectionCard({
 
           {section.hasTag && (
             <div>
-              <Label className="mb-2 block text-xs font-semibold text-muted-foreground uppercase tracking-wide">النص الصغير</Label>
+              <Label className="mb-2 block text-xs font-semibold text-muted-foreground uppercase tracking-wide">{tx("النص الصغير", "Small text")}</Label>
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <p className="text-xs text-muted-foreground">عربي</p>
+                  <p className="text-xs text-muted-foreground">{tx("عربي", "Arabic")}</p>
                   <Input
                     value={values[`${prefix}_hero_tag_ar`] ?? ""}
                     onChange={(e) => onChange(`${prefix}_hero_tag_ar`, e.target.value)}
@@ -794,10 +811,10 @@ function SectionCard({
 
           {section.hasTitle && (
             <div>
-              <Label className="mb-2 block text-xs font-semibold text-muted-foreground uppercase tracking-wide">العنوان الرئيسي</Label>
+              <Label className="mb-2 block text-xs font-semibold text-muted-foreground uppercase tracking-wide">{tx("العنوان الرئيسي", "Main title")}</Label>
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <p className="text-xs text-muted-foreground">عربي</p>
+                  <p className="text-xs text-muted-foreground">{tx("عربي", "Arabic")}</p>
                   <Input
                     value={values[`${prefix}_hero_title_ar`] ?? ""}
                     onChange={(e) => onChange(`${prefix}_hero_title_ar`, e.target.value)}
@@ -819,10 +836,10 @@ function SectionCard({
           )}
 
           <div>
-            <Label className="mb-2 block text-xs font-semibold text-muted-foreground uppercase tracking-wide">النص التوضيحي</Label>
+            <Label className="mb-2 block text-xs font-semibold text-muted-foreground uppercase tracking-wide">{tx("النص التوضيحي", "Subtitle text")}</Label>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
-                <p className="text-xs text-muted-foreground">عربي</p>
+                <p className="text-xs text-muted-foreground">{tx("عربي", "Arabic")}</p>
                 <Textarea
                   value={values[`${prefix}_hero_subtitle_ar`] ?? ""}
                   onChange={(e) => onChange(`${prefix}_hero_subtitle_ar`, e.target.value)}
@@ -861,15 +878,15 @@ function SectionCard({
                     values["reports_page_enabled"] !== "false" ? "left-[3px] translate-x-[20px]" : "left-[3px] translate-x-0"
                   }`} />
                 </button>
-                <div className="text-right">
+                <div className="text-start">
                   <p className="font-semibold text-sm flex items-center justify-end gap-1.5">
                     <BarChart2 className="w-3.5 h-3.5" />
-                    صفحة التقارير
+                    {tx("صفحة التقارير", "Reports page")}
                   </p>
                   <p className="text-[11px] text-muted-foreground">
                     {values["reports_page_enabled"] !== "false"
-                      ? "إظهار صفحة \"تقرير المبيعات\" وتبويب \"الإحصائيات\" في نقطة البيع"
-                      : "سيُخفى رابط \"تقرير المبيعات\" من القائمة الجانبية وتبويب \"الإحصائيات\" من نقطة البيع"}
+                      ? tx("إظهار صفحة \"تقرير المبيعات\" وتبويب \"الإحصائيات\" في نقطة البيع", "Shows the “Sales Analytics” page and the “Statistics” tab in the POS")
+                      : tx("سيُخفى رابط \"تقرير المبيعات\" من القائمة الجانبية وتبويب \"الإحصائيات\" من نقطة البيع", "The “Sales Analytics” link will be hidden from the sidebar, and the “Statistics” tab from the POS")}
                   </p>
                 </div>
               </div>
@@ -894,6 +911,7 @@ function CategoryCirclesCard({
   values: Record<string, string>;
   onChange: (key: string, value: string) => void;
 }) {
+  useLanguage(); // re-render when the admin language changes
   const [open, setOpen] = useState(false);
   const [uploading, setUploading] = useState<string | null>(null);
   const fileRefs = useRef<Record<string, HTMLInputElement | null>>({});
@@ -910,7 +928,7 @@ function CategoryCirclesCard({
       const data = await res.json();
       if (data.urls?.[0]) onChange(key, data.urls[0]);
     } catch {
-      toast({ title: "فشل رفع الصورة", variant: "destructive" });
+      toast({ title: tx("فشل رفع الصورة", "Image upload failed"), variant: "destructive" });
     } finally {
       setUploading(null);
       const ref = fileRefs.current[key];
@@ -929,22 +947,22 @@ function CategoryCirclesCard({
         <div className="flex items-center gap-3">
           {open ? <ChevronUp className="w-4 h-4 text-muted-foreground" /> : <ChevronDown className="w-4 h-4 text-muted-foreground" />}
         </div>
-        <div className="text-right">
-          <p className="font-semibold text-sm">صور الفئات الدائرية</p>
-          <p className="text-xs text-muted-foreground">Category Circle Images (Home Page)</p>
+        <div className="text-start">
+          <p className="font-semibold text-sm">{tx("صور الفئات الدائرية", "Category Circle Images (Home Page)")}</p>
+          {isArNow() && <p className="text-xs text-muted-foreground">Category Circle Images (Home Page)</p>}
         </div>
       </button>
 
       {open && (
         <div className="p-5 bg-background space-y-4">
-          <p className="text-xs text-muted-foreground text-right">
-            هذه الصور تظهر كدوائر في قسم الفئات في الصفحة الرئيسية.
+          <p className="text-xs text-muted-foreground text-start">
+            {tx("هذه الصور تظهر كدوائر في قسم الفئات في الصفحة الرئيسية.", "These images appear as circles in the categories section of the home page.")}
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
             {CATEGORY_CIRCLES.map((cat) => (
               <div key={cat.key} className="space-y-3">
                 <p className="text-sm font-medium text-center">
-                  {cat.labelAr} <span className="text-muted-foreground text-xs">/ {cat.labelEn}</span>
+                  {tx(cat.labelAr, cat.labelEn)}{isArNow() && <span className="text-muted-foreground text-xs"> / {cat.labelEn}</span>}
                 </p>
                 <div className="flex flex-col items-center gap-3">
                   {values[cat.key] ? (
@@ -960,7 +978,7 @@ function CategoryCirclesCard({
                     <Input
                       value={values[cat.key] ?? ""}
                       onChange={(e) => onChange(cat.key, e.target.value)}
-                      placeholder="رابط أو ارفع"
+                      placeholder={tx("رابط أو ارفع", "Link or upload")}
                       className="flex-1 text-xs h-8"
                     />
                     <Button
@@ -1002,6 +1020,7 @@ function CategoryCirclesCard({
 }
 
 function SimpleImageUpload({ value, onChange, label, withCrop = false, promptContext, shape }: { value: string; onChange: (url: string) => void; label?: string; withCrop?: boolean; promptContext?: string; shape?: SlotShape }) {
+  useLanguage(); // re-render when the admin language changes
   const [uploading, setUploading] = useState(false);
   const [pendingCrop, setPendingCrop] = useState<{ file: File; resolve: (f: File) => void } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -1024,7 +1043,7 @@ function SimpleImageUpload({ value, onChange, label, withCrop = false, promptCon
       const data = await res.json();
       if (data.urls?.[0]) onChange(data.urls[0]);
     } catch {
-      toast({ title: "فشل رفع الصورة", variant: "destructive" });
+      toast({ title: tx("فشل رفع الصورة", "Image upload failed"), variant: "destructive" });
     } finally {
       setUploading(false);
       if (fileRef.current) fileRef.current.value = "";
@@ -1050,7 +1069,7 @@ function SimpleImageUpload({ value, onChange, label, withCrop = false, promptCon
           >
             <span className="text-white text-xs font-semibold flex items-center gap-1">
               <Upload className="w-3.5 h-3.5" />
-              {uploading ? "جاري الرفع..." : "تغيير الصورة"}
+              {uploading ? tx("جاري الرفع...", "Uploading...") : tx("تغيير الصورة", "Change image")}
             </span>
           </button>
           {value && (
@@ -1058,7 +1077,7 @@ function SimpleImageUpload({ value, onChange, label, withCrop = false, promptCon
               type="button"
               onClick={() => onChange("")}
               className="absolute top-1.5 left-1.5 w-6 h-6 rounded-full bg-black/60 hover:bg-red-600 text-white flex items-center justify-center transition-colors z-10"
-              title="حذف الصورة"
+              title={tx("حذف الصورة", "Remove image")}
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -1068,7 +1087,7 @@ function SimpleImageUpload({ value, onChange, label, withCrop = false, promptCon
           <Input
             value={value}
             onChange={(e) => onChange(e.target.value)}
-            placeholder="https://... أو ارفع صورة"
+            placeholder={tx("https://... أو ارفع صورة", "https://... or upload an image")}
             className="flex-1 text-xs h-8"
           />
           <Button
@@ -1119,14 +1138,15 @@ function SimpleImageUpload({ value, onChange, label, withCrop = false, promptCon
 }
 
 function BestSellersCard({ values, onChange }: { values: Record<string, string>; onChange: (key: string, val: string) => void }) {
+  useLanguage(); // re-render when the admin language changes
   const [open, setOpen] = useState(false);
   const { data: allProducts } = useQuery<any[]>({ queryKey: ["/api/products"] });
   const products = (allProducts || []).filter((p: any) => p.mainImage);
 
   const ranks = [
-    { n: 1, label: "المركز الأول 🥇 (المنتج الأوسط)" },
-    { n: 2, label: "المركز الثاني 🥈 (على اليسار)" },
-    { n: 3, label: "المركز الثالث 🥉 (على اليمين)" },
+    { n: 1, label: tx("المركز الأول 🥇 (المنتج الأوسط)", "1st place 🥇 (the middle product)") },
+    { n: 2, label: tx("المركز الثاني 🥈 (على اليسار)", "2nd place 🥈 (on the left)") },
+    { n: 3, label: tx("المركز الثالث 🥉 (على اليمين)", "3rd place 🥉 (on the right)") },
   ];
 
   return (
@@ -1138,9 +1158,9 @@ function BestSellersCard({ values, onChange }: { values: Record<string, string>;
         data-testid="toggle-section-best-sellers"
       >
         <span>{open ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}</span>
-        <div className="text-right">
-          <p className="font-semibold text-sm">أفضل 3 منتجات مبيعاً</p>
-          <p className="text-xs text-muted-foreground">اختر يدوياً المنتجات التي تظهر في واجهة أفضل المبيعات</p>
+        <div className="text-start">
+          <p className="font-semibold text-sm">{tx("أفضل 3 منتجات مبيعاً", "Top 3 best sellers")}</p>
+          <p className="text-xs text-muted-foreground">{tx("اختر يدوياً المنتجات التي تظهر في واجهة أفضل المبيعات", "Choose by hand the products shown in the best-sellers showcase")}</p>
         </div>
       </button>
 
@@ -1151,15 +1171,15 @@ function BestSellersCard({ values, onChange }: { values: Record<string, string>;
             const selectedProduct = products.find((p: any) => String(p.id) === selectedId);
             return (
               <div key={n} className="border border-border rounded-lg p-4 space-y-2">
-                <p className="text-sm font-semibold text-right">{label}</p>
+                <p className="text-sm font-semibold text-start">{label}</p>
                 <select
                   value={selectedId}
                   onChange={(e) => onChange(`best_sellers_pinned_${n}`, e.target.value)}
                   className="w-full text-sm border border-border rounded-md px-3 py-2 bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
-                  dir="rtl"
+                  dir={isArNow() ? "rtl" : "ltr"}
                   data-testid={`select-best-seller-${n}`}
                 >
-                  <option value="">— تلقائي (حسب المبيعات) —</option>
+                  <option value="">{tx("— تلقائي (حسب المبيعات) —", "— Automatic (by sales) —")}</option>
                   {products.map((p: any) => (
                     <option key={p.id} value={String(p.id)}>
                       {p.name} — ₪{Number(p.price).toFixed(0)}
@@ -1169,7 +1189,7 @@ function BestSellersCard({ values, onChange }: { values: Record<string, string>;
                 {selectedProduct && (
                   <div className="flex items-center gap-3 mt-2 p-2 bg-muted/30 rounded-md">
                     <img src={selectedProduct.mainImage} alt={selectedProduct.name} className="w-12 h-12 object-cover rounded" />
-                    <div className="text-right flex-1 min-w-0">
+                    <div className="text-start flex-1 min-w-0">
                       <p className="text-xs font-semibold truncate">{selectedProduct.name}</p>
                       <p className="text-xs text-muted-foreground">₪{Number(selectedProduct.price).toFixed(0)}</p>
                     </div>
@@ -1178,8 +1198,8 @@ function BestSellersCard({ values, onChange }: { values: Record<string, string>;
               </div>
             );
           })}
-          <p className="text-[11px] text-muted-foreground text-right">
-            إذا تركت حقلاً فارغاً، سيتم استخدام المنتج الأكثر مبيعاً تلقائياً من البيانات.
+          <p className="text-[11px] text-muted-foreground text-start">
+            {tx("إذا تركت حقلاً فارغاً، سيتم استخدام المنتج الأكثر مبيعاً تلقائياً من البيانات.", "If you leave a field empty, the best-selling product is used automatically from the data.")}
           </p>
         </div>
       )}
@@ -1188,6 +1208,7 @@ function BestSellersCard({ values, onChange }: { values: Record<string, string>;
 }
 
 function SectionHeadingsCard({ values, onChange }: { values: Record<string, string>; onChange: (key: string, val: string) => void }) {
+  useLanguage(); // re-render when the admin language changes
   const [open, setOpen] = useState(false);
 
   const sections = [
@@ -1206,9 +1227,9 @@ function SectionHeadingsCard({ values, onChange }: { values: Record<string, stri
         data-testid="toggle-section-headings"
       >
         <span>{open ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}</span>
-        <div className="text-right">
-          <p className="font-semibold text-sm">عناوين أقسام الصفحة الرئيسية</p>
-          <p className="text-xs text-muted-foreground">عدّل عناوين وأوصاف أقسام المنتجات</p>
+        <div className="text-start">
+          <p className="font-semibold text-sm">{tx("عناوين أقسام الصفحة الرئيسية", "Home page section headings")}</p>
+          <p className="text-xs text-muted-foreground">{tx("عدّل عناوين وأوصاف أقسام المنتجات", "Edit the titles and descriptions of the product sections")}</p>
         </div>
       </button>
 
@@ -1217,11 +1238,11 @@ function SectionHeadingsCard({ values, onChange }: { values: Record<string, stri
           {sections.map((sec) => (
             <div key={sec.id} className="space-y-3">
               <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground border-b border-border pb-1">
-                {sec.labelAr} / {sec.labelEn}
+                {tx(`${sec.labelAr} / ${sec.labelEn}`, sec.labelEn)}
               </p>
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <p className="text-[11px] text-muted-foreground">العنوان (عربي)</p>
+                  <p className="text-[11px] text-muted-foreground">{tx("العنوان (عربي)", "Title (Arabic)")}</p>
                   <Input
                     value={values[`section_${sec.id}_title_ar`] ?? ""}
                     onChange={(e) => onChange(`section_${sec.id}_title_ar`, e.target.value)}
@@ -1243,7 +1264,7 @@ function SectionHeadingsCard({ values, onChange }: { values: Record<string, stri
                   />
                 </div>
                 <div className="space-y-1">
-                  <p className="text-[11px] text-muted-foreground">الوصف (عربي)</p>
+                  <p className="text-[11px] text-muted-foreground">{tx("الوصف (عربي)", "Subtitle (Arabic)")}</p>
                   <Input
                     value={values[`section_${sec.id}_subtitle_ar`] ?? ""}
                     onChange={(e) => onChange(`section_${sec.id}_subtitle_ar`, e.target.value)}
@@ -1267,7 +1288,7 @@ function SectionHeadingsCard({ values, onChange }: { values: Record<string, stri
               </div>
             </div>
           ))}
-          <p className="text-[11px] text-muted-foreground text-right">إذا تركت الحقل فارغاً، سيُعرض النص الافتراضي.</p>
+          <p className="text-[11px] text-muted-foreground text-start">{tx("إذا تركت الحقل فارغاً، سيُعرض النص الافتراضي.", "If you leave the field empty, the default text is shown.")}</p>
         </div>
       )}
     </div>
@@ -1275,6 +1296,7 @@ function SectionHeadingsCard({ values, onChange }: { values: Record<string, stri
 }
 
 function EditorialGridCard({ values, onChange }: { values: Record<string, string>; onChange: (key: string, val: string) => void }) {
+  useLanguage(); // re-render when the admin language changes
   const [open, setOpen] = useState(false);
   const { data: allCategories } = useQuery<any[]>({ queryKey: ["/api/categories"] });
   const { data: allSubcategories } = useQuery<any[]>({ queryKey: ["/api/subcategories"] });
@@ -1292,21 +1314,21 @@ function EditorialGridCard({ values, onChange }: { values: Record<string, string
         <div className="flex items-center gap-3">
           {open ? <ChevronUp className="w-4 h-4 text-muted-foreground" /> : <ChevronDown className="w-4 h-4 text-muted-foreground" />}
         </div>
-        <div className="text-right">
-          <p className="font-semibold text-sm">قسم الشبكة التحريرية</p>
-          <p className="text-xs text-muted-foreground">Editorial Grid Section</p>
+        <div className="text-start">
+          <p className="font-semibold text-sm">{tx("قسم الشبكة التحريرية", "Editorial Grid Section")}</p>
+          {isArNow() && <p className="text-xs text-muted-foreground">Editorial Grid Section</p>}
         </div>
       </button>
 
       {open && (
         <div className="p-5 space-y-6 bg-background">
           <BulkAIGenerate
-            label="توليد كل صور الشبكة بالذكاء الاصطناعي"
-            note="بعد التوليد راجعي الصور ثم اضغطي حفظ."
+            label={tx("توليد كل صور الشبكة بالذكاء الاصطناعي", "Generate all grid images with AI")}
+            note={tx("بعد التوليد راجعي الصور ثم اضغطي حفظ.", "After generating, review the images and then press Save.")}
             items={[
               {
                 key: "editorial-center",
-                label: "الصورة المركزية",
+                label: tx("الصورة المركزية", "Centre image"),
                 prompt: "the new collection: a satin dress with a coat, a handbag and heels",
                 slot: "editorialCenter",
                 apply: (d) => onChange("editorial_center_image", d.url),
@@ -1317,7 +1339,7 @@ function EditorialGridCard({ values, onChange }: { values: Record<string, string
                 const name = sub?.name || sub?.nameAr || cat?.name || cat?.nameAr || "";
                 return {
                   key: `editorial-tile-${n}`,
-                  label: `الخانة ${n}${name ? ` — ${sub?.nameAr || cat?.nameAr || name}` : ""}`,
+                  label: tx(`الخانة ${n}${name ? ` — ${sub?.nameAr || cat?.nameAr || name}` : ""}`, `Tile ${n}${name ? ` — ${name}` : ""}`),
                   prompt: name ? `women's ${name}` : "an elegant women's fashion piece",
                   slot: "editorialTile",
                   apply: (d: { url: string }) => onChange(`editorial_tile_${n}_image`, d.url),
@@ -1327,10 +1349,10 @@ function EditorialGridCard({ values, onChange }: { values: Record<string, string
           />
           {/* Headline text */}
           <div>
-            <Label className="mb-2 block text-xs font-semibold text-muted-foreground uppercase tracking-wide">العنوان (سطر واحد أو سطرين بفاصل سطر جديد)</Label>
+            <Label className="mb-2 block text-xs font-semibold text-muted-foreground uppercase tracking-wide">{tx("العنوان (سطر واحد أو سطرين بفاصل سطر جديد)", "Title (one line, or two lines separated by a new line)")}</Label>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
-                <p className="text-xs text-muted-foreground">عربي</p>
+                <p className="text-xs text-muted-foreground">{tx("عربي", "Arabic")}</p>
                 <Textarea
                   value={values["editorial_headline_ar"] ?? "تشكيلة جديدة\nبأسلوب راقٍ"}
                   onChange={(e) => onChange("editorial_headline_ar", e.target.value)}
@@ -1354,7 +1376,7 @@ function EditorialGridCard({ values, onChange }: { values: Record<string, string
           <div>
             <Label className="mb-3 flex items-center gap-1.5 text-sm font-semibold">
               <Image className="w-4 h-4" />
-              الصورة المركزية
+              {tx("الصورة المركزية", "Centre image")}
             </Label>
             <ImageUploadField
               value={values["editorial_center_image"] ?? ""}
@@ -1368,7 +1390,7 @@ function EditorialGridCard({ values, onChange }: { values: Record<string, string
               promptContext="the new collection: a satin dress with a coat, a handbag and heels"
             />
             <div className="mt-3">
-              <p className="text-xs text-muted-foreground mb-1.5">فيديو بديل (اختياري — يُعرض بدلاً من الصورة، والصورة تبقى كـ poster)</p>
+              <p className="text-xs text-muted-foreground mb-1.5">{tx("فيديو بديل (اختياري — يُعرض بدلاً من الصورة، والصورة تبقى كـ poster)", "Alternative video (optional — shown instead of the image; the image stays as the poster)")}</p>
               <VideoUploadField
                 value={values["editorial_center_video"] ?? ""}
                 onChange={(url) => onChange("editorial_center_video", url)}
@@ -1382,11 +1404,11 @@ function EditorialGridCard({ values, onChange }: { values: Record<string, string
           <div>
             <Label className="mb-3 flex items-center gap-1.5 text-sm font-semibold">
               <Image className="w-4 h-4" />
-              الخانات الأربع
+              {tx("الخانات الأربع", "The four tiles")}
             </Label>
             <div className="grid grid-cols-2 gap-5">
               {[1, 2, 3, 4].map((n) => {
-                const posLabel = n === 1 ? "العلوية اليسرى" : n === 2 ? "العلوية اليمنى" : n === 3 ? "السفلية اليسرى" : "السفلية اليمنى";
+                const posLabel = n === 1 ? tx("العلوية اليسرى", "Top left") : n === 2 ? tx("العلوية اليمنى", "Top right") : n === 3 ? tx("السفلية اليسرى", "Bottom left") : tx("السفلية اليمنى", "Bottom right");
                 const selectedCatId = values[`editorial_tile_${n}_category_id`] ?? "";
                 const selectedSubId = values[`editorial_tile_${n}_subcategory_id`] ?? "";
                 const tileSubs = selectedCatId
@@ -1394,10 +1416,10 @@ function EditorialGridCard({ values, onChange }: { values: Record<string, string
                   : [];
                 return (
                   <div key={n} className="space-y-2 border border-border rounded-lg p-3">
-                    <p className="text-xs font-semibold text-muted-foreground">الخانة {posLabel}</p>
+                    <p className="text-xs font-semibold text-muted-foreground">{tx("الخانة ", "Tile ")}{posLabel}</p>
                     {/* Category selector */}
                     <div className="space-y-1">
-                      <p className="text-[10px] text-muted-foreground uppercase tracking-wide">الفئة</p>
+                      <p className="text-[10px] text-muted-foreground uppercase tracking-wide">{tx("الفئة", "Category")}</p>
                       <select
                         value={selectedCatId}
                         onChange={(e) => {
@@ -1408,10 +1430,10 @@ function EditorialGridCard({ values, onChange }: { values: Record<string, string
                         className="w-full text-sm border border-border rounded-md px-2 py-1.5 bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
                         data-testid={`select-editorial-tile-${n}-category`}
                       >
-                        <option value="">— اختر فئة —</option>
+                        <option value="">{tx("— اختر فئة —", "— Choose a category —")}</option>
                         {categories.map((c: any) => (
                           <option key={c.id} value={String(c.id)}>
-                            {c.nameAr || c.name} ({c.name})
+                            {tx(`${c.nameAr || c.name} (${c.name})`, c.name)}
                           </option>
                         ))}
                       </select>
@@ -1419,7 +1441,7 @@ function EditorialGridCard({ values, onChange }: { values: Record<string, string
                     {/* Subcategory selector (optional, always shown when a category is picked) */}
                     {selectedCatId && (
                       <div className="space-y-1">
-                        <p className="text-[10px] text-muted-foreground uppercase tracking-wide">التصنيف الفرعي (اختياري)</p>
+                        <p className="text-[10px] text-muted-foreground uppercase tracking-wide">{tx("التصنيف الفرعي (اختياري)", "Subcategory (optional)")}</p>
                         <select
                           value={selectedSubId}
                           onChange={(e) => onChange(`editorial_tile_${n}_subcategory_id`, e.target.value)}
@@ -1428,13 +1450,13 @@ function EditorialGridCard({ values, onChange }: { values: Record<string, string
                           data-testid={`select-editorial-tile-${n}-subcategory`}
                         >
                           {tileSubs.length === 0 ? (
-                            <option value="">— لا توجد تصنيفات فرعية لهذه الفئة —</option>
+                            <option value="">{tx("— لا توجد تصنيفات فرعية لهذه الفئة —", "— This category has no subcategories —")}</option>
                           ) : (
                             <>
-                              <option value="">— كل التصنيفات الفرعية —</option>
+                              <option value="">{tx("— كل التصنيفات الفرعية —", "— All subcategories —")}</option>
                               {tileSubs.map((s: any) => (
                                 <option key={s.id} value={String(s.id)}>
-                                  {s.nameAr || s.name} ({s.name})
+                                  {tx(`${s.nameAr || s.name} (${s.name})`, s.name)}
                                 </option>
                               ))}
                             </>
@@ -1442,7 +1464,7 @@ function EditorialGridCard({ values, onChange }: { values: Record<string, string
                         </select>
                         {tileSubs.length === 0 && (
                           <p className="text-[10px] text-muted-foreground">
-                            أضف تصنيفات فرعية من <a href="/admin/categories" className="underline">إدارة الفئات</a> أولاً.
+                            {tx("أضف تصنيفات فرعية من ", "Add subcategories from ")}<a href="/admin/categories" className="underline">{tx("إدارة الفئات", "Categories")}</a>{tx(" أولاً.", " first.")}
                           </p>
                         )}
                       </div>
@@ -1451,7 +1473,7 @@ function EditorialGridCard({ values, onChange }: { values: Record<string, string
                     <SimpleImageUpload
                       value={values[`editorial_tile_${n}_image`] ?? ""}
                       onChange={(url) => onChange(`editorial_tile_${n}_image`, url)}
-                      label="صورة مخصصة (اختياري — تتجاوز صورة الفئة)"
+                      label={tx("صورة مخصصة (اختياري — تتجاوز صورة الفئة)", "Custom image (optional — overrides the category image)")}
                       withCrop
                       shape={SLOT_SHAPES.editorialTile}
                       promptContext={(() => {
@@ -1465,7 +1487,7 @@ function EditorialGridCard({ values, onChange }: { values: Record<string, string
                     />
                     {/* Video override */}
                     <div className="space-y-1">
-                      <p className="text-[10px] text-muted-foreground uppercase tracking-wide">فيديو (اختياري — يُعرض بدلاً من الصورة)</p>
+                      <p className="text-[10px] text-muted-foreground uppercase tracking-wide">{tx("فيديو (اختياري — يُعرض بدلاً من الصورة)", "Video (optional — shown instead of the image)")}</p>
                       <VideoUploadField
                         value={values[`editorial_tile_${n}_video`] ?? ""}
                         onChange={(url) => onChange(`editorial_tile_${n}_video`, url)}
@@ -1489,6 +1511,7 @@ function EditorialGridCard({ values, onChange }: { values: Record<string, string
 }
 
 function HomePillsCard({ values, onChange }: { values: Record<string, string>; onChange: (key: string, val: string) => void }) {
+  useLanguage(); // re-render when the admin language changes
   const [open, setOpen] = useState(false);
   const { data: categories = [] } = useQuery<any[]>({ queryKey: ["/api/categories"] });
   const { data: subcategories = [] } = useQuery<any[]>({ queryKey: ["/api/subcategories"] });
@@ -1504,26 +1527,26 @@ function HomePillsCard({ values, onChange }: { values: Record<string, string>; o
         <div className="flex items-center gap-3">
           {open ? <ChevronUp className="w-4 h-4 text-muted-foreground" /> : <ChevronDown className="w-4 h-4 text-muted-foreground" />}
         </div>
-        <div className="text-right">
-          <p className="font-semibold text-sm">أزرار الأقسام تحت السلايدر الرئيسي</p>
-          <p className="text-xs text-muted-foreground">Category buttons under the main slider</p>
+        <div className="text-start">
+          <p className="font-semibold text-sm">{tx("أزرار الأقسام تحت السلايدر الرئيسي", "Category buttons under the main slider")}</p>
+          {isArNow() && <p className="text-xs text-muted-foreground">Category buttons under the main slider</p>}
         </div>
       </button>
       {open && (
         <div className="p-5 space-y-5 bg-background">
-          <p className="text-xs text-muted-foreground text-right">
-            حتى 5 أزرار. لكل زر اختاري الفئة، ويمكن اختيار تصنيف فرعي منها ليفتح الزر عليه مباشرة، ثم ضعي صورة الزر. إذا تُركت الصورة فارغة تُستخدم صورة التصنيف أو الفئة. الزر بدون فئة لا يظهر، وإذا تُركت كل الأزرار فارغة يعرض الموقع الفئات المفعّل لها «إظهار في الرئيسية» تلقائياً.
+          <p className="text-xs text-muted-foreground text-start">
+            {tx("حتى 5 أزرار. لكل زر اختاري الفئة، ويمكن اختيار تصنيف فرعي منها ليفتح الزر عليه مباشرة، ثم ضعي صورة الزر. إذا تُركت الصورة فارغة تُستخدم صورة التصنيف أو الفئة. الزر بدون فئة لا يظهر، وإذا تُركت كل الأزرار فارغة يعرض الموقع الفئات المفعّل لها «إظهار في الرئيسية» تلقائياً.", "Up to 5 buttons. For each button choose the category — you can also pick one of its subcategories so the button opens straight on it — then set the button image. If the image is left empty, the subcategory's or category's image is used. A button with no category is not shown, and if all buttons are left empty the site automatically shows the categories that have “Show on home” turned on.")}
           </p>
           <BulkAIGenerate
-            label="توليد صور كل الأزرار بالذكاء الاصطناعي"
-            note="تظهر هنا الأزرار التي اخترتِ لها فئة فقط. بعد التوليد اضغطي حفظ."
+            label={tx("توليد صور كل الأزرار بالذكاء الاصطناعي", "Generate all button images with AI")}
+            note={tx("تظهر هنا الأزرار التي اخترتِ لها فئة فقط. بعد التوليد اضغطي حفظ.", "Only buttons you chose a category for appear here. After generating, press Save.")}
             items={[1, 2, 3, 4, 5].flatMap((n) => {
               const cat = categories.find((c: any) => String(c.id) === (values[`home_pill_${n}_category_id`] ?? ""));
               if (!cat) return [];
               const sub = subcategories.find((x: any) => String(x.id) === (values[`home_pill_${n}_subcategory_id`] ?? ""));
               return [{
                 key: `pill-${n}`,
-                label: `الزر ${n} — ${sub?.nameAr || sub?.name || cat.nameAr || cat.name}`,
+                label: tx(`الزر ${n} — ${sub?.nameAr || sub?.name || cat.nameAr || cat.name}`, `Button ${n} — ${sub?.name || sub?.nameAr || cat.name || cat.nameAr}`),
                 prompt: `women's ${sub?.name || sub?.nameAr || cat.name || cat.nameAr}`,
                 slot: "pill",
                 apply: (d: { url: string }) => onChange(`home_pill_${n}_image`, d.url),
@@ -1536,10 +1559,10 @@ function HomePillsCard({ values, onChange }: { values: Record<string, string>; o
             const subs = catId ? subcategories.filter((s: any) => String(s.categoryId) === catId) : [];
             return (
               <div key={n} className="rounded-xl border border-border p-4 space-y-3">
-                <p className="text-sm font-semibold text-right">الزر {n}</p>
+                <p className="text-sm font-semibold text-start">{tx("الزر ", "Button ")}{n}</p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <select
-                    dir="rtl"
+                    dir={isArNow() ? "rtl" : "ltr"}
                     className={field}
                     value={catId}
                     onChange={(e) => {
@@ -1548,15 +1571,15 @@ function HomePillsCard({ values, onChange }: { values: Record<string, string>; o
                     }}
                     data-testid={`select-home-pill-${n}-category`}
                   >
-                    <option value="">— بدون (لا يظهر) —</option>
+                    <option value="">{tx("— بدون (لا يظهر) —", "— None (not shown) —")}</option>
                     {categories.map((c: any) => (
                       <option key={c.id} value={String(c.id)}>
-                        {c.nameAr || c.name} ({c.name})
+                        {tx(`${c.nameAr || c.name} (${c.name})`, c.name)}
                       </option>
                     ))}
                   </select>
                   <select
-                    dir="rtl"
+                    dir={isArNow() ? "rtl" : "ltr"}
                     className={field}
                     value={subId}
                     disabled={!catId || subs.length === 0}
@@ -1564,11 +1587,11 @@ function HomePillsCard({ values, onChange }: { values: Record<string, string>; o
                     data-testid={`select-home-pill-${n}-subcategory`}
                   >
                     <option value="">
-                      {catId && subs.length === 0 ? "— لا توجد تصنيفات فرعية —" : "— الفئة كاملة —"}
+                      {catId && subs.length === 0 ? tx("— لا توجد تصنيفات فرعية —", "— No subcategories —") : tx("— الفئة كاملة —", "— The whole category —")}
                     </option>
                     {subs.map((s: any) => (
                       <option key={s.id} value={String(s.id)}>
-                        {s.nameAr || s.name} ({s.name})
+                        {tx(`${s.nameAr || s.name} (${s.name})`, s.name)}
                       </option>
                     ))}
                   </select>
@@ -1576,7 +1599,7 @@ function HomePillsCard({ values, onChange }: { values: Record<string, string>; o
                 <SimpleImageUpload
                   value={values[`home_pill_${n}_image`] ?? ""}
                   onChange={(url) => onChange(`home_pill_${n}_image`, url)}
-                  label="صورة الزر"
+                  label={tx("صورة الزر", "Button image")}
                   withCrop
                   shape={SLOT_SHAPES.pill}
                   promptContext={(() => {
@@ -1596,11 +1619,12 @@ function HomePillsCard({ values, onChange }: { values: Record<string, string>; o
 }
 
 function HomeBannersCard({ values, onChange }: { values: Record<string, string>; onChange: (key: string, val: string) => void }) {
+  useLanguage(); // re-render when the admin language changes
   const [open, setOpen] = useState(false);
   const field = "w-full h-10 rounded-lg border border-border bg-background px-3 text-sm outline-none focus:border-primary";
   const rows: { key: string; label: string; placeholder: string }[] = [
-    { key: "home_banner_new_texts", label: "البانر فوق «وصل حديثاً»", placeholder: "NEW ARRIVALS | JUST LANDED | NEW IN | NEW SEASON" },
-    { key: "home_banner_best_texts", label: "البانر فوق «الأكثر مبيعاً»", placeholder: "BEST SELLERS | MOST LOVED | TOP PICKS | FAVOURITES" },
+    { key: "home_banner_new_texts", label: tx("البانر فوق «وصل حديثاً»", "Banner above “New Arrivals”"), placeholder: "NEW ARRIVALS | JUST LANDED | NEW IN | NEW SEASON" },
+    { key: "home_banner_best_texts", label: tx("البانر فوق «الأكثر مبيعاً»", "Banner above “Best Sellers”"), placeholder: "BEST SELLERS | MOST LOVED | TOP PICKS | FAVOURITES" },
   ];
   return (
     <div className="border border-border rounded-xl overflow-hidden shadow-sm" data-testid="section-home-banners">
@@ -1613,19 +1637,19 @@ function HomeBannersCard({ values, onChange }: { values: Record<string, string>;
         <div className="flex items-center gap-3">
           {open ? <ChevronUp className="w-4 h-4 text-muted-foreground" /> : <ChevronDown className="w-4 h-4 text-muted-foreground" />}
         </div>
-        <div className="text-right">
-          <p className="font-semibold text-sm">بانرات العناوين المتحركة في الصفحة الرئيسية</p>
-          <p className="text-xs text-muted-foreground">Home animated heading banners</p>
+        <div className="text-start">
+          <p className="font-semibold text-sm">{tx("بانرات العناوين المتحركة في الصفحة الرئيسية", "Home animated heading banners")}</p>
+          {isArNow() && <p className="text-xs text-muted-foreground">Home animated heading banners</p>}
         </div>
       </button>
       {open && (
         <div className="p-5 space-y-5 bg-background">
-          <p className="text-xs text-muted-foreground text-right">
-            شريطان ورديان بنص عنابي متحرك، فوق «وصل حديثاً» وفوق «الأكثر مبيعاً». اكتبي العبارات وافصلي بينها بـ | لتظهر واحدة تلو الأخرى. عبارة واحدة فقط تبقى ثابتة بدون حركة. إذا تُرك الحقل فارغاً تُستخدم العبارات الافتراضية الظاهرة فيه. يفضّل أن تكون العبارات قصيرة لتظهر كاملة على الهاتف.
+          <p className="text-xs text-muted-foreground text-start">
+            {tx("شريطان ورديان بنص عنابي متحرك، فوق «وصل حديثاً» وفوق «الأكثر مبيعاً». اكتبي العبارات وافصلي بينها بـ | لتظهر واحدة تلو الأخرى. عبارة واحدة فقط تبقى ثابتة بدون حركة. إذا تُرك الحقل فارغاً تُستخدم العبارات الافتراضية الظاهرة فيه. يفضّل أن تكون العبارات قصيرة لتظهر كاملة على الهاتف.", "Two pink bars with moving burgundy text, above “New Arrivals” and above “Best Sellers”. Write the phrases and separate them with | so they show one after another. A single phrase stays still, without movement. If the field is left empty, the default phrases shown in it are used. Short phrases are best, so they show in full on phones.")}
           </p>
           {rows.map((r) => (
             <div key={r.key} className="rounded-xl border border-border p-4 space-y-3">
-              <p className="text-sm font-semibold text-right">{r.label}</p>
+              <p className="text-sm font-semibold text-start">{r.label}</p>
               <input
                 dir="auto"
                 className={field}
@@ -1728,6 +1752,7 @@ function RowPhotoUpload({ value, bg, ar, onChange, products, builtIn }: {
   /** The ready-made row the site shows for this category until a photo is set. */
   builtIn?: { src: string; bg: string; ar: number } | null;
 }) {
+  useLanguage(); // re-render when the admin language changes
   const shown = value ? { src: value, bg, ar: ar || 5.8 } : builtIn || null;
   const nearWhite = (hex: string) => {
     const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec((hex || "").trim());
@@ -1746,14 +1771,14 @@ function RowPhotoUpload({ value, bg, ar, onChange, products, builtIn }: {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(
-          data?.noKey ? "ميزة الذكاء الاصطناعي غير مفعّلة على السيرفر (مفتاح API غير موجود)" : data?.message || "فشل توليد الصورة",
+          data?.noKey ? tx("ميزة الذكاء الاصطناعي غير مفعّلة على السيرفر (مفتاح API غير موجود)", "AI is not enabled on the server (the API key is missing)") : data?.message || tx("فشل توليد الصورة", "Image generation failed"),
         );
       }
-      if (!data.url) throw new Error("لم يتم إرجاع رابط الصورة");
+      if (!data.url) throw new Error(tx("لم يتم إرجاع رابط الصورة", "No image link was returned"));
       onChange(data.url, data.bg || "", Number(data.ar) || 0);
-      toast({ title: "تم توليد صورة الصف — راجعي المعاينة ثم احفظي" });
+      toast({ title: tx("تم توليد صورة الصف — راجعي المعاينة ثم احفظي", "Row image generated — review the preview, then save") });
     } catch (err: any) {
-      toast({ title: "فشل التوليد", description: err?.message || "حاولي مرة أخرى", variant: "destructive" });
+      toast({ title: tx("فشل التوليد", "Generation failed"), description: err?.message || tx("حاولي مرة أخرى", "Please try again"), variant: "destructive" });
     } finally {
       setGenerating(false);
     }
@@ -1772,7 +1797,7 @@ function RowPhotoUpload({ value, bg, ar, onChange, products, builtIn }: {
       const data = await res.json();
       if (data.urls?.[0]) onChange(data.urls[0], trimmed.bg, trimmed.ar);
     } catch {
-      toast({ title: "فشل رفع الصورة", variant: "destructive" });
+      toast({ title: tx("فشل رفع الصورة", "Image upload failed"), variant: "destructive" });
     } finally {
       setBusy(false);
       if (fileRef.current) fileRef.current.value = "";
@@ -1782,8 +1807,8 @@ function RowPhotoUpload({ value, bg, ar, onChange, products, builtIn }: {
     <div className="space-y-3">
       {shown ? (
         <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3" data-testid="row-previews">
-          <p className="text-[11px] font-semibold text-muted-foreground text-right">
-            كيف تظهر للعميلة{!value && builtIn ? " — هذا هو الصف الجاهز المعروض حالياً" : ""}
+          <p className="text-[11px] font-semibold text-muted-foreground text-start">
+            {tx("كيف تظهر للعميلة", "How customers see it")}{!value && builtIn ? tx(" — هذا هو الصف الجاهز المعروض حالياً", " — this is the ready-made row shown right now") : ""}
           </p>
           {(() => {
             const tall = shown.ar < 4;
@@ -1817,13 +1842,13 @@ function RowPhotoUpload({ value, bg, ar, onChange, products, builtIn }: {
                     style={wash ? { filter: `url(#${filterId})` } : undefined}
                   />
                 </div>
-                <p className="mt-1 text-center text-[10px] text-muted-foreground">{v.label}</p>
+                <p className="mt-1 text-center text-[10px] text-muted-foreground">{viewLabel(v.label)}</p>
               </div>
             ));
           })()}
         </div>
       ) : (
-        <div className="flex h-20 items-center justify-center rounded-lg border-2 border-dashed border-border bg-muted/20 text-xs text-muted-foreground">لا توجد صورة</div>
+        <div className="flex h-20 items-center justify-center rounded-lg border-2 border-dashed border-border bg-muted/20 text-xs text-muted-foreground">{tx("لا توجد صورة", "No image")}</div>
       )}
       <div className="flex justify-end gap-2">
         {value && (
@@ -1833,11 +1858,11 @@ function RowPhotoUpload({ value, bg, ar, onChange, products, builtIn }: {
         )}
         <Button type="button" variant="outline" size="sm" onClick={handleGenerate} disabled={generating || busy} className="h-9 gap-2 px-3 border-primary/30 text-primary hover:bg-primary/10 hover:text-primary" data-testid="button-generate-row">
           {generating ? <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" /> : <Bot className="w-4 h-4" />}
-          <span className="text-xs">{generating ? "جاري التوليد…" : value ? "توليد صورة أخرى" : "توليد الصف تلقائياً"}</span>
+          <span className="text-xs">{generating ? tx("جاري التوليد…", "Generating…") : value ? tx("توليد صورة أخرى", "Generate another image") : tx("توليد الصف تلقائياً", "Generate the row automatically")}</span>
         </Button>
         <Button type="button" variant="outline" size="sm" onClick={() => fileRef.current?.click()} disabled={busy} className="h-9 gap-2 px-3" data-testid="button-upload-row">
           {busy ? <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" /> : <Upload className="w-4 h-4" />}
-          <span className="text-xs">{value ? "تغيير الصورة" : "رفع صورة الصف"}</span>
+          <span className="text-xs">{value ? tx("تغيير الصورة", "Change image") : tx("رفع صورة الصف", "Upload the row image")}</span>
         </Button>
         <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleFile} />
       </div>
@@ -1846,6 +1871,7 @@ function RowPhotoUpload({ value, bg, ar, onChange, products, builtIn }: {
 }
 
 function CategoryStripBannersCard({ values, onChange }: { values: Record<string, string>; onChange: (key: string, val: string) => void }) {
+  useLanguage(); // re-render when the admin language changes
   const [open, setOpen] = useState(false);
   const { data: categories = [] } = useQuery<any[]>({ queryKey: ["/api/categories"] });
   return (
@@ -1859,22 +1885,22 @@ function CategoryStripBannersCard({ values, onChange }: { values: Record<string,
         <div className="flex items-center gap-3">
           {open ? <ChevronUp className="w-4 h-4 text-muted-foreground" /> : <ChevronDown className="w-4 h-4 text-muted-foreground" />}
         </div>
-        <div className="text-right">
-          <p className="font-semibold text-sm">بانرات الفئات في الصفحة الرئيسية</p>
-          <p className="text-xs text-muted-foreground">Home category banners</p>
+        <div className="text-start">
+          <p className="font-semibold text-sm">{tx("بانرات الفئات في الصفحة الرئيسية", "Home category banners")}</p>
+          {isArNow() && <p className="text-xs text-muted-foreground">Home category banners</p>}
         </div>
       </button>
       {open && (
         <div className="p-5 space-y-5 bg-background">
-          <p className="text-xs text-muted-foreground text-right">
-            الشريط فوق منتجات كل فئة: صف من صور المنتجات الحقيقية على خلفية بلون واحد. ارفعي الصورة كما هي (مثلاً 5 قطع في صف على خلفية وردية) — الموقع يقصّ الفراغ حول القطع تلقائياً، ويأخذ لون الخلفية للشريط، ويعرض الصف مرة واحدة في وسط الشريط، كاملاً وواضحاً على الكمبيوتر والهاتف بدون أي قص. كلما كانت القطع أكبر في الصورة كانت أوضح. فئة الأحذية لها صف جاهز يظهر تلقائياً إلى أن ترفعي غيره. زر «توليد الصف تلقائياً» يصنع صورة الصف للفئة بالذكاء الاصطناعي ويجهّزها مباشرة — راجعي المعاينة ثم اضغطي حفظ، وإن لم تعجبك اضغطي «توليد صورة أخرى».
+          <p className="text-xs text-muted-foreground text-start">
+            {tx("الشريط فوق منتجات كل فئة: صف من صور المنتجات الحقيقية على خلفية بلون واحد. ارفعي الصورة كما هي (مثلاً 5 قطع في صف على خلفية وردية) — الموقع يقصّ الفراغ حول القطع تلقائياً، ويأخذ لون الخلفية للشريط، ويعرض الصف مرة واحدة في وسط الشريط، كاملاً وواضحاً على الكمبيوتر والهاتف بدون أي قص. كلما كانت القطع أكبر في الصورة كانت أوضح. فئة الأحذية لها صف جاهز يظهر تلقائياً إلى أن ترفعي غيره. زر «توليد الصف تلقائياً» يصنع صورة الصف للفئة بالذكاء الاصطناعي ويجهّزها مباشرة — راجعي المعاينة ثم اضغطي حفظ، وإن لم تعجبك اضغطي «توليد صورة أخرى».", "The strip above each category's products: a row of real product photos on a single-colour background. Upload the image as it is (for example 5 items in a row on a pink background) — the site trims the empty space around the items automatically, takes the background colour for the strip, and shows the row once in the middle of the strip, complete and clear on desktop and phone with no cropping. The bigger the items are in the image, the clearer they look. The shoes category has a ready-made row that shows automatically until you upload another. The “Generate the row automatically” button makes the category's row image with AI and prepares it straight away — review the preview and press Save, and if you don't like it press “Generate another image”.")}
           </p>
           <BulkAIGenerate
-            label="توليد صفوف كل الفئات بالذكاء الاصطناعي"
-            note="بعد التوليد راجعي المعاينات ثم اضغطي حفظ."
+            label={tx("توليد صفوف كل الفئات بالذكاء الاصطناعي", "Generate rows for all categories with AI")}
+            note={tx("بعد التوليد راجعي المعاينات ثم اضغطي حفظ.", "After generating, review the previews and then press Save.")}
             items={categories.map((c: any) => ({
               key: `row-${c.id}`,
-              label: c.nameAr || c.name,
+              label: tx(c.nameAr || c.name, c.name || c.nameAr),
               prompt: rowProductsFor(c),
               style: "row" as const,
               apply: (d: { url: string; bg?: string; ar?: number }) => {
@@ -1886,7 +1912,7 @@ function CategoryStripBannersCard({ values, onChange }: { values: Record<string,
           />
           {categories.map((c: any) => (
             <div key={c.id} className="rounded-xl border border-border p-4 space-y-3">
-              <p className="text-sm font-semibold text-right">{c.nameAr || c.name}</p>
+              <p className="text-sm font-semibold text-start">{tx(c.nameAr || c.name, c.name || c.nameAr)}</p>
               <RowPhotoUpload
                 value={values[`home_cat_banner_${c.id}_row`] ?? ""}
                 bg={values[`home_cat_banner_${c.id}_row_bg`] ?? ""}
@@ -1908,6 +1934,7 @@ function CategoryStripBannersCard({ values, onChange }: { values: Record<string,
 }
 
 function MenuPhotosCard({ values, onChange }: { values: Record<string, string>; onChange: (key: string, val: string) => void }) {
+  useLanguage(); // re-render when the admin language changes
   const [open, setOpen] = useState(false);
   const { data: categories = [] } = useQuery<any[]>({ queryKey: ["/api/categories"] });
   return (
@@ -1921,22 +1948,22 @@ function MenuPhotosCard({ values, onChange }: { values: Record<string, string>; 
         <div className="flex items-center gap-3">
           {open ? <ChevronUp className="w-4 h-4 text-muted-foreground" /> : <ChevronDown className="w-4 h-4 text-muted-foreground" />}
         </div>
-        <div className="text-right">
-          <p className="font-semibold text-sm">صور قائمة الهاتف</p>
-          <p className="text-xs text-muted-foreground">Phone menu photos</p>
+        <div className="text-start">
+          <p className="font-semibold text-sm">{tx("صور قائمة الهاتف", "Phone menu photos")}</p>
+          {isArNow() && <p className="text-xs text-muted-foreground">Phone menu photos</p>}
         </div>
       </button>
       {open && (
         <div className="p-5 space-y-5 bg-background">
-          <p className="text-xs text-muted-foreground text-right">
-            صورة كل فئة داخل قائمة الهاتف. إذا تُركت فارغة تُستخدم صورة الفئة نفسها.
+          <p className="text-xs text-muted-foreground text-start">
+            {tx("صورة كل فئة داخل قائمة الهاتف. إذا تُركت فارغة تُستخدم صورة الفئة نفسها.", "Each category's photo inside the phone menu. If left empty, the category's own image is used.")}
           </p>
           <BulkAIGenerate
-            label="توليد صور القائمة لكل الفئات بالذكاء الاصطناعي"
-            note="بعد التوليد راجعي الصور ثم اضغطي حفظ."
+            label={tx("توليد صور القائمة لكل الفئات بالذكاء الاصطناعي", "Generate menu photos for all categories with AI")}
+            note={tx("بعد التوليد راجعي الصور ثم اضغطي حفظ.", "After generating, review the images and then press Save.")}
             items={categories.map((c: any) => ({
               key: `menu-${c.id}`,
-              label: c.nameAr || c.name,
+              label: tx(c.nameAr || c.name, c.name || c.nameAr),
               prompt: `women's ${c.name || c.nameAr || ""}`,
               slot: "menu",
               aspect: "square" as const,
@@ -1946,11 +1973,11 @@ function MenuPhotosCard({ values, onChange }: { values: Record<string, string>; 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {categories.map((c: any) => (
               <div key={c.id} className="rounded-xl border border-border p-4 space-y-3">
-                <p className="text-sm font-semibold text-right">{c.nameAr || c.name}</p>
+                <p className="text-sm font-semibold text-start">{tx(c.nameAr || c.name, c.name || c.nameAr)}</p>
                 <SimpleImageUpload
                   value={values[`menu_photo_${c.id}`] ?? ""}
                   onChange={(url) => onChange(`menu_photo_${c.id}`, url)}
-                  label="صورة القائمة"
+                  label={tx("صورة القائمة", "Menu photo")}
                   withCrop
                   shape={SLOT_SHAPES.menu}
                   promptContext={`women's ${c.name || c.nameAr || ""}`}
@@ -1965,6 +1992,7 @@ function MenuPhotosCard({ values, onChange }: { values: Record<string, string>; 
 }
 
 function PromoSliderCard({ values, onChange }: { values: Record<string, string>; onChange: (key: string, val: string) => void }) {
+  useLanguage(); // re-render when the admin language changes
   const [open, setOpen] = useState(false);
   const { data: categories = [] } = useQuery<any[]>({ queryKey: ["/api/categories"] });
   const { data: subcategories = [] } = useQuery<any[]>({ queryKey: ["/api/subcategories"] });
@@ -1980,26 +2008,26 @@ function PromoSliderCard({ values, onChange }: { values: Record<string, string>;
         <div className="flex items-center gap-3">
           {open ? <ChevronUp className="w-4 h-4 text-muted-foreground" /> : <ChevronDown className="w-4 h-4 text-muted-foreground" />}
         </div>
-        <div className="text-right">
-          <p className="font-semibold text-sm">سلايدر الصور في منتصف الصفحة الرئيسية</p>
-          <p className="text-xs text-muted-foreground">Home page photo slider</p>
+        <div className="text-start">
+          <p className="font-semibold text-sm">{tx("سلايدر الصور في منتصف الصفحة الرئيسية", "Home page photo slider")}</p>
+          {isArNow() && <p className="text-xs text-muted-foreground">Home page photo slider</p>}
         </div>
       </button>
       {open && (
         <div className="p-5 space-y-5 bg-background">
-          <p className="text-xs text-muted-foreground text-right">
-            حتى 4 شرائح. لكل شريحة يمكن اختيار فئة أو تصنيف فرعي لتفتح الشريحة عليه، مع صورة عريضة وعنوان. إذا تُرك العنوان أو الصورة فارغاً يُستخدم اسم وصورة الفئة/التصنيف. بدون فئة يُستخدم الرابط المكتوب (مثال: /sales أو /shop). الشريحة بدون صورة لا تظهر. إذا تُركت كلها فارغة يعرض الموقع صور الأقسام تلقائياً.
+          <p className="text-xs text-muted-foreground text-start">
+            {tx("حتى 4 شرائح. لكل شريحة يمكن اختيار فئة أو تصنيف فرعي لتفتح الشريحة عليه، مع صورة عريضة وعنوان. إذا تُرك العنوان أو الصورة فارغاً يُستخدم اسم وصورة الفئة/التصنيف. بدون فئة يُستخدم الرابط المكتوب (مثال: /sales أو /shop). الشريحة بدون صورة لا تظهر. إذا تُركت كلها فارغة يعرض الموقع صور الأقسام تلقائياً.", "Up to 4 slides. For each slide you can choose a category or subcategory for the slide to open, with a wide image and a title. If the title or image is left empty, the category's/subcategory's name and image are used. With no category, the typed link is used (e.g. /sales or /shop). A slide with no image is not shown. If all are left empty, the site shows the category images automatically.")}
           </p>
           <BulkAIGenerate
-            label="توليد صور كل الشرائح بالذكاء الاصطناعي"
-            note="بعد التوليد راجعي الصور ثم اضغطي حفظ."
+            label={tx("توليد صور كل الشرائح بالذكاء الاصطناعي", "Generate all slide images with AI")}
+            note={tx("بعد التوليد راجعي الصور ثم اضغطي حفظ.", "After generating, review the images and then press Save.")}
             items={[1, 2, 3, 4].map((n) => {
               const cat = categories.find((c: any) => String(c.id) === (values[`promo_slide_${n}_category_id`] ?? ""));
               const sub = subcategories.find((x: any) => String(x.id) === (values[`promo_slide_${n}_subcategory_id`] ?? ""));
               const name = sub?.name || sub?.nameAr || cat?.name || cat?.nameAr || values[`promo_slide_${n}_title_en`] || "";
               return {
                 key: `promo-${n}`,
-                label: `الشريحة ${n}${name ? ` — ${sub?.nameAr || cat?.nameAr || name}` : ""}`,
+                label: tx(`الشريحة ${n}${name ? ` — ${sub?.nameAr || cat?.nameAr || name}` : ""}`, `Slide ${n}${name ? ` — ${name}` : ""}`),
                 prompt: name ? `women's ${name}` : "women's fashion: dresses, shoes and bags",
                 slot: "promo",
                 apply: (d: { url: string }) => onChange(`promo_slide_${n}_image`, d.url),
@@ -2011,10 +2039,10 @@ function PromoSliderCard({ values, onChange }: { values: Record<string, string>;
             const subs = catId ? subcategories.filter((s: any) => String(s.categoryId) === catId) : [];
             return (
             <div key={n} className="rounded-xl border border-border p-4 space-y-3">
-              <p className="text-sm font-semibold text-right">الشريحة {n}</p>
+              <p className="text-sm font-semibold text-start">{tx("الشريحة ", "Slide ")}{n}</p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <select
-                  dir="rtl"
+                  dir={isArNow() ? "rtl" : "ltr"}
                   className={field}
                   value={catId}
                   onChange={(e) => {
@@ -2023,15 +2051,15 @@ function PromoSliderCard({ values, onChange }: { values: Record<string, string>;
                   }}
                   data-testid={`select-promo-${n}-category`}
                 >
-                  <option value="">— بدون فئة (استخدام الرابط) —</option>
+                  <option value="">{tx("— بدون فئة (استخدام الرابط) —", "— No category (use the link) —")}</option>
                   {categories.map((c: any) => (
                     <option key={c.id} value={String(c.id)}>
-                      {c.nameAr || c.name} ({c.name})
+                      {tx(`${c.nameAr || c.name} (${c.name})`, c.name)}
                     </option>
                   ))}
                 </select>
                 <select
-                  dir="rtl"
+                  dir={isArNow() ? "rtl" : "ltr"}
                   className={field}
                   value={values[`promo_slide_${n}_subcategory_id`] ?? ""}
                   disabled={!catId || subs.length === 0}
@@ -2039,11 +2067,11 @@ function PromoSliderCard({ values, onChange }: { values: Record<string, string>;
                   data-testid={`select-promo-${n}-subcategory`}
                 >
                   <option value="">
-                    {catId && subs.length === 0 ? "— لا توجد تصنيفات فرعية —" : "— الفئة كاملة —"}
+                    {catId && subs.length === 0 ? tx("— لا توجد تصنيفات فرعية —", "— No subcategories —") : tx("— الفئة كاملة —", "— The whole category —")}
                   </option>
                   {subs.map((s: any) => (
                     <option key={s.id} value={String(s.id)}>
-                      {s.nameAr || s.name} ({s.name})
+                      {tx(`${s.nameAr || s.name} (${s.name})`, s.name)}
                     </option>
                   ))}
                 </select>
@@ -2051,7 +2079,7 @@ function PromoSliderCard({ values, onChange }: { values: Record<string, string>;
               <SimpleImageUpload
                 value={values[`promo_slide_${n}_image`] ?? ""}
                 onChange={(url) => onChange(`promo_slide_${n}_image`, url)}
-                label="الصورة"
+                label={tx("الصورة", "Image")}
                 withCrop
                 shape={SLOT_SHAPES.promo}
                 promptContext={(() => {
@@ -2065,7 +2093,7 @@ function PromoSliderCard({ values, onChange }: { values: Record<string, string>;
                 <input
                   dir="rtl"
                   className={field}
-                  placeholder="العنوان بالعربية"
+                  placeholder={tx("العنوان بالعربية", "Title in Arabic")}
                   value={values[`promo_slide_${n}_title_ar`] ?? ""}
                   onChange={(e) => onChange(`promo_slide_${n}_title_ar`, e.target.value)}
                   data-testid={`input-promo-${n}-title-ar`}
@@ -2130,6 +2158,7 @@ function NewsBarCard({
   values: Record<string, string>;
   onChange: (key: string, value: string) => void;
 }) {
+  useLanguage(); // re-render when the admin language changes
   const [open, setOpen] = useState(true);
   const enabled = values["news_bar_enabled"] === "true";
   const hasArText = (values["news_bar_text_ar"] ?? "").trim().length > 0;
@@ -2153,18 +2182,18 @@ function NewsBarCard({
           {enabled ? (
             <span className="flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/50">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              مباشر
+              {tx("مباشر", "Live")}
             </span>
           ) : (
             <span className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-muted text-muted-foreground">
-              معطّل
+              {tx("معطّل", "Off")}
             </span>
           )}
         </div>
         <div className="flex items-center gap-3">
-          <div className="text-right">
-            <p className="font-semibold text-sm">شريط الأخبار</p>
-            <p className="text-xs text-muted-foreground">Announcement Bar</p>
+          <div className="text-start">
+            <p className="font-semibold text-sm">{tx("شريط الأخبار", "Announcement Bar")}</p>
+            {isArNow() && <p className="text-xs text-muted-foreground">Announcement Bar</p>}
           </div>
           <div className={`w-9 h-9 rounded-lg flex items-center justify-center ${
             enabled
@@ -2197,14 +2226,14 @@ function NewsBarCard({
                 className="text-sm font-medium cursor-pointer select-none"
                 onClick={() => onChange("news_bar_enabled", enabled ? "false" : "true")}
               >
-                عرض شريط الأخبار في الموقع
+                {tx("عرض شريط الأخبار في الموقع", "Show the news bar on the site")}
               </Label>
             </div>
 
             <div className={`space-y-4 transition-opacity duration-200 ${enabled ? "opacity-100" : "opacity-40 pointer-events-none"}`}>
               <div className="space-y-2">
                 <div className="flex items-center justify-end gap-2">
-                  <Label className="text-sm font-medium">النص بالعربية</Label>
+                  <Label className="text-sm font-medium">{tx("النص بالعربية", "Text in Arabic")}</Label>
                   <div className="w-7 h-7 rounded-md bg-muted/50 flex items-center justify-center">
                     <Type className="w-3.5 h-3.5 text-muted-foreground" />
                   </div>
@@ -2217,12 +2246,12 @@ function NewsBarCard({
                   dir="rtl"
                   data-testid="input-news-bar-text-ar"
                 />
-                <p className="text-[11px] text-muted-foreground text-right">افصلي الرسائل بـ | — تظهر رسالة واحدة في كل مرة وتتبدّل تلقائياً</p>
+                <p className="text-[11px] text-muted-foreground text-start">{tx("افصلي الرسائل بـ | — تظهر رسالة واحدة في كل مرة وتتبدّل تلقائياً", "Separate messages with | — one shows at a time and they rotate automatically")}</p>
               </div>
 
               <div className="space-y-2">
                 <div className="flex items-center justify-end gap-2">
-                  <Label className="text-sm font-medium">النص بالإنجليزية</Label>
+                  <Label className="text-sm font-medium">{tx("النص بالإنجليزية", "Text in English")}</Label>
                   <div className="w-7 h-7 rounded-md bg-muted/50 flex items-center justify-center">
                     <Languages className="w-3.5 h-3.5 text-muted-foreground" />
                   </div>
@@ -2235,12 +2264,12 @@ function NewsBarCard({
                   dir="ltr"
                   data-testid="input-news-bar-text-en"
                 />
-                <p className="text-[11px] text-muted-foreground text-right">Separate messages with | — one shows at a time and they rotate automatically</p>
+                <p className="text-[11px] text-muted-foreground text-start">Separate messages with | — one shows at a time and they rotate automatically</p>
               </div>
 
               {!hasAnyText && enabled && (
-                <p className="text-xs text-amber-600 dark:text-amber-400 text-right flex items-center justify-end gap-1.5">
-                  أضف نصاً لعرضه في الشريط
+                <p className="text-xs text-amber-600 dark:text-amber-400 text-start flex items-center justify-end gap-1.5">
+                  {tx("أضف نصاً لعرضه في الشريط", "Add text to show in the bar")}
                   <EyeOff className="w-3.5 h-3.5" />
                 </p>
               )}
@@ -2250,8 +2279,8 @@ function NewsBarCard({
           {enabled && hasAnyText && (
             <div className="border-t border-border/50">
               <div className="px-5 pt-3 pb-1.5">
-                <p className="text-[11px] text-muted-foreground text-right flex items-center justify-end gap-1.5 mb-2.5">
-                  معاينة مباشرة
+                <p className="text-[11px] text-muted-foreground text-start flex items-center justify-end gap-1.5 mb-2.5">
+                  {tx("معاينة مباشرة", "Live preview")}
                   <Eye className="w-3 h-3" />
                 </p>
               </div>
@@ -2260,7 +2289,7 @@ function NewsBarCard({
                 {hasArText && hasEnText && (
                   <div className="bg-muted/30 px-4 py-2 flex items-center justify-between text-[10px] text-muted-foreground border-t border-border/30">
                     <span dir="ltr" className="truncate max-w-[45%]">EN: {values["news_bar_text_en"]}</span>
-                    <span dir="rtl" className="truncate max-w-[45%]">ع: {values["news_bar_text_ar"]}</span>
+                    <span dir="rtl" className="truncate max-w-[45%]">{tx("ع: ", "AR: ")}{values["news_bar_text_ar"]}</span>
                   </div>
                 )}
               </div>
@@ -2273,6 +2302,7 @@ function NewsBarCard({
 }
 
 function ShippingZonesCard({ values, onChange }: { values: Record<string, string>; onChange: (key: string, val: string) => void }) {
+  useLanguage(); // re-render when the admin language changes
   const [open, setOpen] = useState(false);
   const zones: ShippingZone[] = getShippingZones(values);
 
@@ -2306,10 +2336,10 @@ function ShippingZonesCard({ values, onChange }: { values: Record<string, string
         <div className="flex items-center gap-1.5 text-muted-foreground">
           {open ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
         </div>
-        <div className="flex items-center gap-3 text-right">
+        <div className="flex items-center gap-3 text-start">
           <div>
-            <div className="font-semibold text-sm">مناطق التوصيل والأسعار</div>
-            <div className="text-xs text-muted-foreground">{zones.length} مناطق</div>
+            <div className="font-semibold text-sm">{tx("مناطق التوصيل والأسعار", "Delivery zones and prices")}</div>
+            <div className="text-xs text-muted-foreground">{zones.length}{tx(" مناطق", " zones")}</div>
           </div>
           <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center">
             <Truck className="w-4 h-4 text-primary" />
@@ -2332,21 +2362,21 @@ function ShippingZonesCard({ values, onChange }: { values: Record<string, string
                 >
                   <Trash2 className="w-4 h-4" />
                 </Button>
-                <span className="text-sm font-medium text-right">منطقة {idx + 1}</span>
+                <span className="text-sm font-medium text-start">{tx("منطقة ", "Zone ")}{idx + 1}</span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="space-y-1.5">
-                  <Label className="text-xs text-right block">الاسم بالعربية</Label>
+                  <Label className="text-xs text-start block">{tx("الاسم بالعربية", "Name in Arabic")}</Label>
                   <Input
                     value={zone.nameAr}
                     onChange={(e) => updateZone(idx, "nameAr", e.target.value)}
-                    className="text-right text-sm"
+                    className="text-start text-sm"
                     placeholder="مثال: الضفة الغربية"
                     data-testid={`input-zone-name-ar-${idx}`}
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label className="text-xs text-right block">الاسم بالإنجليزية</Label>
+                  <Label className="text-xs text-start block">{tx("الاسم بالإنجليزية", "Name in English")}</Label>
                   <Input
                     value={zone.nameEn}
                     onChange={(e) => updateZone(idx, "nameEn", e.target.value)}
@@ -2356,7 +2386,7 @@ function ShippingZonesCard({ values, onChange }: { values: Record<string, string
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label className="text-xs text-right block">السعر (₪)</Label>
+                  <Label className="text-xs text-start block">{tx("السعر (₪)", "Price (₪)")}</Label>
                   <Input
                     type="number"
                     min={0}
@@ -2377,7 +2407,7 @@ function ShippingZonesCard({ values, onChange }: { values: Record<string, string
             data-testid="button-add-zone"
           >
             <Plus className="w-4 h-4" />
-            إضافة منطقة جديدة
+            {tx("إضافة منطقة جديدة", "Add a new zone")}
           </Button>
         </div>
       )}
@@ -2388,6 +2418,7 @@ function ShippingZonesCard({ values, onChange }: { values: Record<string, string
 interface FaqItem { question_ar: string; question_en: string; answer_ar: string; answer_en: string; }
 
 function SupportPagesCard({ values, onChange }: { values: Record<string, string>; onChange: (key: string, val: string) => void }) {
+  useLanguage(); // re-render when the admin language changes
   const [open, setOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<"faq" | "shipping" | "contact" | "location">("faq");
 
@@ -2406,10 +2437,10 @@ function SupportPagesCard({ values, onChange }: { values: Record<string, string>
   };
 
   const tabs = [
-    { id: "faq" as const, label: "الأسئلة الشائعة", en: "FAQ" },
-    { id: "shipping" as const, label: "الشحن والإرجاع", en: "Shipping & Returns" },
-    { id: "contact" as const, label: "اتصلي بنا", en: "Contact" },
-    { id: "location" as const, label: "موقعنا", en: "Location" },
+    { id: "faq" as const, label: tx("الأسئلة الشائعة", "FAQ"), en: "FAQ" },
+    { id: "shipping" as const, label: tx("الشحن والإرجاع", "Shipping & Returns"), en: "Shipping & Returns" },
+    { id: "contact" as const, label: tx("اتصلي بنا", "Contact Us"), en: "Contact" },
+    { id: "location" as const, label: tx("موقعنا", "Our Location"), en: "Location" },
   ];
 
   return (
@@ -2423,9 +2454,9 @@ function SupportPagesCard({ values, onChange }: { values: Record<string, string>
         <div className="flex items-center gap-3">
           {open ? <ChevronUp className="w-4 h-4 text-muted-foreground" /> : <ChevronDown className="w-4 h-4 text-muted-foreground" />}
         </div>
-        <div className="text-right">
-          <p className="font-semibold text-sm">صفحات الدعم</p>
-          <p className="text-xs text-muted-foreground">Support Pages (FAQ, Shipping, Contact, Location)</p>
+        <div className="text-start">
+          <p className="font-semibold text-sm">{tx("صفحات الدعم", "Support Pages (FAQ, Shipping, Contact, Location)")}</p>
+          {isArNow() && <p className="text-xs text-muted-foreground">Support Pages (FAQ, Shipping, Contact, Location)</p>}
         </div>
       </button>
 
@@ -2454,18 +2485,18 @@ function SupportPagesCard({ values, onChange }: { values: Record<string, string>
             {/* FAQ Tab */}
             {activeTab === "faq" && (
               <div className="space-y-4">
-                <p className="text-xs text-muted-foreground text-right">أضف أو عدّل أسئلة الأسئلة الشائعة. كل سؤال يحتاج نصاً بالعربية والإنجليزية.</p>
+                <p className="text-xs text-muted-foreground text-start">{tx("أضف أو عدّل أسئلة الأسئلة الشائعة. كل سؤال يحتاج نصاً بالعربية والإنجليزية.", "Add or edit the FAQ questions. Each question needs text in Arabic and in English.")}</p>
                 {faqItems.map((item, i) => (
                   <div key={i} className="border border-border rounded-lg p-4 space-y-3" data-testid={`faq-item-${i}`}>
                     <div className="flex items-center justify-between">
                       <button type="button" onClick={() => removeFaqItem(i)} className="text-destructive hover:opacity-70 transition-opacity" data-testid={`button-remove-faq-${i}`}>
                         <Trash2 className="w-4 h-4" />
                       </button>
-                      <span className="text-xs font-semibold text-muted-foreground">سؤال {i + 1}</span>
+                      <span className="text-xs font-semibold text-muted-foreground">{tx("سؤال ", "Question ")}{i + 1}</span>
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       <div className="space-y-1">
-                        <p className="text-[11px] text-muted-foreground">السؤال (عربي)</p>
+                        <p className="text-[11px] text-muted-foreground">{tx("السؤال (عربي)", "Question (Arabic)")}</p>
                         <Input value={item.question_ar} onChange={e => updateFaqItem(i, "question_ar", e.target.value)} className="h-9 text-xs" dir="rtl" data-testid={`input-faq-q-ar-${i}`} />
                       </div>
                       <div className="space-y-1">
@@ -2473,7 +2504,7 @@ function SupportPagesCard({ values, onChange }: { values: Record<string, string>
                         <Input value={item.question_en} onChange={e => updateFaqItem(i, "question_en", e.target.value)} className="h-9 text-xs" dir="ltr" data-testid={`input-faq-q-en-${i}`} />
                       </div>
                       <div className="space-y-1">
-                        <p className="text-[11px] text-muted-foreground">الجواب (عربي)</p>
+                        <p className="text-[11px] text-muted-foreground">{tx("الجواب (عربي)", "Answer (Arabic)")}</p>
                         <textarea value={item.answer_ar} onChange={e => updateFaqItem(i, "answer_ar", e.target.value)} rows={3} className="w-full px-3 py-2 text-xs border border-input rounded-md bg-background resize-none focus:outline-none focus:ring-1 focus:ring-ring" dir="rtl" data-testid={`input-faq-a-ar-${i}`} />
                       </div>
                       <div className="space-y-1">
@@ -2484,7 +2515,7 @@ function SupportPagesCard({ values, onChange }: { values: Record<string, string>
                   </div>
                 ))}
                 <Button type="button" variant="outline" size="sm" onClick={addFaqItem} className="w-full gap-2" data-testid="button-add-faq">
-                  <Plus className="w-4 h-4" /> إضافة سؤال
+                  <Plus className="w-4 h-4" />{tx(" إضافة سؤال", " Add a question")}
                 </Button>
               </div>
             )}
@@ -2493,10 +2524,10 @@ function SupportPagesCard({ values, onChange }: { values: Record<string, string>
             {activeTab === "shipping" && (
               <div className="space-y-5">
                 <div>
-                  <Label className="mb-2 block text-xs font-semibold text-muted-foreground uppercase tracking-wide">تفاصيل الشحن (سطر لكل نقطة)</Label>
+                  <Label className="mb-2 block text-xs font-semibold text-muted-foreground uppercase tracking-wide">{tx("تفاصيل الشحن (سطر لكل نقطة)", "Shipping details (one line per point)")}</Label>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1">
-                      <p className="text-xs text-muted-foreground">عربي</p>
+                      <p className="text-xs text-muted-foreground">{tx("عربي", "Arabic")}</p>
                       <textarea value={values.shipping_details_ar ?? ""} onChange={e => onChange("shipping_details_ar", e.target.value)} rows={6} dir="rtl" className="w-full px-3 py-2 text-xs border border-input rounded-md bg-background resize-none focus:outline-none focus:ring-1 focus:ring-ring" data-testid="input-shipping-details-ar" />
                     </div>
                     <div className="space-y-1">
@@ -2506,11 +2537,11 @@ function SupportPagesCard({ values, onChange }: { values: Record<string, string>
                   </div>
                 </div>
                 <div>
-                  <Label className="mb-2 block text-xs font-semibold text-muted-foreground uppercase tracking-wide">سياسة الترجيع (سطر لكل نقطة)</Label>
-                  <p className="mb-2 -mt-1 text-[11px] text-muted-foreground">سياسة الاستبدال تُكتب تلقائياً من صفحة «الاستبدالات»: مدة الاستبدال والتصنيفات المستثناة.</p>
+                  <Label className="mb-2 block text-xs font-semibold text-muted-foreground uppercase tracking-wide">{tx("سياسة الترجيع (سطر لكل نقطة)", "Return policy (one line per point)")}</Label>
+                  <p className="mb-2 -mt-1 text-[11px] text-muted-foreground">{tx("سياسة الاستبدال تُكتب تلقائياً من صفحة «الاستبدالات»: مدة الاستبدال والتصنيفات المستثناة.", "The exchange policy is written automatically from the “Exchanges” page: the exchange window and the excluded categories.")}</p>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1">
-                      <p className="text-xs text-muted-foreground">عربي</p>
+                      <p className="text-xs text-muted-foreground">{tx("عربي", "Arabic")}</p>
                       <textarea value={values.returns_details_ar ?? ""} onChange={e => onChange("returns_details_ar", e.target.value)} rows={6} dir="rtl" className="w-full px-3 py-2 text-xs border border-input rounded-md bg-background resize-none focus:outline-none focus:ring-1 focus:ring-ring" data-testid="input-returns-details-ar" />
                     </div>
                     <div className="space-y-1">
@@ -2520,10 +2551,10 @@ function SupportPagesCard({ values, onChange }: { values: Record<string, string>
                   </div>
                 </div>
                 <div>
-                  <Label className="mb-2 block text-xs font-semibold text-muted-foreground uppercase tracking-wide">ملاحظة</Label>
+                  <Label className="mb-2 block text-xs font-semibold text-muted-foreground uppercase tracking-wide">{tx("ملاحظة", "Note")}</Label>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1">
-                      <p className="text-xs text-muted-foreground">عربي</p>
+                      <p className="text-xs text-muted-foreground">{tx("عربي", "Arabic")}</p>
                       <Input value={values.shipping_note_ar ?? ""} onChange={e => onChange("shipping_note_ar", e.target.value)} dir="rtl" className="text-xs" data-testid="input-shipping-note-ar" />
                     </div>
                     <div className="space-y-1">
@@ -2539,15 +2570,15 @@ function SupportPagesCard({ values, onChange }: { values: Record<string, string>
             {activeTab === "contact" && (
               <div className="space-y-5">
                 <div className="space-y-1">
-                  <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">رقم الهاتف / WhatsApp</Label>
+                  <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">{tx("رقم الهاتف / WhatsApp", "Phone number / WhatsApp")}</Label>
                   <Input value={values.contact_phone ?? ""} onChange={e => onChange("contact_phone", e.target.value)} dir="ltr" placeholder="970597314193" className="text-xs" data-testid="input-contact-phone" />
-                  <p className="text-[11px] text-muted-foreground">أدخلي الرقم مع رمز الدولة بدون +، مثال: 970597314193</p>
+                  <p className="text-[11px] text-muted-foreground">{tx("أدخلي الرقم مع رمز الدولة بدون +، مثال: 970597314193", "Enter the number with the country code and no +, e.g. 970597314193")}</p>
                 </div>
                 <div>
-                  <Label className="mb-2 block text-xs font-semibold text-muted-foreground uppercase tracking-wide">العنوان</Label>
+                  <Label className="mb-2 block text-xs font-semibold text-muted-foreground uppercase tracking-wide">{tx("العنوان", "Address")}</Label>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1">
-                      <p className="text-xs text-muted-foreground">عربي</p>
+                      <p className="text-xs text-muted-foreground">{tx("عربي", "Arabic")}</p>
                       <Input value={values.contact_address_ar ?? ""} onChange={e => onChange("contact_address_ar", e.target.value)} dir="rtl" className="text-xs" data-testid="input-contact-address-ar" />
                     </div>
                     <div className="space-y-1">
@@ -2557,10 +2588,10 @@ function SupportPagesCard({ values, onChange }: { values: Record<string, string>
                   </div>
                 </div>
                 <div>
-                  <Label className="mb-2 block text-xs font-semibold text-muted-foreground uppercase tracking-wide">ساعات العمل</Label>
+                  <Label className="mb-2 block text-xs font-semibold text-muted-foreground uppercase tracking-wide">{tx("ساعات العمل", "Opening hours")}</Label>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1">
-                      <p className="text-xs text-muted-foreground">عربي</p>
+                      <p className="text-xs text-muted-foreground">{tx("عربي", "Arabic")}</p>
                       <Input value={values.contact_hours_ar ?? ""} onChange={e => onChange("contact_hours_ar", e.target.value)} dir="rtl" className="text-xs" data-testid="input-contact-hours-ar" />
                     </div>
                     <div className="space-y-1">
@@ -2576,10 +2607,10 @@ function SupportPagesCard({ values, onChange }: { values: Record<string, string>
             {activeTab === "location" && (
               <div className="space-y-5">
                 <div>
-                  <Label className="mb-2 block text-xs font-semibold text-muted-foreground uppercase tracking-wide">العنوان</Label>
+                  <Label className="mb-2 block text-xs font-semibold text-muted-foreground uppercase tracking-wide">{tx("العنوان", "Address")}</Label>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1">
-                      <p className="text-xs text-muted-foreground">عربي</p>
+                      <p className="text-xs text-muted-foreground">{tx("عربي", "Arabic")}</p>
                       <Input value={values.location_address_ar ?? ""} onChange={e => onChange("location_address_ar", e.target.value)} dir="rtl" className="text-xs" data-testid="input-location-address-ar" />
                     </div>
                     <div className="space-y-1">
@@ -2589,10 +2620,10 @@ function SupportPagesCard({ values, onChange }: { values: Record<string, string>
                   </div>
                 </div>
                 <div>
-                  <Label className="mb-2 block text-xs font-semibold text-muted-foreground uppercase tracking-wide">ساعات العمل</Label>
+                  <Label className="mb-2 block text-xs font-semibold text-muted-foreground uppercase tracking-wide">{tx("ساعات العمل", "Opening hours")}</Label>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1">
-                      <p className="text-xs text-muted-foreground">عربي</p>
+                      <p className="text-xs text-muted-foreground">{tx("عربي", "Arabic")}</p>
                       <Input value={values.location_hours_ar ?? ""} onChange={e => onChange("location_hours_ar", e.target.value)} dir="rtl" className="text-xs" data-testid="input-location-hours-ar" />
                     </div>
                     <div className="space-y-1">
@@ -2602,14 +2633,14 @@ function SupportPagesCard({ values, onChange }: { values: Record<string, string>
                   </div>
                 </div>
                 <div className="space-y-1">
-                  <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">رقم الهاتف</Label>
+                  <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">{tx("رقم الهاتف", "Phone number")}</Label>
                   <Input value={values.location_phone ?? ""} onChange={e => onChange("location_phone", e.target.value)} dir="ltr" className="text-xs" data-testid="input-location-phone" />
                 </div>
                 <div>
-                  <Label className="mb-2 block text-xs font-semibold text-muted-foreground uppercase tracking-wide">التوجيهات / كيف تصلين إلينا</Label>
+                  <Label className="mb-2 block text-xs font-semibold text-muted-foreground uppercase tracking-wide">{tx("التوجيهات / كيف تصلين إلينا", "Directions / how to reach us")}</Label>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1">
-                      <p className="text-xs text-muted-foreground">عربي</p>
+                      <p className="text-xs text-muted-foreground">{tx("عربي", "Arabic")}</p>
                       <textarea value={values.location_directions_ar ?? ""} onChange={e => onChange("location_directions_ar", e.target.value)} rows={3} dir="rtl" className="w-full px-3 py-2 text-xs border border-input rounded-md bg-background resize-none focus:outline-none focus:ring-1 focus:ring-ring" data-testid="input-location-directions-ar" />
                     </div>
                     <div className="space-y-1">
@@ -2621,7 +2652,7 @@ function SupportPagesCard({ values, onChange }: { values: Record<string, string>
                 <div className="space-y-2">
                   <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide flex items-center gap-1.5">
                     <Video className="w-3.5 h-3.5" />
-                    فيديو المتجر
+                    {tx("فيديو المتجر", "Store video")}
                   </Label>
                   <VideoUploadField
                     value={values.location_video_url ?? ""}
@@ -2654,14 +2685,18 @@ type QuickToggle = {
   titleAr: string;
   titleEn: string;
   descAr: string;
+  descEn: string;
   hiddenNoteAr: string;
+  hiddenNoteEn: string;
   /** When true the toggle is OFF unless the setting is explicitly "true". */
   defaultOff?: boolean;
   /** Only has an effect while this other switch is on. */
   dependsOn?: string;
   /** Name of that other switch, and the label of the one-click fix, for the explanation shown when it is off. */
   dependsOnLabelAr?: string;
+  dependsOnLabelEn?: string;
   dependsFixAr?: string;
+  dependsFixEn?: string;
 };
 
 const TOGGLE_GROUPS: { id: QuickToggle["group"]; labelAr: string; labelEn: string }[] = [
@@ -2680,7 +2715,9 @@ const QUICK_TOGGLES: QuickToggle[] = [
     titleAr: "الطلب كضيف (بدون تسجيل)",
     titleEn: "Guest Checkout",
     descAr: "السماح بإتمام الطلب دون حساب (بدون نقاط أو أكواد خصم)، مع التحقق برمز",
+    descEn: "Lets customers order without an account (no points or discount codes), verified with a code",
     hiddenNoteAr: "سيُطلب من العميلات تسجيل الدخول لإتمام الطلب",
+    hiddenNoteEn: "Customers will be asked to sign in to place an order",
   },
   {
     key: "guest_sms_enabled",
@@ -2689,10 +2726,14 @@ const QUICK_TOGGLES: QuickToggle[] = [
     titleAr: "رسائل SMS للضيوف",
     titleEn: "Guest SMS verification",
     descAr: "يتحقق الضيف برمز SMS عبر Twilio، أو بالبريد الإلكتروني (رسالتان بحد أقصى، 60 ثانية بينهما)",
+    descEn: "Guests verify with an SMS code through Twilio, or by email (two messages at most, 60 seconds apart)",
     hiddenNoteAr: "سيتحقق الضيوف بالبريد الإلكتروني فقط",
+    hiddenNoteEn: "Guests will verify by email only",
     dependsOn: "guest_checkout_enabled",
     dependsOnLabelAr: "الطلب كضيف",
+    dependsOnLabelEn: "Guest Checkout",
     dependsFixAr: "تفعيل الطلب كضيف",
+    dependsFixEn: "Turn on Guest Checkout",
   },
   {
     key: "online_pickup_enabled",
@@ -2701,11 +2742,15 @@ const QUICK_TOGGLES: QuickToggle[] = [
     titleAr: "الاستلام من المتجر (دفع أونلاين)",
     titleEn: "Online Store Pickup",
     descAr: "السماح باختيار الاستلام من المتجر في صفحة الدفع، بالدفع أونلاين فقط",
+    descEn: "Lets customers choose store pickup at checkout, with online payment only",
     hiddenNoteAr: "سيُخفى خيار الاستلام من المتجر من صفحة الدفع، ويبقى التوصيل كما هو",
+    hiddenNoteEn: "The store pickup option will be hidden from checkout; delivery stays as it is",
     // Pickup is online-payment only, so it can't appear while card payment is off.
     dependsOn: "card_payment_enabled",
     dependsOnLabelAr: "الدفع بالبطاقة",
+    dependsOnLabelEn: "Card Payment",
     dependsFixAr: "تفعيل الدفع بالبطاقة",
+    dependsFixEn: "Turn on Card Payment",
   },
   {
     key: "card_payment_enabled",
@@ -2714,7 +2759,9 @@ const QUICK_TOGGLES: QuickToggle[] = [
     titleAr: "الدفع بالبطاقة",
     titleEn: "Card Payment at Checkout",
     descAr: "السماح بالدفع عبر البطاقة في صفحة الدفع",
+    descEn: "Lets customers pay by card at checkout",
     hiddenNoteAr: "سيُخفى خيار الدفع بالبطاقة (والاستلام من المتجر لأنه يحتاج دفعاً أونلاين)",
+    hiddenNoteEn: "The card payment option will be hidden (and store pickup too, because it needs online payment)",
   },
   {
     key: "loyalty_points_enabled",
@@ -2723,7 +2770,9 @@ const QUICK_TOGGLES: QuickToggle[] = [
     titleAr: "نقاطي والرصيد",
     titleEn: "Loyalty Points & Credit at Checkout",
     descAr: "السماح باستخدام رصيد الولاء وعرض النقاط في صفحة الدفع",
+    descEn: "Lets customers use loyalty credit and shows points at checkout",
     hiddenNoteAr: "سيُخفى رصيد الولاء وشارة النقاط من صفحتي السلة والدفع",
+    hiddenNoteEn: "Loyalty credit and the points badge will be hidden from the cart and checkout pages",
   },
   {
     key: "cart_suggestions_smart",
@@ -2732,7 +2781,9 @@ const QUICK_TOGGLES: QuickToggle[] = [
     titleAr: "اقتراحات السلة الذكية",
     titleEn: "Smart Cart Suggestions",
     descAr: "يختار \"يليق مع سلتك\" لكل زبونة حسب سلتها ومفضلتها ومقاسها ومشترياتها وما يُشترى معاً، بدل نفس القطع للجميع",
+    descEn: "Picks “Goes with your cart” for each customer from her cart, wishlist, size, purchases and what is bought together, instead of the same items for everyone",
     hiddenNoteAr: "سيعود \"يليق مع سلتك\" لعرض الأكثر مبيعاً لكل الزبونات",
+    hiddenNoteEn: "“Goes with your cart” will go back to showing best sellers to every customer",
   },
   {
     key: "phone_signup_enabled",
@@ -2741,7 +2792,9 @@ const QUICK_TOGGLES: QuickToggle[] = [
     titleAr: "التسجيل برقم الهاتف عبر واتساب",
     titleEn: "Phone Sign-up / Login (WhatsApp)",
     descAr: "إظهار زر \"عبر واتساب\" للتسجيل وتسجيل الدخول برقم الهاتف",
+    descEn: "Shows the “via WhatsApp” button for signing up and signing in with a phone number",
     hiddenNoteAr: "سيُخفى زر \"عبر واتساب\" من صفحة تسجيل الدخول والتسجيل فقط. رسائل طلبات صفحة الدفع لها مفتاح مستقل",
+    hiddenNoteEn: "The “via WhatsApp” button will be hidden from the sign-in and sign-up page only. Checkout order messages have their own switch",
   },
   {
     key: "firebase_sms_enabled",
@@ -2750,7 +2803,9 @@ const QUICK_TOGGLES: QuickToggle[] = [
     titleAr: "التسجيل برقم الهاتف عبر SMS (Firebase)",
     titleEn: "Phone Sign-up / Login (SMS via Firebase)",
     descAr: "إظهار زر \"عبر SMS\" للتسجيل وتسجيل الدخول برقم الهاتف، برمز يُرسل كرسالة SMS حقيقية عبر Firebase",
+    descEn: "Shows the “via SMS” button for signing up and signing in with a phone number, with a code sent as a real SMS through Firebase",
     hiddenNoteAr: "سيُخفى زر \"عبر SMS\" من صفحة تسجيل الدخول والتسجيل. يمكن تفعيل الزرّين معاً — كل عميلة تختار الطريقة التي تناسبها",
+    hiddenNoteEn: "The “via SMS” button will be hidden from the sign-in and sign-up page. Both buttons can be on together — each customer picks the way that suits her",
     defaultOff: true,
   },
   {
@@ -2760,7 +2815,9 @@ const QUICK_TOGGLES: QuickToggle[] = [
     titleAr: "التسجيل برقم الهاتف عبر SMS (Twilio)",
     titleEn: "Phone Sign-up / Login (SMS via Twilio)",
     descAr: "إظهار خيار Twilio SMS في تسجيل الدخول والتسجيل، وإرسال رمز التحقق عبر Twilio Verify",
+    descEn: "Shows the Twilio SMS option on sign-in and sign-up, and sends the verification code through Twilio Verify",
     hiddenNoteAr: "سيُخفى خيار Twilio SMS فقط، وسيبقى Firebase وواتساب كما هما",
+    hiddenNoteEn: "Only the Twilio SMS option will be hidden; Firebase and WhatsApp stay as they are",
     defaultOff: true,
   },
   {
@@ -2770,7 +2827,9 @@ const QUICK_TOGGLES: QuickToggle[] = [
     titleAr: "رسالة واتساب بعد الطلب",
     titleEn: "Checkout WhatsApp Confirmation",
     descAr: "إظهار تنبيه واتساب في صفحة الدفع وإرسال رسالة تأكيد بعد إنشاء الطلب (لا تُرسل للضيوف)",
+    descEn: "Shows the WhatsApp notice at checkout and sends a confirmation message after the order is created (not sent to guests)",
     hiddenNoteAr: "سيُخفى تنبيه واتساب من صفحة الدفع ولن تُرسل رسالة تأكيد الطلب، بدون التأثير على تسجيل الدخول عبر واتساب",
+    hiddenNoteEn: "The WhatsApp notice will be hidden from checkout and no order confirmation message will be sent, without affecting WhatsApp sign-in",
   },
   {
     key: "exchanges_enabled",
@@ -2779,7 +2838,9 @@ const QUICK_TOGGLES: QuickToggle[] = [
     titleAr: "طلبات الاستبدال",
     titleEn: "Exchange Requests on Profile Page",
     descAr: "السماح للعميلات بطلب استبدال المنتجات (باستثناء الفساتين)",
+    descEn: "Lets customers request product exchanges (except dresses)",
     hiddenNoteAr: "سيُخفى زر \"طلب استبدال\" من صفحة الحساب",
+    hiddenNoteEn: "The “Request exchange” button will be hidden from the account page",
   },
   {
     key: "intro_animation_enabled",
@@ -2788,7 +2849,9 @@ const QUICK_TOGGLES: QuickToggle[] = [
     titleAr: "فراشة الافتتاح",
     titleEn: "Opening butterfly animation",
     descAr: "عند فتح الموقع ترسم فراشة الشعار نفسها ثم تطير وتحطّ في مكانها بجانب الاسم — مرة واحدة لكل زيارة. للمعاينة في أي وقت افتح الرابط: lucerne-boutique.com/?intro=1",
+    descEn: "When the site opens, the logo's butterfly draws itself, then flies and lands in its place beside the name — once per visit. To preview it any time, open: lucerne-boutique.com/?intro=1",
     hiddenNoteAr: "سيُفتح الموقع مباشرة بدون فراشة الافتتاح",
+    hiddenNoteEn: "The site will open straight away without the opening butterfly",
   },
 ];
 
@@ -2811,6 +2874,7 @@ function QuickTogglesCard({
   status: StatusFilter;
   onStatus: (s: StatusFilter) => void;
 }) {
+  useLanguage(); // re-render when the admin language changes
   const q = query.toLowerCase().trim();
   const onCount = QUICK_TOGGLES.filter((t) => isToggleOn(t, values)).length;
   const matches = (t: QuickToggle) => {
@@ -2818,19 +2882,19 @@ function QuickTogglesCard({
     if (status === "on" && !on) return false;
     if (status === "off" && on) return false;
     if (!q) return true;
-    return `${t.titleAr} ${t.titleEn} ${t.descAr}`.toLowerCase().includes(q);
+    return `${t.titleAr} ${t.titleEn} ${t.descAr} ${t.descEn}`.toLowerCase().includes(q);
   };
   const chips: { id: StatusFilter; label: string; count: number }[] = [
-    { id: "all", label: "الكل", count: QUICK_TOGGLES.length },
-    { id: "on", label: "مفعّلة", count: onCount },
-    { id: "off", label: "معطّلة", count: QUICK_TOGGLES.length - onCount },
+    { id: "all", label: tx("الكل", "All"), count: QUICK_TOGGLES.length },
+    { id: "on", label: tx("مفعّلة", "On"), count: onCount },
+    { id: "off", label: tx("معطّلة", "Off"), count: QUICK_TOGGLES.length - onCount },
   ];
   const visibleGroups = TOGGLE_GROUPS.map((g) => ({ g, rows: QUICK_TOGGLES.filter((t) => t.group === g.id && matches(t)) })).filter((x) => x.rows.length > 0);
 
   return (
     <div className="border border-border rounded-xl overflow-hidden shadow-sm" data-testid="section-quick-toggles">
       <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 bg-muted/30 border-b border-border">
-        <div className="flex items-center gap-1.5" role="tablist" aria-label="تصفية المفاتيح">
+        <div className="flex items-center gap-1.5" role="tablist" aria-label={tx("تصفية المفاتيح", "Filter switches")}>
           {chips.map((c) => (
             <button
               key={c.id}
@@ -2848,19 +2912,19 @@ function QuickTogglesCard({
             </button>
           ))}
         </div>
-        <div className="text-right">
-          <p className="font-semibold text-sm">إعدادات سريعة</p>
-          <p className="text-xs text-muted-foreground">Quick Toggles · {onCount}/{QUICK_TOGGLES.length} مفعّلة</p>
+        <div className="text-start">
+          <p className="font-semibold text-sm">{tx("إعدادات سريعة", "Quick settings")}</p>
+          <p className="text-xs text-muted-foreground">{isArNow() ? "Quick Toggles · " : ""}{onCount}/{QUICK_TOGGLES.length}{tx(" مفعّلة", " on")}</p>
         </div>
       </div>
 
       {visibleGroups.length === 0 && (
-        <p className="px-5 py-10 text-center text-sm text-muted-foreground" data-testid="text-no-toggles">لا توجد مفاتيح مطابقة</p>
+        <p className="px-5 py-10 text-center text-sm text-muted-foreground" data-testid="text-no-toggles">{tx("لا توجد مفاتيح مطابقة", "No matching switches")}</p>
       )}
 
       {visibleGroups.map(({ g, rows }) => (
         <div key={g.id} data-testid={`toggle-group-${g.id}`}>
-          <p className="px-5 pt-4 pb-1.5 text-[11px] font-bold tracking-wide text-muted-foreground text-right">{g.labelAr} · {g.labelEn}</p>
+          <p className="px-5 pt-4 pb-1.5 text-[11px] font-bold tracking-wide text-muted-foreground text-start">{tx(`${g.labelAr} · ${g.labelEn}`, g.labelEn)}</p>
           <div className="divide-y divide-border/50">
             {rows.map((toggle) => {
               const enabled = isToggleOn(toggle, values);
@@ -2875,7 +2939,7 @@ function QuickTogglesCard({
                       type="button"
                       role="switch"
                       aria-checked={enabled}
-                      aria-label={toggle.titleAr}
+                      aria-label={tx(toggle.titleAr, toggle.titleEn)}
                       onClick={() => onChange(toggle.key, enabled ? "false" : "true")}
                       className={`relative w-11 h-6 rounded-full shrink-0 transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ${enabled ? "bg-foreground" : "bg-muted-foreground/25"}`}
                       data-testid={`checkbox-${toggle.key.replace(/_/g, "-")}`}
@@ -2883,29 +2947,29 @@ function QuickTogglesCard({
                       <span className={`absolute top-[3px] w-[18px] h-[18px] rounded-full bg-background shadow-sm transition-transform duration-200 ${enabled ? "left-[3px] translate-x-[20px]" : "left-[3px] translate-x-0"}`} />
                     </button>
                     <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${blocked ? "bg-amber-100 text-amber-800" : enabled ? "bg-emerald-100 text-emerald-700" : "bg-muted text-muted-foreground"}`} data-testid={`status-${toggle.key}`}>
-                      {blocked ? "لا يظهر الآن" : enabled ? "مفعّل" : "معطّل"}
+                      {blocked ? tx("لا يظهر الآن", "Not showing now") : enabled ? tx("مفعّل", "On") : tx("معطّل", "Off")}
                     </span>
                   </div>
-                  <div className="flex items-center gap-3 min-w-0 flex-1 justify-end text-right">
+                  <div className="flex items-center gap-3 min-w-0 flex-1 justify-end text-start">
                     <div className="min-w-0">
                       <p className="font-semibold text-sm cursor-pointer select-none" onClick={() => onChange(toggle.key, enabled ? "false" : "true")}>
-                        {toggle.titleAr}
+                        {tx(toggle.titleAr, toggle.titleEn)}
                       </p>
                       {blocked ? (
                         <p className="text-[11px] text-amber-800 leading-relaxed" data-testid={`blocked-${toggle.key}`}>
-                          مفعّل، لكنه لا يظهر للزبائن لأنه يعمل فقط عند تفعيل «{toggle.dependsOnLabelAr}».{" "}
+                          {tx(`مفعّل، لكنه لا يظهر للزبائن لأنه يعمل فقط عند تفعيل «${toggle.dependsOnLabelAr}».`, `On, but customers don't see it because it only works while “${toggle.dependsOnLabelEn}” is on.`)}{" "}
                           <button
                             type="button"
                             onClick={() => onChange(toggle.dependsOn!, "true")}
                             className="font-bold underline underline-offset-2 hover:no-underline"
                             data-testid={`button-fix-${toggle.key}`}
                           >
-                            {toggle.dependsFixAr}
+                            {tx(toggle.dependsFixAr ?? "", toggle.dependsFixEn ?? "")}
                           </button>
                         </p>
                       ) : (
                         <p className="text-[11px] text-muted-foreground leading-relaxed">
-                          {parentOff ? `يعمل فقط عند تفعيل «${toggle.dependsOnLabelAr}»` : enabled ? toggle.descAr : toggle.hiddenNoteAr}
+                          {parentOff ? tx(`يعمل فقط عند تفعيل «${toggle.dependsOnLabelAr}»`, `Only works while “${toggle.dependsOnLabelEn}” is on`) : enabled ? tx(toggle.descAr, toggle.descEn) : tx(toggle.hiddenNoteAr, toggle.hiddenNoteEn)}
                         </p>
                       )}
                     </div>
@@ -2928,14 +2992,14 @@ function QuickTogglesCard({
 
 type TabId = "overview" | "home" | "dresses" | "clothes" | "shoes" | "sales" | "support";
 
-const TABS: { id: TabId; labelAr: string; labelEn: string; icon: any; hintAr: string }[] = [
-  { id: "overview", labelAr: "الرئيسية", labelEn: "Overview", icon: LayoutDashboard, hintAr: "كل المفاتيح والإعدادات المهمة في مكان واحد" },
-  { id: "home", labelAr: "الصفحة الرئيسية", labelEn: "Home", icon: House, hintAr: "البانر، الأكثر مبيعاً، العناوين وشبكة التحرير" },
-  { id: "dresses", labelAr: "الفساتين", labelEn: "Dresses", icon: Shirt, hintAr: "صورة وعنوان صفحة الفساتين" },
-  { id: "clothes", labelAr: "الملابس", labelEn: "Clothes", icon: Shirt, hintAr: "صورة وعنوان صفحة الملابس" },
-  { id: "shoes", labelAr: "الأحذية", labelEn: "Shoes", icon: Footprints, hintAr: "صورة وعنوان صفحة الأحذية" },
-  { id: "sales", labelAr: "التخفيضات", labelEn: "Sales", icon: BadgePercent, hintAr: "صورة وعنوان صفحة التخفيضات" },
-  { id: "support", labelAr: "الأسئلة والدعم", labelEn: "Q&A & Support", icon: CircleHelp, hintAr: "الأسئلة الشائعة، الشحن والإرجاع، التواصل والموقع" },
+const TABS: { id: TabId; labelAr: string; labelEn: string; icon: any; hintAr: string; hintEn: string }[] = [
+  { id: "overview", labelAr: "الرئيسية", labelEn: "Overview", icon: LayoutDashboard, hintAr: "كل المفاتيح والإعدادات المهمة في مكان واحد", hintEn: "All the key switches and settings in one place" },
+  { id: "home", labelAr: "الصفحة الرئيسية", labelEn: "Home", icon: House, hintAr: "البانر، الأكثر مبيعاً، العناوين وشبكة التحرير", hintEn: "The banner, best sellers, headings and the editorial grid" },
+  { id: "dresses", labelAr: "الفساتين", labelEn: "Dresses", icon: Shirt, hintAr: "صورة وعنوان صفحة الفساتين", hintEn: "The image and title of the Dresses page" },
+  { id: "clothes", labelAr: "الملابس", labelEn: "Clothes", icon: Shirt, hintAr: "صورة وعنوان صفحة الملابس", hintEn: "The image and title of the Clothes page" },
+  { id: "shoes", labelAr: "الأحذية", labelEn: "Shoes", icon: Footprints, hintAr: "صورة وعنوان صفحة الأحذية", hintEn: "The image and title of the Shoes page" },
+  { id: "sales", labelAr: "التخفيضات", labelEn: "Sales", icon: BadgePercent, hintAr: "صورة وعنوان صفحة التخفيضات", hintEn: "The image and title of the Sales page" },
+  { id: "support", labelAr: "الأسئلة والدعم", labelEn: "Q&A & Support", icon: CircleHelp, hintAr: "الأسئلة الشائعة، الشحن والإرجاع، التواصل والموقع", hintEn: "FAQ, shipping and returns, contact and location" },
 ];
 
 /** Which sub-page a saved setting belongs to (for the "unsaved changes" dots). */
@@ -2981,25 +3045,26 @@ function sectionMatches(q: string, labelAr: string, labelEn: string) {
 }
 
 function SiteContentSummary({ values }: { values: Record<string, string> }) {
+  useLanguage(); // re-render when the admin language changes
   const on = QUICK_TOGGLES.filter((t) => isToggleOn(t, values)).length;
   const season = getActiveTheme(values);
   // Store pickup only shows to customers while card payment is on too, so say so instead of a misleading green "on".
   function pickupChip(v: Record<string, string>): { label: string; value: string; tone: "good" | "muted" | "warn" } {
     const pickupOn = v["online_pickup_enabled"] !== "false";
     const cardOn = v["card_payment_enabled"] !== "false";
-    return { label: "الاستلام من المتجر", value: !pickupOn ? "معطّل" : cardOn ? "مفعّل" : "مفعّل · لا يظهر", tone: pickupOn && cardOn ? "good" : "warn" };
+    return { label: tx("الاستلام من المتجر", "Store pickup"), value: !pickupOn ? tx("معطّل", "Off") : cardOn ? tx("مفعّل", "On") : tx("مفعّل · لا يظهر", "On · not showing"), tone: pickupOn && cardOn ? "good" : "warn" };
   }
   const chips: { label: string; value: string; tone: "good" | "muted" | "warn" }[] = [
-    { label: "المفاتيح المفعّلة", value: `${on} / ${QUICK_TOGGLES.length}`, tone: "good" },
-    { label: "الموسم", value: season ? SEASONS[season].nameAr : "لا يوجد", tone: season ? "good" : "muted" },
-    { label: "الطلب كضيف", value: values["guest_checkout_enabled"] !== "false" ? "مفعّل" : "معطّل", tone: values["guest_checkout_enabled"] !== "false" ? "good" : "warn" },
+    { label: tx("المفاتيح المفعّلة", "Switches on"), value: `${on} / ${QUICK_TOGGLES.length}`, tone: "good" },
+    { label: tx("الموسم", "Season"), value: season ? SEASONS[season].nameAr : tx("لا يوجد", "None"), tone: season ? "good" : "muted" },
+    { label: tx("الطلب كضيف", "Guest checkout"), value: values["guest_checkout_enabled"] !== "false" ? tx("مفعّل", "On") : tx("معطّل", "Off"), tone: values["guest_checkout_enabled"] !== "false" ? "good" : "warn" },
     pickupChip(values),
   ];
   const tone = { good: "text-emerald-700 bg-emerald-50 border-emerald-200", muted: "text-muted-foreground bg-muted/50 border-border", warn: "text-amber-800 bg-amber-50 border-amber-200" };
   return (
     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5" data-testid="site-summary">
       {chips.map((c) => (
-        <div key={c.label} className={`rounded-xl border px-3.5 py-2.5 text-right ${tone[c.tone]}`}>
+        <div key={c.label} className={`rounded-xl border px-3.5 py-2.5 text-start ${tone[c.tone]}`}>
           <p className="text-[11px] opacity-80">{c.label}</p>
           <p className="text-sm font-bold">{c.value}</p>
         </div>
@@ -3009,6 +3074,7 @@ function SiteContentSummary({ values }: { values: Record<string, string> }) {
 }
 
 export default function SiteContent() {
+  useLanguage(); // re-render when the admin language changes
   const { toast } = useToast();
   const { data: saved, isLoading } = useQuery<Record<string, string>>({
     queryKey: ["/api/site-settings"],
@@ -3026,9 +3092,10 @@ export default function SiteContent() {
     labelEn: c.name,
     icon: Shirt,
     hintAr: `صورة وعنوان صفحة ${c.nameAr || c.name}`,
+    hintEn: `The image and title of the ${c.name} page`,
   }));
   const salesAt = TABS.findIndex((t) => t.id === "sales");
-  const allTabs: { id: string; labelAr: string; labelEn: string; icon: any; hintAr: string }[] = [
+  const allTabs: { id: string; labelAr: string; labelEn: string; icon: any; hintAr: string; hintEn: string }[] = [
     ...TABS.slice(0, salesAt),
     ...extraTabs,
     ...TABS.slice(salesAt),
@@ -3050,10 +3117,10 @@ export default function SiteContent() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/site-settings"] });
       setLocal({});
-      toast({ title: "تم الحفظ بنجاح ✓" });
+      toast({ title: tx("تم الحفظ بنجاح ✓", "Saved ✓") });
     },
     onError: () => {
-      toast({ title: "فشل الحفظ", variant: "destructive" });
+      toast({ title: tx("فشل الحفظ", "Save failed"), variant: "destructive" });
     },
   });
 
@@ -3067,8 +3134,8 @@ export default function SiteContent() {
   const q = search.trim();
   const searching = q.length > 0;
   const hits = searching ? SEARCH_INDEX.filter((e) => sectionMatches(q, e.labelAr, `${e.labelEn} ${e.extra ?? ""}`)) : [];
-  const toggleHits = searching ? QUICK_TOGGLES.filter((t) => `${t.titleAr} ${t.titleEn} ${t.descAr}`.toLowerCase().includes(q.toLowerCase())) : [];
-  const tabLabel = (id: string) => allTabs.find((t) => t.id === id)?.labelAr ?? id;
+  const toggleHits = searching ? QUICK_TOGGLES.filter((t) => `${t.titleAr} ${t.titleEn} ${t.descAr} ${t.descEn}`.toLowerCase().includes(q.toLowerCase())) : [];
+  const tabLabel = (id: string) => { const t = allTabs.find((x) => x.id === id); return t ? tx(t.labelAr, t.labelEn) : id; };
 
   const pageSection = (id: string): PageSection | undefined => {
     const fixed = PAGE_SECTIONS.find((s) => s.id === id);
@@ -3122,22 +3189,22 @@ export default function SiteContent() {
     <AdminLayout>
       <div className="max-w-3xl mx-auto">
         <AdminPageHeader
-          title="محتوى الصفحات"
-          description="كل الإعدادات المهمة في «الرئيسية» والباقي في صفحات فرعية — اضغطي على أي صفحة للتعديل"
+          title={tx("محتوى الصفحات", "Site Content")}
+          description={tx("كل الإعدادات المهمة في «الرئيسية» والباقي في صفحات فرعية — اضغطي على أي صفحة للتعديل", "All the key settings are in “Overview” and the rest are in sub-pages — click any page to edit it")}
           icon={ImageIcon}
           iconGradient="from-cyan-500 to-blue-600"
           actions={
             <Button onClick={() => saveMutation.mutate()} disabled={!hasChanges || saveMutation.isPending} className="gap-2" data-testid="button-save-settings">
               {saveMutation.isPending ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : <Save className="w-4 h-4" />}
-              حفظ التغييرات
+              {tx("حفظ التغييرات", "Save changes")}
             </Button>
           }
         />
 
         {hasChanges && (
-          <div className="mb-4 px-4 py-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-sm text-right flex items-center justify-between gap-3" data-testid="banner-unsaved">
-            <Button size="sm" variant="ghost" className="text-amber-700 dark:text-amber-400 h-7 px-2 text-xs" onClick={() => setLocal({})}>تراجع</Button>
-            <span>لديك {Object.keys(local).length} تغيير غير محفوظ</span>
+          <div className="mb-4 px-4 py-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-sm text-start flex items-center justify-between gap-3" data-testid="banner-unsaved">
+            <Button size="sm" variant="ghost" className="text-amber-700 dark:text-amber-400 h-7 px-2 text-xs" onClick={() => setLocal({})}>{tx("تراجع", "Discard")}</Button>
+            <span>{tx("لديك ", "You have ")}{Object.keys(local).length}{tx(" تغيير غير محفوظ", " unsaved changes")}</span>
           </div>
         )}
 
@@ -3148,7 +3215,7 @@ export default function SiteContent() {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="ابحث عن مفتاح أو صفحة… (مثل: ضيف، شحن، الأحذية، عيد)"
+            placeholder={tx("ابحث عن مفتاح أو صفحة… (مثل: ضيف، شحن، الأحذية، عيد)", "Search for a switch or page… (e.g. guest, shipping, shoes, Eid)")}
             className="w-full border border-border rounded-xl bg-background px-4 pe-10 py-3 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all placeholder:text-muted-foreground/60"
             data-testid="input-section-search"
           />
@@ -3161,7 +3228,7 @@ export default function SiteContent() {
 
         {/* Sub-page navigation */}
         {!searching && (
-          <nav className="flex flex-wrap gap-2 mb-4" role="tablist" aria-label="صفحات الإعدادات" data-testid="admin-tabs">
+          <nav className="flex flex-wrap gap-2 mb-4" role="tablist" aria-label={tx("صفحات الإعدادات", "Settings pages")} data-testid="admin-tabs">
             {allTabs.map((t) => {
               const Icon = t.icon;
               const active = tab === t.id;
@@ -3179,7 +3246,7 @@ export default function SiteContent() {
                   data-testid={`tab-${t.id}`}
                 >
                   <Icon className="w-4 h-4" />
-                  {t.labelAr}
+                  {tx(t.labelAr, t.labelEn)}
                   {dots > 0 && (
                     <span className="absolute -top-1 -end-1 min-w-[18px] h-[18px] rounded-full bg-amber-500 text-white text-[10px] font-bold flex items-center justify-center px-1" data-testid={`dot-${t.id}`}>{dots}</span>
                   )}
@@ -3194,10 +3261,10 @@ export default function SiteContent() {
         ) : searching ? (
           /* ── Search results across every sub-page ── */
           <div className="space-y-3" data-testid="search-results">
-            <p className="text-xs text-muted-foreground text-right">{hits.length + (toggleHits.length ? 1 : 0)} نتيجة لـ «{q}»</p>
+            <p className="text-xs text-muted-foreground text-start">{hits.length + (toggleHits.length ? 1 : 0)}{tx(" نتيجة لـ «", " results for «")}{q}»</p>
             {toggleHits.length > 0 && (
               <div>
-                <p className="mb-1.5 text-[11px] font-bold text-muted-foreground text-right">في «الرئيسية» · المفاتيح</p>
+                <p className="mb-1.5 text-[11px] font-bold text-muted-foreground text-start">{tx("في «الرئيسية» · المفاتيح", "In “Overview” · switches")}</p>
                 <QuickTogglesCard values={merged} onChange={handleChange} query={q} status="all" onStatus={() => {}} />
               </div>
             )}
@@ -3205,15 +3272,15 @@ export default function SiteContent() {
               <div key={h.id}>
                 <div className="mb-1.5 flex items-center justify-between">
                   <button type="button" onClick={() => { setSearch(""); setTab(h.tab); }} className="text-[11px] font-semibold text-primary underline underline-offset-2" data-testid={`goto-${h.id}`}>
-                    افتحي الصفحة ←
+                    {tx("افتحي الصفحة ←", "Open the page →")}
                   </button>
-                  <p className="text-[11px] font-bold text-muted-foreground">في «{tabLabel(h.tab)}»</p>
+                  <p className="text-[11px] font-bold text-muted-foreground">{tx("في «", "In «")}{tabLabel(h.tab)}»</p>
                 </div>
                 {renderCard(h.id)}
               </div>
             ))}
             {hits.length === 0 && toggleHits.length === 0 && (
-              <div className="text-center py-12 text-muted-foreground text-sm" data-testid="text-no-sections-found">لا توجد نتائج مطابقة · No results</div>
+              <div className="text-center py-12 text-muted-foreground text-sm" data-testid="text-no-sections-found">{tx("لا توجد نتائج مطابقة · No results", "No results")}</div>
             )}
           </div>
         ) : tab === "overview" ? (
@@ -3227,7 +3294,7 @@ export default function SiteContent() {
           </div>
         ) : (
           <div className="space-y-4" data-testid={`page-${tab}`}>
-            <p className="text-xs text-muted-foreground text-right">{allTabs.find((t) => t.id === tab)?.hintAr}</p>
+            <p className="text-xs text-muted-foreground text-start">{tx(allTabs.find((t) => t.id === tab)?.hintAr ?? "", allTabs.find((t) => t.id === tab)?.hintEn ?? "")}</p>
             {(cardsForTab[tab] || []).map((id) => <div key={id}>{renderCard(id)}</div>)}
           </div>
         )}

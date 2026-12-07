@@ -1,3 +1,4 @@
+import { tx, useLanguage } from "@/i18n";
 import { useEffect, useState } from "react";
 import { Bot, Check, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -23,7 +24,9 @@ export interface BulkAIItem {
  * leave out the ones she does not want, then generates the ticked ones one after another
  * and shows what happened to each.
  */
-export default function BulkAIGenerate({ items, label = "توليد كل الصور بالذكاء الاصطناعي", note }: { items: BulkAIItem[]; label?: string; note?: string }) {
+export default function BulkAIGenerate({ items, label: labelProp, note }: { items: BulkAIItem[]; label?: string; note?: string }) {
+  useLanguage(); // re-render when the admin language changes
+  const label = labelProp ?? tx("توليد كل الصور بالذكاء الاصطناعي", "Generate all images with AI");
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState<Record<string, boolean>>({});
   const [state, setState] = useState<Record<string, "wait" | "run" | "ok" | string>>({});
@@ -59,12 +62,12 @@ export default function BulkAIGenerate({ items, label = "توليد كل الص�
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.url) {
           if (data?.noKey) stopped = true; // nothing else can work without the key
-          throw new Error(data?.noKey ? "مفتاح الذكاء الاصطناعي غير موجود على السيرفر" : data?.message || "فشل التوليد");
+          throw new Error(data?.noKey ? tx("مفتاح الذكاء الاصطناعي غير موجود على السيرفر", "The AI key is missing on the server") : data?.message || tx("فشل التوليد", "Generation failed"));
         }
         await it.apply(data);
         setState((s) => ({ ...s, [it.key]: "ok" }));
       } catch (err: any) {
-        setState((s) => ({ ...s, [it.key]: String(err?.message || "فشل التوليد").slice(0, 120) }));
+        setState((s) => ({ ...s, [it.key]: String(err?.message || tx("فشل التوليد", "Generation failed")).slice(0, 120) }));
       }
       // The stop button is read through a state setter so the loop sees the latest value.
       await new Promise<void>((resolve) => setStop((v) => { if (v) stopped = true; resolve(); return v; }));
@@ -78,10 +81,10 @@ export default function BulkAIGenerate({ items, label = "توليد كل الص�
       <button
         type="button"
         onClick={() => setOpen(!open)}
-        className="flex w-full items-center justify-between gap-3 px-4 py-3 text-right"
+        className="flex w-full items-center justify-between gap-3 px-4 py-3 text-start"
         data-testid="button-bulk-ai-toggle"
       >
-        <span className="text-xs text-muted-foreground">{open ? "إخفاء" : `${items.length} صورة`}</span>
+        <span className="text-xs text-muted-foreground">{open ? tx("إخفاء", "Hide") : tx(`${items.length} صورة`, `${items.length} images`)}</span>
         <span className="flex items-center gap-2 text-sm font-semibold text-primary">
           {label}
           <Bot className="h-4 w-4" />
@@ -89,12 +92,12 @@ export default function BulkAIGenerate({ items, label = "توليد كل الص�
       </button>
       {open && (
         <div className="space-y-3 border-t border-primary/15 px-4 py-3">
-          <p className="text-[11px] text-muted-foreground text-right">
-            أزيلي العلامة عن أي صورة لا تريدين توليدها، ثم ابدئي. تُولَّد الصور واحدة تلو الأخرى وتستبدل الصورة الحالية لكل عنصر. {note}
+          <p className="text-[11px] text-muted-foreground text-start">
+            {tx("أزيلي العلامة عن أي صورة لا تريدين توليدها، ثم ابدئي. تُولَّد الصور واحدة تلو الأخرى وتستبدل الصورة الحالية لكل عنصر. ", "Untick any image you don't want generated, then start. Images are generated one after another and replace each item's current image. ")}{note}
           </p>
           <div className="flex items-center justify-end gap-3 text-[11px]">
-            <button type="button" className="text-primary underline underline-offset-2" onClick={() => setAll(false)} disabled={running}>إلغاء تحديد الكل</button>
-            <button type="button" className="text-primary underline underline-offset-2" onClick={() => setAll(true)} disabled={running}>تحديد الكل</button>
+            <button type="button" className="text-primary underline underline-offset-2" onClick={() => setAll(false)} disabled={running}>{tx("إلغاء تحديد الكل", "Deselect all")}</button>
+            <button type="button" className="text-primary underline underline-offset-2" onClick={() => setAll(true)} disabled={running}>{tx("تحديد الكل", "Select all")}</button>
           </div>
           <ul className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
             {items.map((it) => {
@@ -102,7 +105,7 @@ export default function BulkAIGenerate({ items, label = "توليد كل الص�
               return (
                 <li key={it.key} className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background px-3 py-2">
                   <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground" dir="auto">
-                    {st === "run" ? "جاري التوليد…" : st === "wait" ? "في الانتظار" : st === "ok" ? "" : st || ""}
+                    {st === "run" ? tx("جاري التوليد…", "Generating…") : st === "wait" ? tx("في الانتظار", "Waiting") : st === "ok" ? "" : st || ""}
                   </span>
                   {st === "run" && <span className="h-3.5 w-3.5 shrink-0 animate-spin rounded-full border-2 border-primary border-t-transparent" />}
                   {st === "ok" && <Check className="h-4 w-4 shrink-0 text-emerald-600" />}
@@ -125,12 +128,12 @@ export default function BulkAIGenerate({ items, label = "توليد كل الص�
           <div className="flex justify-end gap-2">
             {running && (
               <Button type="button" variant="outline" size="sm" className="h-9" onClick={() => setStop(true)} data-testid="button-bulk-ai-stop">
-                إيقاف بعد الصورة الحالية
+                {tx("إيقاف بعد الصورة الحالية", "Stop after the current image")}
               </Button>
             )}
             <Button type="button" size="sm" className="h-9 gap-2" onClick={run} disabled={running || chosen.length === 0} data-testid="button-bulk-ai-start">
               <Bot className="h-4 w-4" />
-              {running ? "جاري التوليد…" : `توليد ${chosen.length} صورة`}
+              {running ? tx("جاري التوليد…", "Generating…") : tx(`توليد ${chosen.length} صورة`, `Generate ${chosen.length} images`)}
             </Button>
           </div>
         </div>

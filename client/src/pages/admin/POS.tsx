@@ -7,7 +7,7 @@ import { AdminLayout } from "@/components/layout/AdminLayout";
 import { Input } from "@/components/ui/input";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { useLanguage } from "@/i18n";
+import { useLanguage, tx } from "@/i18n";
 import { useToast } from "@/hooks/use-toast";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import {
@@ -1660,7 +1660,7 @@ function PosInvoicesColumn({
                       ` · ${items
                         .slice(0, 2)
                         .map((it: any) => it.name)
-                        .join("، ")}${items.length > 2 ? "..." : ""}`}
+                        .join(tx("، ", ", "))}${items.length > 2 ? "..." : ""}`}
                   </p>
                   {getPosOrderCashierName(order) && (
                     <p
@@ -3940,12 +3940,13 @@ ${noteHtml}
     const dateStr = todayStr;
     const scopeLabel =
       scope === "shoes"
-        ? " · قسم الأحذية"
+        ? tx(" · قسم الأحذية", " · Shoes")
         : scope === "other"
-          ? " · باقي الأقسام"
+          ? tx(" · باقي الأقسام", " · Other departments")
           : "";
-    const pageTitle = scope === "all" ? "ملخص اليوم" : `ملخص اليوم${scopeLabel}`;
-    const summaryHtml = `<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="UTF-8"><title>${pageTitle}</title>
+    const summaryTitle = tx("ملخص اليوم", "Daily summary");
+    const pageTitle = scope === "all" ? summaryTitle : `${summaryTitle}${scopeLabel}`;
+    const summaryHtml = `<!DOCTYPE html><html dir="${tx("rtl", "ltr")}" lang="${tx("ar", "en")}"><head><meta charset="UTF-8"><title>${pageTitle}</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
 body{font-family:'Segoe UI',Tahoma,Arial,sans-serif;padding:6px 20px 20px;max-width:340px;margin:0 auto;color:#000}
@@ -3966,21 +3967,21 @@ p.sub{text-align:center;font-size:14px;font-weight:600;color:#444;margin-bottom:
   .total-row{border-color:#000 !important;}
 }
 </style></head><body>
-<h1>LUCERNE BOUTIQUE</h1><p class="sub">ملخص اليوم${scopeLabel} · ${dateStr}</p>
-<div class="row"><span>عدد الفواتير</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">${todayOrders.length}</span></div>
-<div class="row"><span>قطع مباعة</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">${totalItems}</span></div>
-<div class="row"><span>نقدي فقط</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${pureCashRev.toFixed(2)} (${cashOrders.length})</span></div>
-${deliveryOrders.length ? `<div class="subrow"><span>↳ منها توصيل (لم تُستلم بعد)</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${deliveryRev.toFixed(2)} (${deliveryOrders.length})</span></div>
-<div class="subrow"><span>↳ نقدي في الدرج</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${Math.max(0, pureCashRev - deliveryRev).toFixed(2)}</span></div>` : ""}
-<div class="row"><span>بطاقة فقط</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${pureCardRev.toFixed(2)} (${cardOrders.length})</span></div>
-${splitOrders.length ? `<div class="row"><span>مختلط</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">${splitOrders.length} فاتورة</span></div>
-<div class="subrow"><span>↳ نقدي</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${splitCashRev.toFixed(2)}</span></div>
-<div class="subrow"><span>↳ بطاقة</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${splitCardRev.toFixed(2)}</span></div>` : ""}
-<div class="section-label">الإجمالي حسب طريقة الدفع</div>
-<div class="row"><span>إجمالي النقدي</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${cashRev.toFixed(2)}</span></div>
-<div class="row"><span>إجمالي البطاقة</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${cardRev.toFixed(2)}</span></div>
-${totalDiscount > 0 ? `<div class="row"><span>إجمالي الخصومات</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">- ₪${totalDiscount.toFixed(2)}</span></div>` : ""}
-<div class="total-row"><span>الإجمالي</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${totalRev.toFixed(2)}</span></div>
+<h1>LUCERNE BOUTIQUE</h1><p class="sub">${summaryTitle}${scopeLabel} · ${dateStr}</p>
+<div class="row"><span>${tx("عدد الفواتير", "Invoices")}</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">${todayOrders.length}</span></div>
+<div class="row"><span>${tx("قطع مباعة", "Items sold")}</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">${totalItems}</span></div>
+<div class="row"><span>${tx("نقدي فقط", "Cash only")}</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${pureCashRev.toFixed(2)} (${cashOrders.length})</span></div>
+${deliveryOrders.length ? `<div class="subrow"><span>${tx("↳ منها توصيل (لم تُستلم بعد)", "↳ of which delivery (not collected yet)")}</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${deliveryRev.toFixed(2)} (${deliveryOrders.length})</span></div>
+<div class="subrow"><span>${tx("↳ نقدي في الدرج", "↳ Cash in the drawer")}</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${Math.max(0, pureCashRev - deliveryRev).toFixed(2)}</span></div>` : ""}
+<div class="row"><span>${tx("بطاقة فقط", "Card only")}</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${pureCardRev.toFixed(2)} (${cardOrders.length})</span></div>
+${splitOrders.length ? `<div class="row"><span>${tx("مختلط", "Split")}</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">${splitOrders.length} ${tx("فاتورة", "invoices")}</span></div>
+<div class="subrow"><span>${tx("↳ نقدي", "↳ Cash")}</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${splitCashRev.toFixed(2)}</span></div>
+<div class="subrow"><span>${tx("↳ بطاقة", "↳ Card")}</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${splitCardRev.toFixed(2)}</span></div>` : ""}
+<div class="section-label">${tx("الإجمالي حسب طريقة الدفع", "Totals by payment method")}</div>
+<div class="row"><span>${tx("إجمالي النقدي", "Total cash")}</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${cashRev.toFixed(2)}</span></div>
+<div class="row"><span>${tx("إجمالي البطاقة", "Total card")}</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${cardRev.toFixed(2)}</span></div>
+${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصومات", "Total discounts")}</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">- ₪${totalDiscount.toFixed(2)}</span></div>` : ""}
+<div class="total-row"><span>${tx("الإجمالي", "Total")}</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${totalRev.toFixed(2)}</span></div>
 </body></html>`;
 
     // Same silent, no-dialog path as receipts when running in the desktop
@@ -4023,19 +4024,19 @@ ${totalDiscount > 0 ? `<div class="row"><span>إجمالي الخصومات</spa
   /* ── Export to Excel ─────────────────────────────────────────────── */
   const exportToExcel = async () => {
     const rows = posOrders.map((o: any) => ({
-      "رقم الفاتورة": o.id,
-      التاريخ: o.created_at || o.createdAt ? format(new Date(o.created_at || o.createdAt), "yyyy-MM-dd hh:mm a") : "",
-      "طريقة الدفع": o.payment_method || o.paymentMethod || "",
-      "المجموع الفرعي": getPosOrderStoredSubtotal(o).toFixed(2),
-      الخصم: getPosOrderDiscount(o).toFixed(2),
-      الإجمالي: getPosOrderTotal(o).toFixed(2),
-      ملاحظة: o.note || "",
-      المنتجات: (o.items || [])
+      [tx("رقم الفاتورة", "Invoice No.")]: o.id,
+      [tx("التاريخ", "Date")]: o.created_at || o.createdAt ? format(new Date(o.created_at || o.createdAt), "yyyy-MM-dd hh:mm a") : "",
+      [tx("طريقة الدفع", "Payment method")]: o.payment_method || o.paymentMethod || "",
+      [tx("المجموع الفرعي", "Subtotal")]: getPosOrderStoredSubtotal(o).toFixed(2),
+      [tx("الخصم", "Discount")]: getPosOrderDiscount(o).toFixed(2),
+      [tx("الإجمالي", "Total")]: getPosOrderTotal(o).toFixed(2),
+      [tx("ملاحظة", "Note")]: o.note || "",
+      [tx("المنتجات", "Items")]: (o.items || [])
         .map((i: any) => `${i.name}×${i.quantity}`)
         .join(", "),
     }));
     const wb = new ExcelJS.Workbook();
-    const ws = wb.addWorksheet("المبيعات");
+    const ws = wb.addWorksheet(tx("المبيعات", "Sales"));
     if (rows.length > 0) {
       ws.addRow(Object.keys(rows[0]));
       rows.forEach((row) => ws.addRow(Object.values(row)));
@@ -5583,7 +5584,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>إجمالي الخصومات</spa
                 className={`flex-shrink-0 px-5 py-3 rounded-full text-sm font-semibold transition-all duration-200 border-2 ${categoryFilter === "all" ? "bg-foreground text-background border-foreground shadow-md scale-105" : "bg-background border-border text-muted-foreground hover:border-foreground/40 hover:text-foreground"}`}
                 data-testid="button-cat-all"
               >
-                {ar ? "✦ الكل" : "✦ All"}
+                {ar ? "الكل" : "All"}
               </button>
               {categories.map((cat) => {
                 const catSubs = subcategories.filter(

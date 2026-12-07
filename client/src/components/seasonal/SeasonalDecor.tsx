@@ -838,6 +838,7 @@ function FooterInner({ season }: { season: SeasonalTheme }) {
 /** Mini preview of a season for the admin picker. */
 export function SeasonThumb({ id }: { id: SeasonalTheme }) {
   useSeasonFont();
+  const thumbAr = useLanguage().language === "ar";
   const info = SEASONS[id];
   const p = info.palette;
   return (
@@ -863,7 +864,7 @@ export function SeasonThumb({ id }: { id: SeasonalTheme }) {
           <Skyline back="rgba(168,116,42,.35)" front="rgba(120,84,40,.75)" edge={p.gold} />
         </>
       )}
-      <div className={`absolute inset-x-0 bottom-2 text-center ${id === "eid_adha" ? "bottom-3" : ""} ${"sx-ar"} text-[15px]`} style={{ color: p.light, textShadow: `0 1px 8px ${p.night}` }}>{info.titleAr}</div>
+      <div className={`absolute inset-x-0 bottom-2 text-center ${id === "eid_adha" ? "bottom-3" : ""} ${thumbAr ? "sx-ar" : "sx-en"} text-[15px]`} style={{ color: p.light, textShadow: `0 1px 8px ${p.night}` }}>{thumbAr ? info.titleAr : info.titleEn}</div>
       <style>{CSS}</style>
     </div>
   );
