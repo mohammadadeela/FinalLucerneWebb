@@ -12,6 +12,11 @@
 
 import sharp from "sharp";
 
+// Width of the burned-in mark as a share of the photo or video width. Photos
+// and videos use the same share, so the mark looks the same size on a phone
+// in every post.
+export const WATERMARK_WIDTH_RATIO = 0.26;
+
 // The exact same butterfly + wordmark used by <ProductWatermark /> on the
 // storefront, rendered as a standalone SVG so librsvg (inside sharp) can
 // rasterize it. viewBox height leaves room for the wordmark under the logo.
@@ -61,7 +66,7 @@ export async function watermarkImage(input: Buffer): Promise<Buffer> {
   // Same visual proportion as the site's "md" watermark on the main image.
   // Never larger than the photo itself (tiny images would otherwise fail to export).
   const h = meta.height || w;
-  const wmWidth = Math.max(8, Math.min(Math.max(90, Math.round(w * 0.26)), w, Math.floor((h * 393) / 360)));
+  const wmWidth = Math.max(8, Math.min(Math.max(90, Math.round(w * WATERMARK_WIDTH_RATIO)), w, Math.floor((h * 393) / 360)));
   const wmSvg = buildWatermarkSvg(wmWidth);
   return img
     .composite([{ input: wmSvg, gravity: "center" }])

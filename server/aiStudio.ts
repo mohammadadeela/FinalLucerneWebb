@@ -19,7 +19,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { FIDELITY_RULES, TECH_QUALITY, THEME_BACKGROUNDS } from "./aiPhotoGen";
-import { buildWatermarkSvg } from "./watermark";
+import { buildWatermarkSvg, WATERMARK_WIDTH_RATIO } from "./watermark";
 
 const execFileAsync = promisify(execFile);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -969,7 +969,8 @@ export async function finishVideo(
 
 /**
  * Burns the Lucerne watermark into the centre of a video (same mark as the photo export).
- * The mark is 30% of the frame width: clearly readable on a phone, without covering the shoe.
+ * The mark takes the same share of the frame width as on photos, so it looks the same size
+ * in every post: clearly readable on a phone, without covering the shoe.
  */
 export async function watermarkVideo(input: Buffer): Promise<Buffer> {
   return withTempDir(async (dir) => {
@@ -978,7 +979,7 @@ export async function watermarkVideo(input: Buffer): Promise<Buffer> {
     const outFile = path.join(dir, "out.mp4");
     await fs.promises.writeFile(inFile, input);
     const { width } = await videoSize(inFile);
-    const markWidth = Math.max(120, Math.round(width * 0.3));
+    const markWidth = Math.max(120, Math.round(width * WATERMARK_WIDTH_RATIO));
     await sharp(buildWatermarkSvg(markWidth)).png().toFile(markFile);
     await ffmpeg([
       "-i", inFile,
