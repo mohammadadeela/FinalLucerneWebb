@@ -127,7 +127,7 @@ export function buildResponse(
       return {
         reply: ar
           ? "أهلاً وسهلاً! 👋 أنا لوسي، مساعدتك الشخصية في لوسيرن بوتيك.\n\nكيف أقدر أساعدك اليوم؟ اختاري من الاقتراحات أدناه أو اكتبي سؤالك 💬"
-          : "Welcome! 👋 I'm Lucie, your personal Lucerne Boutique assistant.\n\nHow can I help you today? Choose from the suggestions or type your question 💬",
+          : "Welcome! 👋 I'm Lucy, your personal Lucerne Boutique assistant.\n\nHow can I help you today? Choose from the suggestions or type your question 💬",
       };
 
     /* ─── product navigation ────────────────────────────────────────────── */

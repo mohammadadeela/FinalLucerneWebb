@@ -222,6 +222,14 @@ export function protectText(text: string, origin = ""): string {
   return out;
 }
 
+/**
+ * For answers that are not sent with res.send (a stream written piece by piece): the same
+ * swap the response hook below does, so a shopper never receives a plain photo address.
+ */
+export function protectForShopper(text: string): string {
+  return ENABLED ? protectText(text) : text;
+}
+
 /** The real address behind a protected one (as it is stored in the database). */
 function realUrl(source: string, file: string): string | null {
   const kind = source[0];

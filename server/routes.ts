@@ -1,4 +1,4 @@
-import type { Express } from "express";
+import type { Express, Request, Response } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { hideCost, mayChangeCost, registerProductCostRoutes, savedCostUsd } from "./productCost";
@@ -28,7 +28,9 @@ import { optimizeImage, optimizeVideo } from "./mediaOptimizer";
 import { detectIntent } from "./chatbot/intentDetector";
 import { extractEntities } from "./chatbot/entityExtractor";
 import { buildResponse, orderStatusReply } from "./chatbot/responses";
-import { askLucy } from "./chatbot/assistant";
+import { askLucy, lucyWithoutAI, type LucyAnswer, type LucyRequest } from "./chatbot/assistant";
+import { shopData, warmLucy } from "./chatbot/data";
+import { protectForShopper } from "./mediaProtect";
 import { registerAiStudioRoutes } from "./aiStudioRoutes";
 import { registerTranslationRoutes, storeLanguageMiddleware } from "./translations";
 import { SITE_URL } from "./seo";
@@ -95,6 +97,56 @@ const guestOrderLimiter = rateLimit({
 });
 const guestAwareOrderLimiter: import("express").RequestHandler = (req, res, next) =>
   req.isAuthenticated() ? next() : guestOrderLimiter(req, res, next);
+
+/* ── Chat: answering as a stream ─────────────────────────────────────────────
+   The chat window reads the answer as server-sent events on the same POST: "delta" events
+   carry the words while Lucy writes them, one "final" event carries the finished answer
+   (text, product cards, buttons). Photo addresses are swapped for the protected ones here,
+   because a stream does not pass through the res.send hook that normally does it. */
+function openChatStream(req: Request, res: Response) {
+  let open = true;
+  res.on("close", () => { open = false; });
+  res.status(200);
+  res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+  res.setHeader("Cache-Control", "no-cache, no-transform");
+  res.setHeader("X-Accel-Buffering", "no"); // nginx: pass each piece on at once
+  res.setHeader("Connection", "keep-alive");
+  res.flushHeaders();
+  const write = (event: unknown) => {
+    if (!open) return;
+    try {
+      res.write(`data: ${protectForShopper(JSON.stringify(event))}\n\n`);
+      (res as any).flush?.();
+    } catch {
+      open = false;
+    }
+  };
+  return {
+    send: write,
+    end: (event: unknown) => {
+      write(event);
+      if (open) res.end();
+      return res;
+    },
+  };
+}
+
+/* ── Chat: how much of the AI one visitor may use ────────────────────────────
+   Every AI answer costs money. One address gets a generous number of AI answers a day and
+   the whole shop has a daily ceiling; past either, Lucy still answers, with the keyword
+   replies and the product search, which cost nothing. Both numbers can be set in .env. */
+const AI_PER_VISITOR_PER_DAY = Math.max(1, Number(process.env.CHATBOT_AI_PER_VISITOR) || 150);
+const AI_PER_DAY = Math.max(1, Number(process.env.CHATBOT_AI_DAILY_LIMIT) || 5000);
+const aiUse = { day: "", total: 0, byVisitor: new Map<string, number>() };
+function aiAllowance(visitor: string): boolean {
+  const day = new Date().toISOString().slice(0, 10);
+  if (aiUse.day !== day) { aiUse.day = day; aiUse.total = 0; aiUse.byVisitor.clear(); }
+  const used = aiUse.byVisitor.get(visitor) || 0;
+  if (aiUse.total >= AI_PER_DAY || used >= AI_PER_VISITOR_PER_DAY) return false;
+  aiUse.total++;
+  aiUse.byVisitor.set(visitor, used + 1);
+  return true;
+}
 
 // Chatbot: 30 messages/minute per IP — prevents DB flooding (each call runs 3 queries)
 const chatLimiter = rateLimit({
@@ -6150,13 +6202,13 @@ Sitemap: ${SITE_URL}/sitemap.xml
   });
 
   /* ── Chatbot ──────────────────────────────────────────────────────────── */
+  // Read the catalogue for Lucy shortly after start, so the first customer does not wait for it.
+  setTimeout(warmLucy, 8_000).unref?.();
   app.post("/api/chat", chatLimiter, async (req, res) => {
     try {
-      const { message, lang, context = {} } = req.body as {
-        message: string;
-        lang: "ar" | "en";
-        context: { lastIntent?: string; lastFilters?: Record<string, string> };
-      };
+      const { message, lang } = req.body as { message: string; lang: "ar" | "en" };
+      const sentContext = (req.body as any)?.context;
+      const context: { lastIntent?: string; lastFilters?: Record<string, string> } = sentContext && typeof sentContext === "object" ? sentContext : {};
 
       // ── Input validation ─────────────────────────────────────────────────
       if (!message || typeof message !== "string" || message.trim().length === 0) {
@@ -6192,20 +6244,59 @@ Sitemap: ${SITE_URL}/sitemap.xml
       // ── Lucy, the AI assistant ───────────────────────────────────────────
       // The language model answers from the store's own data (products, orders,
       // policies). When it is not available, the keyword replies below take over.
-      const rawHistory: unknown[] = Array.isArray((req.body as any)?.history) ? (req.body as any).history : [];
+      const body = req.body as any;
+      const rawHistory: unknown[] = Array.isArray(body?.history) ? body.history : [];
       const history = rawHistory
-        .slice(-10)
+        .slice(-12)
         .filter((t: any) => t && (t.role === "user" || t.role === "assistant") && typeof t.text === "string" && t.text.trim())
-        .map((t: any) => ({ role: t.role as "user" | "assistant", text: String(t.text).slice(0, 600) }));
-      const lucy = await askLucy({
+        .map((t: any) => ({
+          role: t.role as "user" | "assistant",
+          text: String(t.text).slice(0, 600),
+          shown: Array.isArray(t.shown) ? t.shown.slice(0, 6).map(Number).filter((n: number) => Number.isInteger(n) && n > 0) : undefined,
+        }));
+      // A guest's cart lives in her browser; a signed-in customer's cart is read from the database.
+      const guestCart = Array.isArray(body?.cart)
+        ? body.cart.slice(0, 30)
+            .filter((line: any) => line && Number.isInteger(Number(line.productId)))
+            .map((line: any) => ({
+              productId: Number(line.productId),
+              quantity: Math.max(1, Math.min(99, Number(line.quantity) || 1)),
+              size: typeof line.size === "string" ? line.size.slice(0, 12) : null,
+              color: typeof line.color === "string" ? line.color.slice(0, 40) : null,
+            }))
+        : [];
+      const signedIn = req.isAuthenticated() && req.user ? (req.user as any) : null;
+      const lucyRequest: LucyRequest = {
         message: message.trim(),
         history,
-        user: req.isAuthenticated() && req.user ? (req.user as any) : null,
+        user: signedIn ? { id: Number(signedIn.id), fullName: signedIn.fullName } : null,
         siteLang: safeLang,
-      });
-      if (lucy) {
-        return res.json({ reply: lucy.reply, buttons: lucy.buttons, products: lucy.products, suggestions: lucy.suggestions, ai: true, context: {} });
+        page: typeof body?.page === "string" && body.page.startsWith("/") ? body.page.slice(0, 200) : undefined,
+        cart: guestCart,
+        context: body?.context && typeof body.context === "object" ? { search: body.context.search } : undefined,
+      };
+
+      // The browser asks for the answer as a stream, so the words show while they are written.
+      const stream = body?.stream === true ? openChatStream(req, res) : null;
+      const deliver = (answer: Pick<LucyAnswer, "reply"> & Partial<LucyAnswer> & { context: Record<string, unknown>; ai?: boolean }) => {
+        const payload = { products: [], actions: [], suggestions: [], buttons: [], ...answer };
+        if (!answer.ai) {
+          // The keyword replies were written with emojis; the chat window is plain, like Lucy's own answers.
+          const plainText = (text: string) => text.replace(/[\p{Extended_Pictographic}\uFE0F\u200D\u20E3]/gu, "").replace(/[ \t]{2,}/g, " ").replace(/ +\n/g, "\n").trim();
+          payload.reply = plainText(payload.reply);
+          payload.buttons = payload.buttons.map((b) => ({ ...b, label: plainText(b.label) }));
+        }
+        return stream ? stream.end({ type: "final", ...payload }) : res.json(payload);
+      };
+
+      let lucy: LucyAnswer | null = null;
+      if (aiAllowance(req.ip || "")) {
+        lucy = await askLucy(lucyRequest, shopData, (event) => stream?.send(event));
       }
+      if (lucy) return deliver({ ...lucy, ai: true });
+      // The model is not available: real products for a product request, keyword replies for the rest.
+      const plain = await lucyWithoutAI(lucyRequest, shopData);
+      if (plain) return deliver(plain);
 
       const settings = await storage.getSiteSettings();
       const waSetting = settings.find((s: any) => s.key === "whatsapp_number");
@@ -6271,7 +6362,7 @@ Sitemap: ${SITE_URL}/sitemap.xml
             });
           }
         }
-        return res.json({
+        return deliver({
           reply: orderResp.reply,
           buttons: orderResp.buttons ?? [],
           context: { lastIntent: "order_tracking", lastFilters: {} },
@@ -6281,13 +6372,18 @@ Sitemap: ${SITE_URL}/sitemap.xml
       const exchangeDays = exchangeWindowDays(await storage.getSiteSetting("exchange_window_days"));
       const { reply, buttons } = buildResponse(intent, safeLang, entities, whatsapp, knownCategorySlugs, exchangeDays);
 
-      return res.json({
+      return deliver({
         reply,
         buttons: buttons ?? [],
         context: { lastIntent: intent, lastFilters: entities },
       });
     } catch (err) {
       console.error("[chatbot]", err);
+      if (res.headersSent) {
+        // The stream is already open: close it with an error the chat window shows as "try again".
+        try { res.write(`data: ${JSON.stringify({ type: "error" })}\n\n`); } catch { /* the customer left */ }
+        return res.end();
+      }
       return res.status(500).json({ reply: "Sorry, something went wrong.", buttons: [] });
     }
   });

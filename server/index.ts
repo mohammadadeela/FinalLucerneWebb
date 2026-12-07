@@ -78,6 +78,8 @@ app.use(
     filter: (req, res) => {
       const type = String(res.getHeader("Content-Type") || "");
       if (/^(image|video|audio)\//i.test(type)) return false;
+      // A stream (the chat's live answer) must reach the browser piece by piece, not buffered.
+      if (/^text\/event-stream/i.test(type)) return false;
       return compression.filter(req, res);
     },
   }),
