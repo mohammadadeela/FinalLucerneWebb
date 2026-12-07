@@ -1,3 +1,4 @@
+import { itemName, productLabel } from "@/lib/productNames";
 import { AdminLayout } from "@/components/layout/AdminLayout";
 import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
 import { useOrders, useUpdateOrderStatus, useOrder, useAddOrderItem, useUpdateOrderItem, useRemoveOrderItem } from "@/hooks/use-orders";
@@ -351,7 +352,7 @@ export default function Orders() {
                         : `<div style="width:52px;height:64px;background:#f3f4f6;border-radius:6px;border:1px solid #e5e7eb;flex-shrink:0;"></div>`
                     }
                     <div>
-                      <div style="font-weight:700;font-size:13px;color:#111;line-height:1.3;">${item.product?.name || "—"}</div>
+                      <div style="font-weight:700;font-size:13px;color:#111;line-height:1.3;">${productLabel(item.product) || "—"}</div>
                       ${item.product?.barcode ? `<div style="font-family:monospace;font-size:10px;color:#888;margin-top:3px;">⬛ <span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">${item.product.barcode}</span></div>` : ""}
                       <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px;">
                         ${item.size ? `<span style="font-size:11px;background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 6px;">${isAr ? "مقاس" : "Size"}: <strong>${item.size}</strong></span>` : ""}
@@ -1607,7 +1608,7 @@ export default function Orders() {
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
                               <p className="font-semibold text-sm leading-snug">
-                                {item.product?.name || "—"}
+                                {productLabel(item.product) || "—"}
                               </p>
                               <div className="flex flex-wrap items-center gap-x-2 mt-1">
                                 {item.product?.id && (
@@ -1690,7 +1691,7 @@ export default function Orders() {
                           </button>
                           <button
                             type="button"
-                            onClick={() => setItemPendingDelete({ id: item.id, name: item.product?.name || "" })}
+                            onClick={() => setItemPendingDelete({ id: item.id, name: productLabel(item.product) })}
                             className="flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-destructive transition-colors"
                             data-testid={`button-delete-item-${item.id}`}
                           >

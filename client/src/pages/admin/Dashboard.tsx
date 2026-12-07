@@ -2,6 +2,7 @@
 // Replaces the old overview. Shows what every admin and employee did,
 // with filters, per-staff summaries, and a "needs attention" panel.
 
+import { itemName } from "@/lib/productNames";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { format, startOfDay, endOfDay, subDays, isSameDay, formatDistanceToNowStrict } from "date-fns";
@@ -429,7 +430,7 @@ export default function Dashboard() {
                             <span className="font-semibold">{r.user_name}</span>
                             <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${r.user_role === "admin" ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300" : "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300"}`}>{r.user_role === "admin" ? (ar ? "مدير" : "Admin") : (ar ? "موظف" : "Employee")}</span>
                             <span className={failed ? "text-red-600 line-through decoration-red-400/60" : ""}>{ar ? meta.ar : meta.en}</span>
-                            {r.entity_name && <span className="font-medium text-foreground/90 truncate max-w-[260px]">{r.entity_name}</span>}
+                            {r.entity_name && <span className="font-medium text-foreground/90 truncate max-w-[260px]">{itemName(r.entity_name)}</span>}
                             {failed && <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-red-100 text-red-700">{ar ? "فشل" : "failed"} {r.status}</span>}
                             {reason && !failed && <span className="inline-flex items-center gap-0.5 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">{isAfterHours(d) && reason === (ar ? "خارج الدوام" : "after hours") ? <Moon className="w-2.5 h-2.5" /> : <AlertTriangle className="w-2.5 h-2.5" />}{reason}</span>}
                           </div>

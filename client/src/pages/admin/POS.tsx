@@ -7,7 +7,8 @@ import { AdminLayout } from "@/components/layout/AdminLayout";
 import { Input } from "@/components/ui/input";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { useLanguage, tx } from "@/i18n";
+import { useLanguage, tx, pName } from "@/i18n";
+import { itemName } from "@/lib/productNames";
 import { useToast } from "@/hooks/use-toast";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import {
@@ -170,7 +171,7 @@ function ExchangeHistoryProductCard({
         {item.image ? (
           <img
             src={optimizeCloudinaryUrl(item.image, 120) || item.image}
-            alt={item.name}
+            alt={itemName(item.name, item.productId)}
             className="w-full h-full object-cover"
             loading="lazy"
             onError={(event) => {
@@ -185,7 +186,7 @@ function ExchangeHistoryProductCard({
       </div>
       <div className="min-w-0 flex-1">
         <p className="truncate text-[10px] font-bold leading-tight">
-          {item.name || (ar ? `منتج #${item.productId}` : `Product #${item.productId}`)}
+          {itemName(item.name, item.productId) || (ar ? `منتج #${item.productId}` : `Product #${item.productId}`)}
         </p>
         {(item.size || item.color) && (
           <p className="mt-0.5 truncate text-[8px] text-muted-foreground">
@@ -1659,7 +1660,7 @@ function PosInvoicesColumn({
                     {items.length > 0 &&
                       ` · ${items
                         .slice(0, 2)
-                        .map((it: any) => it.name)
+                        .map((it: any) => itemName(it.name, it.productId))
                         .join(tx("، ", ", "))}${items.length > 2 ? "..." : ""}`}
                   </p>
                   {getPosOrderCashierName(order) && (
@@ -2910,7 +2911,7 @@ export default function POS() {
   useEffect(() => {
     const payload = {
       items: cart.map((i) => ({
-        productName: i.product.name,
+        productName: (i.product as any).nameEn || i.product.name,
         productNameAr: (i.product as any).nameAr || i.product.name,
         quantity: i.quantity,
         unitPrice: i.unitPrice,
@@ -2951,6 +2952,7 @@ export default function POS() {
       list = list.filter(
         (p) =>
           p.name.toLowerCase().includes(q) ||
+          ((p as any).nameEn || "").toLowerCase().includes(q) ||
           (p as any).nameAr?.toLowerCase().includes(q) ||
           ((p as any).barcode ?? "").toLowerCase().includes(q),
       );
@@ -3198,7 +3200,7 @@ export default function POS() {
     if (colors.length <= 1 && sizes.length <= 1) {
       addToCart(product, firstSize || undefined, firstColor || undefined);
       toast({
-        title: ar ? `تمت الإضافة: ${product.name}` : `Added: ${product.name}`,
+        title: ar ? `تمت الإضافة: ${pName(product)}` : `Added: ${pName(product)}`,
         duration: 1200,
       });
       barcodeRef.current?.focus();
@@ -4032,7 +4034,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
       [tx("الإجمالي", "Total")]: getPosOrderTotal(o).toFixed(2),
       [tx("ملاحظة", "Note")]: o.note || "",
       [tx("المنتجات", "Items")]: (o.items || [])
-        .map((i: any) => `${i.name}×${i.quantity}`)
+        .map((i: any) => `${itemName(i.name, i.productId)}×${i.quantity}`)
         .join(", "),
     }));
     const wb = new ExcelJS.Workbook();
@@ -4145,7 +4147,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
       try {
         const completedPayload = {
           items: finished.items.map((i) => ({
-            productName: i.product.name,
+            productName: (i.product as any).nameEn || i.product.name,
             productNameAr: (i.product as any).nameAr || i.product.name,
             quantity: i.quantity,
             unitPrice: i.unitPrice,
@@ -4274,11 +4276,11 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                   const already = used.get(key) || 0;
                   const avail = availFor(byId.get(item.product.id), item.size, item.color) - already;
                   if (avail <= 0) {
-                    removed.push(item.product.name);
+                    removed.push(pName(item.product));
                     continue;
                   }
                   const q = Math.min(item.quantity, avail);
-                  if (q < item.quantity) reduced.push(`${item.product.name} ×${q}`);
+                  if (q < item.quantity) reduced.push(`${pName(item.product)} ×${q}`);
                   used.set(key, already + q);
                   next.push({ ...item, quantity: q });
                 }
@@ -4625,7 +4627,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
         (item.product.colorVariants as ColorVariant[] | undefined) || [];
       if (variants.length > 0 && !item.color) {
         toast({
-          title: ar ? `اختر لون ${item.product.name}` : `Select a color for ${item.product.name}`,
+          title: ar ? `اختر لون ${pName(item.product)}` : `Select a color for ${pName(item.product)}`,
           variant: "destructive",
         });
         return;
@@ -4640,7 +4642,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
       );
       if (sizes.length > 0 && !item.size) {
         toast({
-          title: ar ? `اختر مقاس ${item.product.name}` : `Select a size for ${item.product.name}`,
+          title: ar ? `اختر مقاس ${pName(item.product)}` : `Select a size for ${pName(item.product)}`,
           variant: "destructive",
         });
         return;
@@ -4658,8 +4660,8 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
       if (available < quantity) {
         toast({
           title: ar
-            ? `المتوفر من ${item.product.name} فقط ${available}`
-            : `Only ${available} of ${item.product.name} available`,
+            ? `المتوفر من ${pName(item.product)} فقط ${available}`
+            : `Only ${available} of ${pName(item.product)} available`,
           description: ar
             ? "عدّل كمية المنتجات البديلة قبل تأكيد التبديل"
             : "Adjust the replacement quantities before confirming the exchange.",
@@ -5765,7 +5767,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                             {product.mainImage ? (
                               <PosProductImage
                                 src={product.mainImage}
-                                alt={product.name}
+                                alt={pName(product)}
                                 isSoldOut={isSoldOut}
                                 priority={productIdx < 10}
                               />
@@ -5802,7 +5804,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                             <p className="text-xs font-semibold line-clamp-2 leading-tight mb-1.5">
                               {ar
                                 ? (product as any).nameAr || product.name
-                                : product.name}
+                                : pName(product)}
                             </p>
                             <div className="flex items-baseline gap-1.5 flex-wrap">
                               <span
@@ -5933,13 +5935,13 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                         <button
                           onClick={() => setCartImageView({
                             src: getProductImage(item.product, item.color),
-                            name: item.product.name,
+                            name: pName(item.product),
                           })}
                           className="w-14 h-16 bg-muted overflow-hidden flex-shrink-0 rounded-xl relative group cursor-zoom-in"
                         >
                           <img
                             src={getProductImage(item.product, item.color)}
-                            alt={item.product.name}
+                            alt={pName(item.product)}
                             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
                           />
                           <div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 transition-colors duration-200 flex items-center justify-center">
@@ -5950,7 +5952,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                         </button>
                         <div className="flex-1 min-w-0">
                           <p className="text-sm font-semibold truncate">
-                            {item.product.name}
+                            {pName(item.product)}
                           </p>
                           {(item.size || item.color) && (
                             <div className="flex items-center gap-1.5 mt-0.5 relative">
@@ -6495,13 +6497,13 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
               <div className="w-24 h-28 bg-muted overflow-hidden flex-shrink-0 rounded-2xl shadow-sm">
                 <img
                   src={getProductImage(pickerProduct, pickerColor)}
-                  alt={pickerProduct.name}
+                  alt={pName(pickerProduct)}
                   className="w-full h-full object-cover"
                 />
               </div>
               <div className="flex-1 min-w-0 pt-1">
                 <h3 className="font-bold text-lg leading-tight">
-                  {ar ? (pickerProduct as any).nameAr || pickerProduct.name : pickerProduct.name}
+                  {ar ? (pickerProduct as any).nameAr || pickerProduct.name : pName(pickerProduct)}
                 </h3>
                 <p className="text-base mt-1.5">
                   {pickerProduct.discountPrice ? (
@@ -7063,7 +7065,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                                 {noteItem.image ? (
                                   <img
                                     src={optimizeCloudinaryUrl(noteItem.image, 120) || noteItem.image}
-                                    alt={noteItem.name}
+                                    alt={itemName(noteItem.name, noteItem.productId)}
                                     className="w-full h-full object-cover"
                                     loading="lazy"
                                     onError={(event) => {
@@ -7078,7 +7080,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                               </div>
                               <div className="min-w-0 flex-1">
                                 <p className="truncate text-[11px] font-bold leading-tight">
-                                  {noteItem.name || (ar ? `منتج #${noteItem.productId}` : `Product #${noteItem.productId}`)}
+                                  {itemName(noteItem.name, noteItem.productId) || (ar ? `منتج #${noteItem.productId}` : `Product #${noteItem.productId}`)}
                                 </p>
                                 {(noteItem.size || noteItem.color) && (
                                   <p className="mt-0.5 truncate text-[9px] text-muted-foreground">
@@ -7245,7 +7247,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                             {imgSrc ? (
                               <img
                                 src={isExchangeDetail ? optimizeCloudinaryUrl(imgSrc, 180) || imgSrc : imgSrc}
-                                alt={item.name}
+                                alt={itemName(item.name, item.productId)}
                                 className="w-full h-full object-cover"
                                 loading="lazy"
                                 onError={(event) => {
@@ -7264,7 +7266,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                         </div>
                         <div className="flex-1 min-w-0">
                           <p className="text-sm font-semibold leading-tight truncate">
-                            {item.name}
+                            {itemName(item.name, item.productId)}
                           </p>
                           {(item.size || item.color) && (
                             <div className="flex items-center gap-1.5 mt-1 flex-wrap">
@@ -7569,7 +7571,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                                         <div key={histIndex} className="rounded-lg border border-amber-100 bg-amber-50/70 px-2.5 py-2 text-[11px]">
                                           <div className="flex items-start justify-between gap-2">
                                             <div className="min-w-0">
-                                              <p className="font-semibold truncate">{histItem.name || (ar ? `منتج #${histItem.productId}` : `Product #${histItem.productId}`)}</p>
+                                              <p className="font-semibold truncate">{itemName(histItem.name, histItem.productId) || (ar ? `منتج #${histItem.productId}` : `Product #${histItem.productId}`)}</p>
                                               <div className="flex flex-wrap items-center gap-1 mt-1 text-[10px] text-amber-800 dark:text-amber-200">
                                                 {histItem.productId ? <span className="px-1.5 py-0.5 rounded bg-background border border-amber-200 ltr-num">ID #{histItem.productId}</span> : null}
                                                 {histItem.size ? <span className="px-1.5 py-0.5 rounded bg-background border border-amber-200">{histItem.size}</span> : null}
@@ -7590,7 +7592,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                                           <div key={histIndex} className="rounded-lg border border-blue-100 bg-blue-50/70 px-2.5 py-2 text-[11px]">
                                             <div className="flex items-start justify-between gap-2">
                                               <div className="min-w-0">
-                                                <p className="font-semibold truncate">{histItem.name || (ar ? `منتج #${histItem.productId}` : `Product #${histItem.productId}`)}</p>
+                                                <p className="font-semibold truncate">{itemName(histItem.name, histItem.productId) || (ar ? `منتج #${histItem.productId}` : `Product #${histItem.productId}`)}</p>
                                                 <div className="flex flex-wrap items-center gap-1 mt-1 text-[10px] text-blue-800 dark:text-blue-200">
                                                   {histItem.productId ? <span className="px-1.5 py-0.5 rounded bg-background border border-blue-200 ltr-num">ID #{histItem.productId}</span> : null}
                                                   {histItem.size ? <span className="px-1.5 py-0.5 rounded bg-background border border-blue-200">{histItem.size}</span> : null}
@@ -7715,7 +7717,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                             >
                               <img
                                 src={productInfo ? getProductImage(productInfo, item.color) : "/placeholder-product.svg"}
-                                alt={item.name || productInfo?.name || ""}
+                                alt={itemName(item.name || productInfo?.name || "", item.productId)}
                                 className="w-14 h-14 rounded-lg object-cover border border-border bg-muted shrink-0"
                                 onError={(e) => {
                                   (e.currentTarget as HTMLImageElement).src = "/placeholder-product.svg";
@@ -7723,7 +7725,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                               />
                               <div className="flex-1 min-w-0">
                                 <p className="text-sm font-medium truncate flex items-center gap-1.5 flex-wrap">
-                                  {item.name}
+                                  {itemName(item.name, item.productId)}
                                   {isDress && (
                                     <span className="inline-flex items-center gap-1 text-[10px] bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 px-1.5 py-0.5 rounded font-semibold border border-red-200 dark:border-red-700">
                                       <Ban className="w-2.5 h-2.5" />
@@ -7864,6 +7866,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                             .filter((p) => {
                               if (!query) return true;
                               if (p.name.toLowerCase().includes(query)) return true;
+                              if (((p as any).nameEn || "").toLowerCase().includes(query)) return true;
                               if (((p as any).nameAr || "").toLowerCase().includes(query)) return true;
                               if (((p as any).barcode || "").toLowerCase().includes(query)) return true;
                               const variants = (p.colorVariants as ColorVariant[] | undefined) || [];
@@ -7991,7 +7994,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                                       <img src={item.product.mainImage} alt="" className="w-10 h-10 rounded object-cover shrink-0" />
                                     )}
                                     <div className="min-w-0 flex-1">
-                                      <p className="text-xs font-semibold truncate">{item.product.name}</p>
+                                      <p className="text-xs font-semibold truncate">{pName(item.product)}</p>
                                       <p className="text-[10px] text-muted-foreground">
                                         {[item.size, item.color].filter(Boolean).join(" · ") || (ar ? "بدون خيارات" : "No options")}
                                         {" · "}
@@ -8170,7 +8173,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                                         <img src={product.mainImage} alt="" className="w-9 h-9 object-cover rounded shrink-0" />
                                       )}
                                       <div className="flex-1 min-w-0">
-                                        <p className="text-xs font-semibold truncate">{product.name}</p>
+                                        <p className="text-xs font-semibold truncate">{pName(product)}</p>
                                         <p className="text-[11px] text-muted-foreground ltr-num">
                                           ₪{parseFloat((product.discountPrice as string | null) || product.price).toFixed(2)}
                                         </p>
@@ -8196,7 +8199,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                                   <img src={exchangeNewProduct.mainImage} alt="" className="w-11 h-11 object-cover rounded shrink-0" />
                                 )}
                                 <div className="flex-1 min-w-0">
-                                  <p className="text-sm font-semibold truncate">{exchangeNewProduct.name}</p>
+                                  <p className="text-sm font-semibold truncate">{pName(exchangeNewProduct)}</p>
                                   <p className="text-xs text-muted-foreground ltr-num">₪{newUnitPrice.toFixed(2)}</p>
                                 </div>
                                 <button
@@ -8521,7 +8524,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                       >
                         <div className="flex-1 min-w-0">
                           <p className="text-sm font-medium truncate">
-                            {item.name}
+                            {itemName(item.name, item.productId)}
                           </p>
                           <p className="text-xs text-muted-foreground">
                             {[item.size, item.color]
@@ -8724,7 +8727,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
             <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
               <div className="min-w-0">
                 <p className="text-sm font-semibold">{ar ? "طباعة الباركود" : "Print barcode"}</p>
-                <p className="truncate text-xs text-muted-foreground">{barcodePick.product.name}</p>
+                <p className="truncate text-xs text-muted-foreground">{pName(barcodePick.product)}</p>
               </div>
               <button
                 type="button"

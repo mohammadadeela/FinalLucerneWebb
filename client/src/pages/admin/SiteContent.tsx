@@ -1,3 +1,4 @@
+import { itemName, productLabel } from "@/lib/productNames";
 import { tx, useLanguage } from "@/i18n";
 import { useEffect, useState, useRef, useCallback } from "react";
 import BulkAIGenerate from "@/components/admin/BulkAIGenerate";
@@ -1182,15 +1183,15 @@ function BestSellersCard({ values, onChange }: { values: Record<string, string>;
                   <option value="">{tx("— تلقائي (حسب المبيعات) —", "— Automatic (by sales) —")}</option>
                   {products.map((p: any) => (
                     <option key={p.id} value={String(p.id)}>
-                      {p.name} — ₪{Number(p.price).toFixed(0)}
+                      {productLabel(p)} — ₪{Number(p.price).toFixed(0)}
                     </option>
                   ))}
                 </select>
                 {selectedProduct && (
                   <div className="flex items-center gap-3 mt-2 p-2 bg-muted/30 rounded-md">
-                    <img src={selectedProduct.mainImage} alt={selectedProduct.name} className="w-12 h-12 object-cover rounded" />
+                    <img src={selectedProduct.mainImage} alt={productLabel(selectedProduct)} className="w-12 h-12 object-cover rounded" />
                     <div className="text-start flex-1 min-w-0">
-                      <p className="text-xs font-semibold truncate">{selectedProduct.name}</p>
+                      <p className="text-xs font-semibold truncate">{productLabel(selectedProduct)}</p>
                       <p className="text-xs text-muted-foreground">₪{Number(selectedProduct.price).toFixed(0)}</p>
                     </div>
                   </div>

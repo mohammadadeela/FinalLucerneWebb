@@ -89,3 +89,14 @@ export const useLanguage = create<LanguageStore>()(
 export function tx(ar: string, en: string): string {
   return useLanguage.getState().language === "ar" ? ar : en;
 }
+
+/**
+ * A product's name in the language being shown. In English it is the product's English
+ * name when it has one; otherwise (and always in Arabic) it is the product's own name.
+ * For lists and labels only — forms keep editing the real `name` field.
+ */
+export function pName(p: { name?: string | null; nameEn?: string | null } | null | undefined): string {
+  if (!p) return "";
+  const en = typeof p.nameEn === "string" ? p.nameEn.trim() : "";
+  return useLanguage.getState().language === "en" && en ? en : p.name ?? "";
+}

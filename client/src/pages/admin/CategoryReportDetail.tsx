@@ -1,3 +1,4 @@
+import { itemName, productLabel } from "@/lib/productNames";
 import { useParams, Link } from "wouter";
 import { AdminLayout } from "@/components/layout/AdminLayout";
 import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
@@ -417,7 +418,7 @@ export default function CategoryReportDetail() {
                     <td className="py-3 px-3 text-muted-foreground">{i + 1}</td>
                     <td className="py-3 px-3 font-medium flex items-center gap-2">
                       {p.image && <img src={p.image} alt="" className="w-8 h-8 rounded object-cover flex-shrink-0" />}
-                      <span className="truncate">{p.name}</span>
+                      <span className="truncate">{itemName(p.name, p.id)}</span>
                       {i === 0 && <Trophy className="w-3.5 h-3.5 text-amber-500 flex-shrink-0" />}
                     </td>
                     <td className="py-3 px-3 text-end text-violet-600 dark:text-violet-400">{p.webUnits}</td>

@@ -1,3 +1,4 @@
+import { itemName, productLabel } from "@/lib/productNames";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { format, startOfDay, endOfDay, startOfWeek, startOfMonth, endOfMonth, subDays, subMonths } from "date-fns";
@@ -193,7 +194,7 @@ export function EmployeeSalesDialog({ user, onClose }: Props) {
       if (method !== "all" && (r.kind !== "sale" || r.method !== method)) return false;
       if (q) {
         const inId = String(r.order.id).includes(q);
-        const inItems = r.items.some((it: any) => String(it.name || "").toLowerCase().includes(q) || String(it.barcode || "").toLowerCase().includes(q));
+        const inItems = r.items.some((it: any) => String(it.name || "").toLowerCase().includes(q) || itemName(it.name, it.productId).toLowerCase().includes(q) || String(it.barcode || "").toLowerCase().includes(q));
         const inNote = String(r.note || "").toLowerCase().includes(q);
         if (!inId && !inItems && !inNote) return false;
       }
@@ -260,7 +261,7 @@ export function EmployeeSalesDialog({ user, onClose }: Props) {
         r.kind === "return" ? (ar ? "ترجيع" : "Return") : r.exchange ? (ar ? "تبديل" : "Exchange") : (ar ? "بيع" : "Sale"),
         r.order.id, format(r.date, "yyyy-MM-dd"), format(r.date, "hh:mm a"),
         r.kind === "sale" ? r.method : "", r.qty, r.discount.toFixed(2), r.cash.toFixed(2), r.card.toFixed(2), r.amount.toFixed(2),
-        r.items.map((i: any) => `${i.name || i.productId}×${i.quantity}`).join(", "), r.note || "",
+        r.items.map((i: any) => `${itemName(i.name, i.productId) || i.productId}×${i.quantity}`).join(", "), r.note || "",
       ]);
     }
     ws.columns.forEach((c) => { c.width = 16; });
@@ -459,7 +460,7 @@ export function EmployeeSalesDialog({ user, onClose }: Props) {
                             <span className="text-[10px] text-muted-foreground ltr-num">· {format(r.date, "yyyy-MM-dd · hh:mm a")}</span>
                           </div>
                           <p className="text-[10px] text-muted-foreground mt-0.5 truncate">
-                            {r.qty} {ar ? "قطعة" : "items"}{r.items.length > 0 && ` · ${r.items.slice(0, 3).map((it: any) => it.name || `#${it.productId}`).join(tx("، ", ", "))}${r.items.length > 3 ? "…" : ""}`}
+                            {r.qty} {ar ? "قطعة" : "items"}{r.items.length > 0 && ` · ${r.items.slice(0, 3).map((it: any) => itemName(it.name, it.productId) || `#${it.productId}`).join(tx("، ", ", "))}${r.items.length > 3 ? "…" : ""}`}
                           </p>
                         </div>
                         <div className="text-end shrink-0">
@@ -475,7 +476,7 @@ export function EmployeeSalesDialog({ user, onClose }: Props) {
                               {r.items.map((it: any, i: number) => (
                                 <tr key={i} className="border-b border-border/50 last:border-0">
                                   <td className="py-1.5 pe-2">
-                                    {it.name || `#${it.productId}`}
+                                    {itemName(it.name, it.productId) || `#${it.productId}`}
                                     {(it.size || it.color) && <span className="text-muted-foreground"> · {[it.size, it.color].filter(Boolean).join(" · ")}</span>}
                                   </td>
                                   <td className="py-1.5 px-2 text-center ltr-num text-muted-foreground">×{it.quantity}</td>

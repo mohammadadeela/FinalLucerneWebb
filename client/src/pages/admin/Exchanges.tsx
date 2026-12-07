@@ -1,3 +1,4 @@
+import { itemName, productLabel } from "@/lib/productNames";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { AdminLayout } from "@/components/layout/AdminLayout";
@@ -470,7 +471,7 @@ export default function AdminExchanges() {
                         <div className="min-w-0">
                           <Link href={`/product/${ex.productId}`}>
                             <p className="font-semibold text-sm truncate hover:underline cursor-pointer" data-testid={`link-product-${ex.productId}`}>
-                              {ex.product?.name ?? `#${ex.productId}`}
+                              {productLabel(ex.product) || `#${ex.productId}`}
                               <ExternalLink className="inline w-3 h-3 ms-1 opacity-60" />
                             </p>
                           </Link>

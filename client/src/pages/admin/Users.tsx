@@ -1,3 +1,4 @@
+import { itemName, productLabel } from "@/lib/productNames";
 import { useState, useEffect } from "react";
 import { useSearch } from "wouter";
 import { AdminLayout } from "@/components/layout/AdminLayout";
@@ -1221,7 +1222,7 @@ export default function AdminUsers() {
                         )}
                         <div>
                           <p className="font-medium">
-                            {item.product?.name}
+                            {productLabel(item.product)}
                             {item.product?.id && (
                               <span className="ms-2 font-mono text-[10px] text-muted-foreground">
                                 <span className="ltr-num">#{String(item.product.id).padStart(4, "0")}</span>

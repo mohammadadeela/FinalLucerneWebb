@@ -110,7 +110,7 @@ import {
   type MediaItem,
 } from "@shared/schema";
 import { useToast } from "@/hooks/use-toast";
-import { useLanguage, tx } from "@/i18n";
+import { useLanguage, tx, pName } from "@/i18n";
 import {
   COLOR_FAMILIES,
   type ColorFamily,
@@ -1528,6 +1528,9 @@ export default function Products() {
   const [nameEditPopup, setNameEditPopup] = useState<{
     productId: number;
     saving: boolean;
+    /** Which name is being edited: the product's own (Arabic) name, or its English name. */
+    field: "name" | "nameEn";
+    arabicName: string;
   } | null>(null);
   const [nameEditValue, setNameEditValue] = useState("");
   const [priceEditPopup, setPriceEditPopup] = useState<{
@@ -2058,6 +2061,7 @@ export default function Products() {
     const productBarcode = String((p as any).barcode || "").toLowerCase();
     return (
       p.name.toLowerCase().includes(q) ||
+      ((p as any).nameEn || "").toLowerCase().includes(q) ||
       (p.brand || "").toLowerCase().includes(q) ||
       (p.colors || []).some((c) => c.toLowerCase().includes(q)) ||
       productBarcode.includes(q) ||
@@ -2174,6 +2178,7 @@ export default function Products() {
       const productBarcode = String((p as any).barcode || "").toLowerCase();
       return (
         p.name.toLowerCase().includes(q) ||
+        ((p as any).nameEn || "").toLowerCase().includes(q) ||
         (p.brand || "").toLowerCase().includes(q) ||
         (p.colors || []).some((c) => c.toLowerCase().includes(q)) ||
         productBarcode.includes(q) ||
@@ -2754,14 +2759,18 @@ export default function Products() {
     }
   };
 
+  // The name shown in the list is the one that gets edited: in English that is the
+  // product's English name, in Arabic its own name.
   const openNameEditPopup = (
     e: React.MouseEvent,
     productId: number,
     name: string,
+    nameEn?: string | null,
   ) => {
     e.stopPropagation();
-    setNameEditValue(name);
-    setNameEditPopup({ productId, saving: false });
+    const field = language === "en" ? "nameEn" : "name";
+    setNameEditValue(field === "nameEn" ? (nameEn || "").trim() : name);
+    setNameEditPopup({ productId, saving: false, field, arabicName: name });
   };
 
   const saveNameEditPopup = async () => {
@@ -2772,7 +2781,7 @@ export default function Products() {
     try {
       await updateProduct.mutateAsync({
         id: nameEditPopup.productId,
-        name,
+        [nameEditPopup.field]: name,
       } as any);
       toast({ title: language === "ar" ? "تم تحديث الاسم" : "Name updated" });
       setNameEditPopup(null);
@@ -4010,7 +4019,7 @@ export default function Products() {
         description:
           language === "ar"
             ? `نسخة من "${p.name}" تم إنشاؤها`
-            : `A copy of "${p.name}" was created`,
+            : `A copy of "${pName(p)}" was created`,
       });
     } catch (err: any) {
       toast({
@@ -5011,7 +5020,7 @@ export default function Products() {
                                   return next;
                                 })
                               }
-                              aria-label={`${language === "ar" ? "تحديد" : "Select"} ${p.name}`}
+                              aria-label={`${language === "ar" ? "تحديد" : "Select"} ${pName(p)}`}
                             />
                           </td>
 
@@ -5020,7 +5029,7 @@ export default function Products() {
                               type="button"
                               disabled={!thumb}
                               onClick={() => {
-                                if (imgs.length) setPhotoPreview({ images: imgs, name: p.name, idx: 0 });
+                                if (imgs.length) setPhotoPreview({ images: imgs, name: pName(p), idx: 0 });
                               }}
                               className="relative block w-11 h-14 rounded-md overflow-hidden border border-border bg-secondary group disabled:cursor-default"
                               title={language === "ar" ? "عرض جميع الصور" : "View all photos"}
@@ -5029,7 +5038,7 @@ export default function Products() {
                               {thumb ? (
                                 <img
                                   src={optimizeCloudinaryUrl(thumb, 120) || thumb}
-                                  alt={p.name}
+                                  alt={pName(p)}
                                   width={44}
                                   height={56}
                                   loading="lazy"
@@ -5052,7 +5061,7 @@ export default function Products() {
 
                           <td className="px-3 py-2.5 align-middle">
                             <div className="font-semibold text-foreground leading-snug line-clamp-2">
-                              {p.name}
+                              {pName(p)}
                             </div>
                             <div className="mt-1 text-[10px] text-muted-foreground font-mono">
                               #{String(p.id).padStart(4, "0")}
@@ -5146,7 +5155,7 @@ export default function Products() {
                               {imgs.length > 0 && (
                                 <button
                                   type="button"
-                                  onClick={() => setPhotoPreview({ images: imgs, name: p.name, idx: 0 })}
+                                  onClick={() => setPhotoPreview({ images: imgs, name: pName(p), idx: 0 })}
                                   className="w-7 h-7 rounded-md inline-flex items-center justify-center text-muted-foreground hover:text-primary hover:bg-secondary transition-colors"
                                   title={language === "ar" ? "عرض الصور" : "View photos"}
                                 >
@@ -6663,7 +6672,7 @@ export default function Products() {
           </DialogHeader>
           <div className="space-y-1.5 mt-1">
             <label className="text-xs font-medium text-muted-foreground">
-              {language === "ar" ? "اسم المنتج" : "Product Name"}
+              {nameEditPopup?.field === "nameEn" ? "English name" : language === "ar" ? "اسم المنتج" : "Product Name"}
             </label>
             <input
               type="text"
@@ -6673,6 +6682,11 @@ export default function Products() {
               className="w-full h-9 px-3 border border-border rounded bg-background text-sm focus:outline-none focus:ring-1 focus:ring-primary"
               autoFocus
             />
+            {nameEditPopup?.field === "nameEn" && nameEditPopup.arabicName && (
+              <p className="text-[11px] text-muted-foreground" dir="auto" data-testid="text-name-edit-arabic">
+                Arabic name: {nameEditPopup.arabicName}
+              </p>
+            )}
           </div>
           <div className="flex gap-2 mt-4 justify-end">
             <Button variant="ghost" size="sm" className="rounded" onClick={() => setNameEditPopup(null)}>
@@ -7280,7 +7294,7 @@ export default function Products() {
                               if (imgs.length)
                                 setPhotoPreview({
                                   images: imgs,
-                                  name: p.name,
+                                  name: pName(p),
                                   idx: 0,
                                 });
                             }}
@@ -7290,7 +7304,7 @@ export default function Products() {
                           >
                             <img
                               src={optimizeCloudinaryUrl(p.mainImage, 120) || p.mainImage}
-                              alt={p.name}
+                              alt={pName(p)}
                               width={48}
                               height={64}
                               loading="lazy"
@@ -7311,10 +7325,10 @@ export default function Products() {
                       </TableCell>
                       <TableCell
                         className="font-medium cursor-pointer hover:text-primary hover:underline underline-offset-2 transition-colors"
-                        onClick={(e) => openNameEditPopup(e, p.id, p.name)}
+                        onClick={(e) => openNameEditPopup(e, p.id, p.name, (p as any).nameEn)}
                         title={language === "ar" ? "انقر للتعديل" : "Click to edit"}
                       >
-                        {p.name}
+                        {pName(p)}
                       </TableCell>
                       <TableCell
                         className="cursor-pointer"
@@ -7598,7 +7612,7 @@ export default function Products() {
                           if (imgs.length)
                             setPhotoPreview({
                               images: imgs,
-                              name: p.name,
+                              name: pName(p),
                               idx: 0,
                             });
                         }}
@@ -7607,7 +7621,7 @@ export default function Products() {
                       >
                         <img
                           src={optimizeCloudinaryUrl(p.mainImage, 160) || p.mainImage}
-                          alt={p.name}
+                          alt={pName(p)}
                           width={64}
                           height={80}
                           loading="lazy"
@@ -7625,10 +7639,10 @@ export default function Products() {
                       </span>
                       <p
                         className="font-semibold text-sm truncate cursor-pointer hover:text-primary hover:underline underline-offset-2 transition-colors"
-                        onClick={(e) => openNameEditPopup(e, p.id, p.name)}
+                        onClick={(e) => openNameEditPopup(e, p.id, p.name, (p as any).nameEn)}
                         title={language === "ar" ? "انقر للتعديل" : "Click to edit"}
                       >
-                        {p.name}
+                        {pName(p)}
                       </p>
                       {(() => {
                         const cat = categories?.find(

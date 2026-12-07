@@ -1,3 +1,4 @@
+import { itemName, productLabel } from "@/lib/productNames";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Clapperboard, Download, Film, Loader2, Trash2, Upload } from "lucide-react";
@@ -250,7 +251,7 @@ export function ProductVideoDialog({
                         <li key={product.id} className="flex items-center gap-3 p-2.5" data-testid={`row-video-product-${product.id}`}>
                           <img src={variants[on[0] ?? 0]?.image || product.mainImage} alt="" className="h-14 w-11 shrink-0 rounded-md bg-muted object-cover" />
                           <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm font-medium">{isAr ? product.nameAr || product.name : product.name}</p>
+                            <p className="truncate text-sm font-medium">{isAr ? product.nameAr || product.name : productLabel(product)}</p>
                             <div className="mt-1.5 flex flex-wrap gap-1.5">
                               {variants.map((variant) => {
                                 const active = on.includes(variant.index);

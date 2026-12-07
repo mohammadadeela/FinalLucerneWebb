@@ -1,5 +1,6 @@
 // Shared building blocks of the two AI Studio pages: the product and colour picker, the
 // settings controls, the job list and the library cards.
+import { itemName, productLabel } from "@/lib/productNames";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AlertCircle, Check, Clock, Film, Loader2, Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -158,7 +159,7 @@ export function ProductPicker({
       if (videoFilter === "with" && !variants.some((v) => v.video)) return false;
       if (!needle) return true;
       return (
-        String(product.name || "").toLowerCase().includes(needle) ||
+        String(product.name || "").toLowerCase().includes(needle) || String((product as any).nameEn || "").toLowerCase().includes(needle) ||
         String(product.barcode || "").toLowerCase().includes(needle) ||
         String(product.id) === needle
       );
@@ -291,7 +292,7 @@ export function ProductPicker({
               </button>
               <div className="min-w-0 flex-1">
                 <button type="button" onClick={() => toggleProduct(product, variants)} className="block max-w-full truncate text-start text-sm font-medium text-foreground">
-                  {product.name}
+                  {productLabel(product)}
                 </button>
                 <div className="mt-1 flex flex-wrap gap-1">
                   {variants.map((variant) => {

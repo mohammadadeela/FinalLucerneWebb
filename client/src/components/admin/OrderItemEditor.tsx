@@ -1,3 +1,4 @@
+import { itemName, productLabel } from "@/lib/productNames";
 import { useEffect, useMemo, useState } from "react";
 import { useProducts } from "@/hooks/use-products";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -70,7 +71,7 @@ export function OrderItemEditor({
     const q = search.trim().toLowerCase();
     if (!q) return products as any[];
     return (products as any[]).filter((p) => {
-      const name = (p.name || "").toLowerCase();
+      const name = `${p.name || ""} ${(p as any).nameEn || ""}`.toLowerCase();
       const barcode = (p.barcode || "").toLowerCase();
       const id = String(p.id ?? "");
       return name.includes(q) || barcode.includes(q) || id.includes(q);
@@ -186,7 +187,7 @@ export function OrderItemEditor({
                           </div>
                         )}
                         <div className="flex-1 min-w-0">
-                          <p className="text-sm font-medium truncate">{p.name}</p>
+                          <p className="text-sm font-medium truncate">{productLabel(p)}</p>
                           <p className="text-xs text-muted-foreground ltr-num">₪{price.toFixed(2)}</p>
                         </div>
                       </button>
@@ -224,7 +225,7 @@ export function OrderItemEditor({
                 </div>
               )}
               <div className="min-w-0">
-                <p className="text-sm font-semibold truncate">{selectedProduct.name}</p>
+                <p className="text-sm font-semibold truncate">{productLabel(selectedProduct)}</p>
                 <p className="text-xs text-muted-foreground ltr-num">
                   ₪{(selectedProduct.discountPrice ? parseFloat(selectedProduct.discountPrice) : parseFloat(selectedProduct.price)).toFixed(2)}
                 </p>
