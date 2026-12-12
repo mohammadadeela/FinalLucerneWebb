@@ -1,7 +1,7 @@
 import { users, categories, subcategories, products, orders, orderItems, wishlist, cartItems, reviews, discountCodes, siteSettings, posOrders, productEvents, exchangeRequests, notifications, productGroups, type User, type InsertUser, type Category, type InsertCategory, type Subcategory, type InsertSubcategory, type Product, type InsertProduct, type ColorVariant, type Order, type InsertOrder, type OrderItem, type InsertOrderItem, type Wishlist, type InsertWishlist, type CartItemRow, type InsertCartItem, type Review, type InsertReview, type DiscountCode, type InsertDiscountCode, type SiteSetting, type PosOrder, type InsertPosOrder, type InsertProductEvent, type ExchangeRequest, type InsertExchangeRequest, type Notification, type InsertNotification, type ProductGroup } from "@shared/schema";
 import { db } from "./db";
 import { pickBestSellers, pickNewSeason } from "./home-rows";
-import { eq, desc, and, sql, inArray, ne, gte } from "drizzle-orm";
+import { eq, desc, and, or, sql, inArray, ne, gte } from "drizzle-orm";
 
 function quotePgIdentifier(value: string): string {
   return `"${String(value).replace(/"/g, '""')}"`;
@@ -589,11 +589,23 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getProducts(categoryIds?: number[]): Promise<Product[]> {
-    const rows = categoryIds && categoryIds.length > 0
-      ? await db.select().from(products)
-          .where(inArray(products.categoryId, categoryIds))
-          .orderBy(desc(products.createdAt))
-      : await db.select().from(products).orderBy(desc(products.createdAt));
+    let rows;
+    if (categoryIds && categoryIds.length > 0) {
+      // A product belongs to a category through its main category and also through any of
+      // its subcategories, so one put in a subcategory is always on that category's page.
+      const subIds = (await db.select({ id: subcategories.id }).from(subcategories)
+        .where(inArray(subcategories.categoryId, categoryIds))).map((row) => Number(row.id));
+      const inCategory = subIds.length > 0
+        ? or(
+            inArray(products.categoryId, categoryIds),
+            inArray(products.subcategoryId, subIds),
+            sql`${products.subcategoryIds} && ARRAY[${sql.join(subIds.map((id) => sql`${id}`), sql`, `)}]::integer[]`,
+          )
+        : inArray(products.categoryId, categoryIds);
+      rows = await db.select().from(products).where(inCategory).orderBy(desc(products.createdAt));
+    } else {
+      rows = await db.select().from(products).orderBy(desc(products.createdAt));
+    }
     return rows.map((product) => sanitizeProductMedia(product as any) as Product);
   }
 

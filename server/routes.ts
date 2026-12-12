@@ -38,6 +38,7 @@ import { getDataset, buildAnalyticsResponse, buildInventoryResponse, buildCatego
 import { getEnvEmployees } from "./staff-env";
 import { auditMiddleware, registerAuditRoutes } from "./audit";
 import { adminUndoMiddleware, registerAdminUndoRoutes } from "./adminUndo";
+import { resolveProductCategory, subcategoryMap } from "./productCategory";
 import { registerProductPhotoExportRoutes, trackAiProductPhoto, resolveOriginalAiSource } from "./photoExport";
 import { registerSocialImageRoutes } from "./socialImage";
 import {
@@ -533,7 +534,17 @@ function normalizeColorVariantsPayload(value: unknown): any[] {
   });
 }
 
-async function normalizeSubcategoryIds(input: any): Promise<void> {
+type CategoryOptions = {
+  /** The product's saved main category, for an update that sends subcategories but no category. */
+  currentCategoryId?: number | null;
+  /**
+   * When subcategories come without a main category, take the main category from them
+   * (default). The bulk edit turns this off and decides per product instead.
+   */
+  deriveCategory?: boolean;
+};
+
+async function normalizeSubcategoryIds(input: any, options: CategoryOptions = {}): Promise<void> {
   if (!input) return;
 
   const issues: any[] = [];
@@ -557,7 +568,15 @@ async function normalizeSubcategoryIds(input: any): Promise<void> {
     }
   }
 
-  if (input.categoryId === null) {
+  // Subcategories given without a main category: the main category is taken from them
+  // below, so the product shows on its category page instead of being lost.
+  const givenSubcategoryIds: number[] = subcategoryIds !== undefined
+    ? subcategoryIds
+    : typeof input.subcategoryId === "number" ? [input.subcategoryId] : [];
+  const deriveCategory = options.deriveCategory !== false && input.categoryId == null && givenSubcategoryIds.length > 0;
+  const categoryWasSent = input.categoryId !== undefined;
+
+  if (input.categoryId === null && !deriveCategory) {
     input.subcategoryId = null;
     input.subcategoryIds = [];
     return;
@@ -607,9 +626,22 @@ async function normalizeSubcategoryIds(input: any): Promise<void> {
   } else if (input.subcategoryId !== undefined) {
     input.subcategoryIds = input.subcategoryId ? [Number(input.subcategoryId)] : [];
   }
+
+  if (deriveCategory) {
+    // An update that sends no category keeps the saved one when a subcategory belongs to it.
+    const resolved = resolveProductCategory(
+      categoryWasSent ? null : options.currentCategoryId,
+      input.subcategoryIds,
+      input.subcategoryIds,
+      subcategoryMap(allSubcategories as any[]),
+    );
+    input.categoryId = resolved.categoryId;
+    input.subcategoryIds = resolved.subcategoryIds;
+    input.subcategoryId = resolved.subcategoryId;
+  }
 }
 
-async function normalizeProductPayload(input: any, options: { partial?: boolean } = {}): Promise<any> {
+async function normalizeProductPayload(input: any, options: { partial?: boolean } & CategoryOptions = {}): Promise<any> {
   const clean = { ...input };
   for (const f of ["price", "costPrice", "discountPrice"]) {
     if (clean[f] !== undefined && clean[f] !== null && typeof clean[f] !== "string") clean[f] = String(clean[f]);
@@ -672,7 +704,7 @@ async function normalizeProductPayload(input: any, options: { partial?: boolean 
     throw new ProductRequestError("Product image or video poster is required", [{ field: "mainImage", message: "Required" }]);
   }
 
-  await normalizeSubcategoryIds(clean);
+  await normalizeSubcategoryIds(clean, options);
   return clean;
 }
 
@@ -2411,7 +2443,13 @@ Sitemap: ${SITE_URL}/sitemap.xml
       if (!Number.isInteger(productId) || productId <= 0) {
         return failureResponse(res, 400, "Invalid product ID");
       }
-      const cleanInput = await normalizeProductPayload(req.body, { partial: true });
+      // Subcategories sent without a category keep the product's saved category when they belong to it.
+      const body = req.body || {};
+      const sendsSubcategories = body.subcategoryIds !== undefined || body.subcategoryId !== undefined;
+      const currentCategoryId = sendsSubcategories && body.categoryId === undefined
+        ? ((await storage.getProduct(productId))?.categoryId ?? null)
+        : undefined;
+      const cleanInput = await normalizeProductPayload(req.body, { partial: true, currentCategoryId });
       // The cost of a saved product changes only together with the cost password; otherwise
       // the saved cost is left as it is (the pages no longer receive it, so they send none).
       if (cleanInput.costPrice !== undefined && !mayChangeCost(req)) delete cleanInput.costPrice;
@@ -2543,8 +2581,9 @@ Sitemap: ${SITE_URL}/sitemap.xml
       if (Object.keys(cleanUpdates).length === 0 && !regenerateBarcode) {
         return failureResponse(res, 400, "No valid fields to update");
       }
+      // The main category is decided per product below, so it is not derived here.
       const normalizedUpdates = Object.keys(cleanUpdates).length > 0
-        ? await normalizeProductPayload(cleanUpdates, { partial: true })
+        ? await normalizeProductPayload(cleanUpdates, { partial: true, deriveCategory: false })
         : {};
       // Numeric-only barcode (no letter prefix) so it prints/scans cleanly
       // on any standard barcode scanner or label. Format: 8-digit timestamp
@@ -2558,10 +2597,17 @@ Sitemap: ${SITE_URL}/sitemap.xml
         keepExistingSubcategories === true &&
         Array.isArray(normalizedUpdates.subcategoryIds) &&
         normalizedUpdates.subcategoryIds.length > 0;
+      // Subcategories chosen without a main category: each product gets the main category of
+      // its subcategories (its own one is kept when a chosen subcategory belongs to it), so it
+      // is listed on that category's page and under the subcategory there.
+      const chosenSubcategoryIds: number[] = Array.isArray(normalizedUpdates.subcategoryIds) ? normalizedUpdates.subcategoryIds : [];
+      const deriveCategory = chosenSubcategoryIds.length > 0 && normalizedUpdates.categoryId === undefined;
+      const subById = deriveCategory ? subcategoryMap(await storage.getSubcategories()) : null;
+      let categorySetCount = 0;
       await Promise.all(productIds.map(async (id) => {
         const rowUpdates = { ...normalizedUpdates };
+        const product = shouldKeepExistingSubcategories || deriveCategory ? await storage.getProduct(id) : undefined;
         if (shouldKeepExistingSubcategories) {
-          const product = await storage.getProduct(id);
           if (product) {
             const existingSubcategoryIds = [
               ...(Array.isArray(product.subcategoryIds)
@@ -2583,10 +2629,20 @@ Sitemap: ${SITE_URL}/sitemap.xml
             rowUpdates.subcategoryId = mergedSubcategoryIds[0] ?? null;
           }
         }
+        if (deriveCategory && subById && product) {
+          const resolved = resolveProductCategory(product.categoryId, rowUpdates.subcategoryIds, chosenSubcategoryIds, subById);
+          if (resolved.categoryId !== (product.categoryId ?? null)) {
+            rowUpdates.categoryId = resolved.categoryId;
+            categorySetCount++;
+          }
+          rowUpdates.subcategoryIds = resolved.subcategoryIds;
+          rowUpdates.subcategoryId = resolved.subcategoryId;
+        }
         if (regenerateBarcode) rowUpdates.barcode = genBarcode();
         return storage.updateProduct(id, rowUpdates as any);
       }));
-      return successResponse(res, { updated: productIds.length }, 200, { updated: productIds.length });
+      const result = { updated: productIds.length, categorySet: categorySetCount };
+      return successResponse(res, result, 200, result);
     } catch (err: any) {
       logProductError("products.bulk-edit", err, { payload: req.body, userId: (req.user as any)?.id });
       const status = err?.name === "ProductRequestError" || Array.isArray(err?.issues) ? 400 : 500;
@@ -7298,7 +7354,9 @@ Respond with ONLY valid JSON, no markdown, no extra text, in this exact shape:
         errors.push({ index: i, error: err.message });
       }
     }
-    return successResponse(res, { created: created.length, errors }, 200, { created: created.length, errors });
+    // The ids let the admin undo log take the whole publish back in one step.
+    const ids = created.map((product: any) => Number(product.id)).filter((id) => Number.isInteger(id) && id > 0);
+    return successResponse(res, { created: created.length, errors, ids }, 200, { created: created.length, errors });
   });
 
   // ── Products export (JSON backup) ─────────────────────────────────────────

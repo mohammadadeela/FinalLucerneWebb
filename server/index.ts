@@ -380,6 +380,24 @@ async function ensureProductSchemaAndLegacyData() {
       subcategory_ids = COALESCE(subcategory_ids, CASE WHEN subcategory_id IS NULL THEN '{}'::integer[] ELSE ARRAY[subcategory_id] END)
   `));
   await withRetry(() => db.execute(sql`CREATE INDEX IF NOT EXISTS idx_products_subcategory_ids_gin ON products USING GIN (subcategory_ids)`));
+  // Products that were given a subcategory but no main category (the bulk edit used to allow
+  // that) get the category of that subcategory, so they show on the shop's category page.
+  // Only an empty main category is filled in: a category the admin chose is never changed.
+  try {
+    const repaired = await withRetry(() => db.execute(sql`
+      UPDATE products p
+      SET category_id = s.category_id,
+          subcategory_id = COALESCE(p.subcategory_id, s.id)
+      FROM subcategories s
+      WHERE p.category_id IS NULL
+        AND s.id = COALESCE(p.subcategory_id, p.subcategory_ids[1])
+    `));
+    if (repaired.rowCount) {
+      console.log(`[startup] ${repaired.rowCount} product(s) without a main category got the category of their subcategory`);
+    }
+  } catch (err) {
+    console.error("[startup] could not fill in missing product categories:", err);
+  }
   await withRetry(() => db.execute(sql`CREATE INDEX IF NOT EXISTS idx_products_barcode ON products (barcode) WHERE barcode IS NOT NULL`));
 
   // POS exchange tracking: keeps a private per-invoice history of exactly

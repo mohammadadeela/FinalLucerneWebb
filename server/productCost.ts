@@ -1,4 +1,5 @@
 import type { Express, Request } from "express";
+import { createHash, timingSafeEqual } from "crypto";
 import { eq } from "drizzle-orm";
 import { db } from "./db";
 import { products } from "@shared/schema";
@@ -18,14 +19,16 @@ import { estimatedCostIls, fullCostIls, parseCostUsd } from "@shared/pricing";
  * 4. The backup and Excel files an admin downloads still hold the cost, so that restoring
  *    a backup loses nothing. They are sent without `hideCost`.
  *
- * The password is COST_PASSWORD in the server's .env; 4412 when that is not set.
+ * The password is COST_PASSWORD in the server's .env, and only there: the code holds none,
+ * since it is public on GitHub. While COST_PASSWORD is not set, costs stay locked.
  */
-const costPassword = () => (process.env.COST_PASSWORD || "").trim() || "4412";
+const costPassword = () => (process.env.COST_PASSWORD || "").trim();
 
-// This code is public on GitHub, so the fallback above protects nothing: say so at every start.
-if (!(process.env.COST_PASSWORD || "").trim()) {
-  console.warn("[security] COST_PASSWORD is not set: the cost password is the default one written in the public code. Set COST_PASSWORD in the server .env.");
+if (!costPassword()) {
+  console.warn("[security] COST_PASSWORD is not set in the server .env: product costs stay locked until it is set.");
 }
+
+const digest = (text: string) => createHash("sha256").update(text).digest();
 
 /** JSON replacer for every `res.json`: the cost never leaves in an ordinary answer. */
 export function hideCost(key: string, value: unknown) {
@@ -48,9 +51,11 @@ function waitSeconds(userId: number, now = Date.now()): number {
   return Math.ceil((entry.until - now) / 1000);
 }
 
-function checkPassword(userId: number, given: unknown): "ok" | "wrong" | "wait" {
+function checkPassword(userId: number, given: unknown): "ok" | "wrong" | "wait" | "unset" {
+  const expected = costPassword();
+  if (!expected) return "unset";
   if (waitSeconds(userId) > 0) return "wait";
-  if (typeof given === "string" && given.trim() === costPassword()) {
+  if (typeof given === "string" && timingSafeEqual(digest(given.trim()), digest(expected))) {
     wrongTries.delete(userId);
     return "ok";
   }
@@ -83,6 +88,9 @@ export function registerProductCostRoutes(app: Express) {
     res.setHeader("Cache-Control", "no-store");
     const userId = Number((req.user as any).id);
     const check = checkPassword(userId, req.body?.password);
+    if (check === "unset") {
+      return res.status(503).json({ success: false, message: "cost_password_not_set" });
+    }
     if (check === "wait") {
       return res.status(429).json({ success: false, message: "Too many wrong tries", retryInSeconds: waitSeconds(userId) });
     }

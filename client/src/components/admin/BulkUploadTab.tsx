@@ -1808,8 +1808,7 @@ export function BulkUploadTab() {
     }
   };
 
-  // Apply the admin's chosen category template to ALL review cards only
-  // when they click Apply to All. Per-product edits remain independent otherwise.
+  // Apply the admin's chosen category template to ALL review cards when they click Apply to All.
   const applyGlobalCategory = () =>
     setGeneratedProducts(prev =>
       prev.map(p => {
@@ -1817,6 +1816,34 @@ export function BulkUploadTab() {
           .map(v => ({ ...v, sizeRows: getSizesForCategory(globalCategory) }));
         return { ...p, categoryId: globalCategory, subcategoryId: globalSubcategory, variants };
       }));
+
+  /**
+   * A product moved to another category takes that category's sizes, like Apply to All does.
+   * With `keepSizes`, a colour that already has sizes keeps them and only empty ones are filled.
+   */
+  const withCategory = (p: GeneratedProduct, categoryId: string, subcategoryId: string, keepSizes = false): GeneratedProduct => {
+    const template = getSizesForCategory(categoryId);
+    const variants = (p.variants.length ? p.variants : [{ ...makeVariant("#000000", categoryId, template), mainImage: p.imageUrl }])
+      .map(v => ({ ...v, sizeRows: keepSizes && v.sizeRows.length ? v.sizeRows : copySizeRows(template) }));
+    return { ...p, categoryId, subcategoryId, variants };
+  };
+
+  // In the last step, choosing in the "Apply … to All" bar applies at once. It used to wait for a
+  // separate click on Apply to All, so products were published without the category the bar showed.
+  // Products already in the chosen category keep their own subcategory and sizes.
+  const changeGlobalCategoryForAll = (categoryId: string) => {
+    setGlobalCategory(categoryId);
+    setGlobalSubcategory("");
+    if (!categoryId) return;
+    setGeneratedProducts(prev => prev.map(p =>
+      String(p.categoryId) === String(categoryId) ? p : withCategory(p, categoryId, "")));
+  };
+  const changeGlobalSubcategoryForAll = (subcategoryId: string) => {
+    setGlobalSubcategory(subcategoryId);
+    if (!subcategoryId || !globalCategory) return;
+    setGeneratedProducts(prev => prev.map(p =>
+      String(p.categoryId) === String(globalCategory) ? { ...p, subcategoryId } : p));
+  };
 
   const applyGlobalPrice = () => {
     const price = globalPrice.trim();
@@ -1841,7 +1868,13 @@ export function BulkUploadTab() {
   };
 
   const handlePublish = async () => {
-    const toPublish = generatedProducts.filter(p => p.name && p.price);
+    // A product still without a category is published in the category chosen in the bar
+    // (set in the first or the last step), never silently without one.
+    const ready = globalCategory && generatedProducts.some(p => !p.categoryId)
+      ? generatedProducts.map(p => (p.categoryId ? p : withCategory(p, globalCategory, globalSubcategory, true)))
+      : generatedProducts;
+    if (ready !== generatedProducts) setGeneratedProducts(ready);
+    const toPublish = ready.filter(p => p.name && p.price);
     if (!toPublish.length) {
       toast({ title: "Nothing to publish", description: "Fill in name & price for each product.", variant: "destructive" }); return;
     }
@@ -2505,13 +2538,14 @@ export function BulkUploadTab() {
             </div>
           )}
 
-          {/* Apply category to all */}
+          {/* Apply category to all: choosing here applies to every product at once */}
           <div className="bg-card border border-border rounded-xl p-4 flex flex-col sm:flex-row gap-3 items-end">
             <div className="flex-1 grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label className="text-xs">Apply Category to All</Label>
                 <select className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
-                  value={globalCategory} onChange={e => { setGlobalCategory(e.target.value); setGlobalSubcategory(""); }}>
+                  value={globalCategory} onChange={e => changeGlobalCategoryForAll(e.target.value)}
+                  data-testid="select-bulk-category-all">
                   <option value="">None</option>
                   {(categories as any[]).map(c => <option key={c.id} value={c.id}>{catLabel(c)}</option>)}
                 </select>
@@ -2519,7 +2553,8 @@ export function BulkUploadTab() {
               <div className="space-y-1.5">
                 <Label className="text-xs">Apply Subcategory to All</Label>
                 <select className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm disabled:opacity-50"
-                  value={globalSubcategory} onChange={e => setGlobalSubcategory(e.target.value)} disabled={!globalCategory}>
+                  value={globalSubcategory} onChange={e => changeGlobalSubcategoryForAll(e.target.value)} disabled={!globalCategory}
+                  data-testid="select-bulk-subcategory-all">
                   <option value="">None</option>
                   {filteredSubs.map((s:any) => <option key={s.id} value={s.id}>{subLabel(s)}</option>)}
                 </select>
@@ -2529,6 +2564,23 @@ export function BulkUploadTab() {
               <FolderOpen className="w-3.5 h-3.5" /> Apply to All
             </Button>
           </div>
+          {(() => {
+            // Products without a category never show in a shop section, so this is said before publishing.
+            const missing = globalCategory ? 0 : generatedProducts.filter(p => !p.categoryId).length;
+            if (!missing) return null;
+            return (
+              <div className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-800 dark:border-amber-800/50 dark:bg-amber-950/20 dark:text-amber-300"
+                data-testid="text-bulk-missing-category">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>
+                  {tx(
+                    `${missing} منتج بدون فئة، ولن يظهر في أي قسم من أقسام المتجر. اختر الفئة من «Apply Category to All» أعلاه، أو من بطاقة المنتج.`,
+                    `${missing} product(s) have no category, so they won't show in any shop section. Choose one in "Apply Category to All" above, or on the product's card.`,
+                  )}
+                </span>
+              </div>
+            );
+          })()}
           {globalCategory && (
             <CategorySizeEditor
               categoryId={globalCategory}

@@ -4190,7 +4190,7 @@ export default function Products() {
         }),
       });
       if (!res.ok) throw new Error((await res.json()).message);
-      const { updated } = await res.json();
+      const { updated, categorySet } = await res.json();
       import("@/lib/queryClient").then(({ queryClient }) => {
         queryClient.invalidateQueries({ queryKey: ["/api/products"] });
         queryClient.invalidateQueries({
@@ -4202,6 +4202,14 @@ export default function Products() {
           language === "ar"
             ? `تم تعديل ${updated} منتج`
             : `${updated} product(s) updated`,
+        ...(categorySet > 0
+          ? {
+              description:
+                language === "ar"
+                  ? `${categorySet} منتج وُضع في الفئة الرئيسية لفئته الفرعية تلقائياً.`
+                  : `${categorySet} product(s) were put in their subcategory's main category automatically.`,
+            }
+          : {}),
       });
       setIsBulkEditOpen(false);
       setBulkEditFields({ name: "", nameAr: "", price: "", discountPrice: "", categoryId: "", subcategoryIds: [], clearSubcategories: false, keepExistingSubcategories: false });
@@ -7071,7 +7079,19 @@ export default function Products() {
                     </div>
                   );
                 }
+                // With no category chosen, every subcategory is listed: each shows its main
+                // category, which the products are put in automatically on save.
+                const parentName = (s: any) => {
+                  const parent = (categories || []).find((c: any) => Number(c.id) === Number(s.categoryId));
+                  return parent ? (language === "ar" ? parent.nameAr || parent.name : parent.name) : "";
+                };
+                const autoParents = !bulkEditFields.categoryId
+                  ? Array.from(new Set(
+                      subs.filter((s: any) => bulkEditFields.subcategoryIds.includes(s.id)).map(parentName).filter(Boolean),
+                    ))
+                  : [];
                 return (
+                  <>
                   <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto rounded-md border border-input bg-background p-2">
                     {subs.map((s: any) => {
                       const isOn = bulkEditFields.subcategoryIds.includes(s.id);
@@ -7095,10 +7115,21 @@ export default function Products() {
                           }`}
                         >
                           {tx(s.nameAr ? `${s.nameAr} / ${s.name}` : s.name, s.name)}
+                          {!bulkEditFields.categoryId && parentName(s) && (
+                            <span className={isOn ? "opacity-80" : "text-muted-foreground"}> · {parentName(s)}</span>
+                          )}
                         </button>
                       );
                     })}
                   </div>
+                  {autoParents.length > 0 && (
+                    <p className="text-[11px] leading-snug text-muted-foreground" data-testid="text-bulk-auto-category">
+                      {language === "ar"
+                        ? `بدون اختيار فئة رئيسية، توضع المنتجات تلقائياً في الفئة الرئيسية: ${autoParents.join("، ")}`
+                        : `With no main category chosen, the products are put in this main category automatically: ${autoParents.join(", ")}`}
+                    </p>
+                  )}
+                  </>
                 );
               })()}
               <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer select-none pt-0.5">

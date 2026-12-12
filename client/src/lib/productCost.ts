@@ -9,7 +9,7 @@ export type SavedCost = {
 
 export type CostAnswer =
   | { cost: SavedCost }
-  | { problem: "wrong" | "wait" | "failed" | "offline"; minutes?: number };
+  | { problem: "wrong" | "wait" | "unset" | "failed" | "offline"; minutes?: number };
 
 /** Asks the server for one product's cost. It answers only an admin who typed the cost password. */
 export async function openProductCost(productId: number, password: string): Promise<CostAnswer> {
@@ -25,6 +25,7 @@ export async function openProductCost(productId: number, password: string): Prom
     if (res.status === 429) {
       return { problem: "wait", minutes: Math.max(1, Math.ceil((Number(body?.retryInSeconds) || 60) / 60)) };
     }
+    if (body?.message === "cost_password_not_set") return { problem: "unset" };
     return { problem: res.status === 403 ? "wrong" : "failed" };
   } catch {
     return { problem: "offline" };
@@ -35,6 +36,11 @@ export function costProblemText(answer: { problem: string; minutes?: number }, a
   if (answer.problem === "wrong") return ar ? "كلمة السر غير صحيحة" : "Wrong password";
   if (answer.problem === "wait") {
     return ar ? `محاولات كثيرة. جرّب بعد ${answer.minutes} دقيقة` : `Too many tries. Try again in ${answer.minutes} min`;
+  }
+  if (answer.problem === "unset") {
+    return ar
+      ? "كلمة سر التكلفة غير مضبوطة على السيرفر: أضف COST_PASSWORD إلى ملف ‎.env ثم أعد تشغيل الموقع"
+      : "The cost password isn't set on the server: add COST_PASSWORD to the .env file, then restart the site";
   }
   if (answer.problem === "offline") return ar ? "تعذّر الاتصال" : "Connection problem";
   return ar ? "تعذّر فتح التكلفة" : "Couldn't open the cost";

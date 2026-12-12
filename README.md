@@ -164,7 +164,7 @@ EMPLOYEE2_NAME=xxx
 EMPLOYEE2_EMAIL=xxx
 EMPLOYEE2_PASSWORD=xxx
 
-# Optional: the password that opens a product's cost in the admin (4412 when not set)
+# The password that opens a product's cost in the admin. Required: the code holds no default, so costs stay locked until it is set
 COST_PASSWORD=xxx
 
 # Firebase

@@ -286,8 +286,9 @@ export default function AdminBulkUpload() {
             costPrice: p.costPrice || null,
             mainImage: p.imageUrl,
             images: [],
-            categoryId: p.categoryId || null,
-            subcategoryId: p.subcategoryId || null,
+            // A product left without a category takes the one chosen in the "Apply … to All" bar.
+            categoryId: p.categoryId || globalCategory || null,
+            subcategoryId: (p.categoryId ? p.subcategoryId : globalSubcategory) || null,
             colors: p.colors,
             stockQuantity: p.stockQuantity,
             isFeatured: p.isFeatured,

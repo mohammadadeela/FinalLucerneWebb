@@ -6,6 +6,19 @@ import { queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/i18n";
 
+type Change = {
+  field: string;
+  labelAr?: string;
+  labelEn?: string;
+  /** The product a change belongs to, when one action changed several products. */
+  item?: string;
+  itemEn?: string;
+  before: string | null;
+  after: string | null;
+  beforeEn?: string | null;
+  afterEn?: string | null;
+};
+
 type HistoryItem = {
   id: string | number;
   createdAt: string;
@@ -13,8 +26,10 @@ type HistoryItem = {
   entityType: "product" | "category" | "subcategory" | "setting";
   operation: "create" | "update" | "delete";
   entityName: string | null;
+  /** How many items the action touched (several for a bulk edit or a bulk publish). */
+  itemCount?: number;
   /** What changed: the old value and the new one, per field or setting. */
-  changes?: { field: string; before: string | null; after: string | null }[];
+  changes?: Change[];
 };
 
 const isImage = (v: string | null) => !!v && /^(https?:\/\/|\/)\S+$/.test(v) && (/\.(jpe?g|png|webp|gif|avif|svg)(\?|#|$)/i.test(v) || /\/media\/images\//.test(v));
@@ -51,7 +66,7 @@ export function AdminUndoButton() {
     setLoading(true);
     try {
       const response = await fetch("/api/admin/undo-history", { credentials: "include", cache: "no-store" });
-      if (!response.ok) throw new Error(ar ? "تعذر تحميل سجل التراجع" : "Could not load undo history");
+      if (!response.ok) throw new Error(ar ? "تعذّر تحميل سجل التراجع" : "Could not load undo history");
       const history = await response.json();
       setItems(Array.isArray(history) ? history : []);
     } catch (error: any) {
@@ -73,8 +88,12 @@ export function AdminUndoButton() {
         method: "POST",
         credentials: "include",
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.message || "Undo failed");
+      const data = await response.json().catch(() => ({}));
+      // The server explains why an undo can't be done, in both languages.
+      if (!response.ok) {
+        throw new Error((ar ? data.messageAr : data.message) || data.message
+          || (ar ? "تعذّر التراجع عن هذه العملية." : "This action couldn't be undone."));
+      }
       setConfirmId(null);
       await Promise.all([reload(), queryClient.invalidateQueries()]);
       toast({ title: ar ? "تم التراجع عن التعديل" : "Change successfully undone" });
@@ -89,7 +108,20 @@ export function AdminUndoButton() {
     }
   };
 
+  /** Several products in one action (a bulk edit or a bulk publish). */
+  const productCount = (item: HistoryItem): number => {
+    if (item.entityType !== "product") return 0;
+    const fromName = Number(String(item.entityName || "").match(/^(\d+) products$/)?.[1] || 0);
+    const count = Math.max(item.itemCount || 0, fromName);
+    return count > 1 ? count : 0;
+  };
+
   const actionLabel = (item: HistoryItem) => {
+    const many = productCount(item);
+    if (many) {
+      if (item.operation === "create") return ar ? `إضافة ${many} منتج` : `Added ${many} products`;
+      return ar ? `تعديل ${many} منتج` : `Edited ${many} products`;
+    }
     const target = item.entityType === "setting"
       ? (ar ? "إعدادات / محتوى" : "settings / content")
       : item.entityType === "product"
@@ -148,7 +180,12 @@ export function AdminUndoButton() {
               <div key={key} className={`border rounded-lg p-3 ${undone ? "opacity-60 bg-muted/20" : "bg-card"}`}>
                 <div className="flex gap-3 items-center justify-between">
                   <div className="min-w-0">
-                    <p className="font-medium text-sm">{actionLabel(item)} <span className="font-normal text-muted-foreground">· {item.entityName}</span></p>
+                    <p className="font-medium text-sm">
+                      {actionLabel(item)}
+                      {!productCount(item) && item.entityName && (
+                        <span className="font-normal text-muted-foreground"> · <bdi>{item.entityName}</bdi></span>
+                      )}
+                    </p>
                     <p className="text-xs text-muted-foreground mt-1">{dateLabel}</p>
                     {!!item.changes?.length && (
                       <button type="button" onClick={() => setDetailsId(detailsId === key ? null : key)} className="mt-1 text-xs font-semibold underline underline-offset-2" data-testid={`button-undo-details-${key}`}>
@@ -167,29 +204,37 @@ export function AdminUndoButton() {
                 </div>
                 {detailsId === key && !!item.changes?.length && (
                   <div className="mt-3 space-y-2 border-t pt-3" data-testid={`panel-undo-details-${key}`}>
-                    {item.changes.map((change) => (
-                      <div key={change.field} className="rounded-md bg-muted/40 p-2">
-                        <p className="mb-1.5 break-all text-[11px] font-semibold text-muted-foreground" dir="ltr">{change.field}</p>
-                        <div className="grid grid-cols-2 gap-2">
-                          <div>
-                            <p className="mb-1 text-[10px] font-bold text-muted-foreground">{ar ? "قبل" : "Before"}</p>
-                            <ChangeValue value={change.before} empty={ar ? "فارغ" : "empty"} />
-                          </div>
-                          <div>
-                            <p className="mb-1 text-[10px] font-bold text-muted-foreground">{ar ? "بعد" : "After"}</p>
-                            <ChangeValue value={change.after} empty={ar ? "فارغ" : "empty"} />
+                    {item.changes.map((change, index) => {
+                      const label = (ar ? change.labelAr : change.labelEn) || change.field;
+                      const before = ar ? change.before : (change.beforeEn !== undefined ? change.beforeEn : change.before);
+                      const after = ar ? change.after : (change.afterEn !== undefined ? change.afterEn : change.after);
+                      const itemLabel = ar ? change.item : (change.itemEn || change.item);
+                      return (
+                        <div key={`${change.item || ""}-${change.field}-${index}`} className="rounded-md bg-muted/40 p-2">
+                          <p className="mb-1.5 break-words text-[11px] font-semibold text-muted-foreground" dir="auto">
+                            {itemLabel ? <><bdi>{itemLabel}</bdi> · </> : null}{label}
+                          </p>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <p className="mb-1 text-[10px] font-bold text-muted-foreground">{ar ? "قبل" : "Before"}</p>
+                              <ChangeValue value={before} empty={ar ? "فارغ" : "empty"} />
+                            </div>
+                            <div>
+                              <p className="mb-1 text-[10px] font-bold text-muted-foreground">{ar ? "بعد" : "After"}</p>
+                              <ChangeValue value={after} empty={ar ? "فارغ" : "empty"} />
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
                 {confirming && !undone && (
                   <div className="mt-3 pt-3 border-t space-y-3">
                     <p className="flex items-start gap-2 text-xs text-amber-700 dark:text-amber-400">
                       <AlertTriangle className="w-4 h-4 shrink-0" />
-                      {ar ? "سيتم استرجاع البيانات السابقة فقط إذا لم تتغير منذ هذه العملية. قد لا يمكن عكس تغييرات لها طلبات أو مبيعات مرتبطة."
-                          : "Previous values will be restored only if nothing changed afterward. Actions involving later sales or dependencies may not be reversible."}
+                      {ar ? "يُرجع فقط ما غيّرته هذه العملية، ويترك المخزون وأي تعديل أحدث كما هو. إذا تغيّر الشيء نفسه مرة أخرى بعدها، سيظهر لك السبب ولن يتغيّر شيء."
+                          : "Puts back only what this action changed; stock and newer edits stay as they are. If the same thing changed again later, you'll see why and nothing is changed."}
                     </p>
                     <div className="flex gap-2 justify-end">
                       <Button variant="outline" size="sm" onClick={() => setConfirmId(null)} disabled={!!revertingId}>
@@ -207,8 +252,8 @@ export function AdminUndoButton() {
           })}
         </div>
         <p className="text-xs text-muted-foreground border-t pt-3">
-          {ar ? "يشمل إضافة وتعديل المنتجات والفئات، وكل تعديلات صفحة المحتوى والإعدادات (صور، فيديوهات، نصوص، أسعار التوصيل). لا يشمل الحذف أو الفواتير أو حركات مخزون المبيعات."
-              : "Covers product and category additions/edits and every content-page and settings edit (photos, videos, texts, delivery prices). Deletions, invoices, and sales stock movements are not reversible."}
+          {ar ? "يشمل إضافة وتعديل المنتجات والفئات (والتعديل الجماعي والنشر الجماعي من R2)، وكل تعديلات صفحة المحتوى والإعدادات (صور، فيديوهات، نصوص، أسعار التوصيل). لا يشمل الحذف أو الفواتير أو حركات مخزون المبيعات."
+              : "Covers product and category additions/edits (including bulk edits and bulk publishing from R2) and every content-page and settings edit (photos, videos, texts, delivery prices). Deletions, invoices, and sales stock movements are not reversible."}
         </p>
       </DialogContent>
     </Dialog>
