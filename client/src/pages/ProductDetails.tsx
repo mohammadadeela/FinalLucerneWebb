@@ -40,7 +40,6 @@ import { COLOR_FAMILIES, translateColorName } from "@/lib/colorFamilies";
 import { ProductCard } from "@/components/ui/ProductCard";
 import { ProductWatermark } from "@/components/ui/ProductWatermark";
 import { ProductNumber } from "@/components/ui/ProductNumber";
-import { AddToCartButton, nudgeSizes, type BuyState } from "@/components/product/AddToCartButton";
 import { useAutoplay } from "@/components/ui/AutoplayVideo";
 import {
 Dialog,
@@ -1822,23 +1821,6 @@ const canAdd = !isSoldOut && (hasSizes
 ? !!selectedSize && remainingStock > 0
 : remainingStock > 0);
 
-/* The main buy button and the phone buy bar share one state. */
-const hasPickableSize = hasSizes && sizes.some((s) => !(sizeInv[s] !== undefined && sizeInv[s] <= 0));
-const buyState: BuyState = isSoldOut
-? "soldout"
-: canAdd
-? "ready"
-: hasSizes && !selectedSize && hasPickableSize
-? "pick"
-: "unavailable";
-const unavailableLabel = isSoldOut
-? t.product.soldOut
-: cartQtyForThis > 0 && availableStock > 0 && remainingStock === 0
-? language === "ar"
-? `الحد الأقصى (${cartQtyForThis})`
-: `Max in cart (${cartQtyForThis})`
-: t.product.outOfStock;
-
 useEffect(() => {
 setSelectedSize("");
 setQuantity(1);
@@ -2110,8 +2092,7 @@ return null;
 
 const handleAddToCart = async () => {
 if (hasSizes && !selectedSize) {
-// No size yet: take her to the sizes (they pulse) instead of an error message.
-nudgeSizes();
+toast({ title: t.product.selectSize, variant: "destructive" });
 return;
 }
 if (hasMultipleColors && !activeVariant) {
@@ -2659,8 +2640,8 @@ data-testid="button-size-guide"
 </button>
 </div>
 </div>
-<div className="flex flex-wrap gap-3" data-size-group>
-{sizes.map((size, sizeIdx) => {
+<div className="flex flex-wrap gap-3">
+{sizes.map((size) => {
 const sizeQty =
 sizeInv[size] !== undefined ? sizeInv[size] : null;
 const isOOS = sizeQty !== null && sizeQty <= 0;
@@ -2689,7 +2670,6 @@ isOOS
 }`}
 data-testid={`button-size-${size}`}
 data-size={size}
-style={{ "--i": sizeIdx } as React.CSSProperties}
 >
 <span className="text-base leading-none">{size}</span>
 {isMySaved && (
@@ -2749,15 +2729,34 @@ data-testid="button-qty-plus"
 </div>
 )}
 
-<AddToCartButton
+<Button
 ref={buyButtonRef}
-state={buyState}
-pickLabel={t.product.selectSizeFirst}
-addLabel={t.product.addToCart}
-unavailableLabel={unavailableLabel}
-onPress={handleAddToCart}
-testId="button-add-to-cart"
-/>
+onClick={handleAddToCart}
+className="flex-1 h-14 rounded-full border-0 bg-[#E8257D] text-[15px] font-semibold text-white gap-2 shadow-lg shadow-[#E8257D]/25 transition-transform hover:bg-[#D11D6F] hover:scale-[1.01] active:scale-[0.98] disabled:bg-foreground/20 disabled:shadow-none"
+disabled={!canAdd}
+data-testid="button-add-to-cart"
+>
+{isSoldOut ? (
+t.product.soldOut
+) : canAdd ? (
+<>
+<ShoppingBag className="w-4 h-4 shrink-0" />
+{t.product.addToCart}
+</>
+) : hasSizes && !selectedSize ? (
+t.product.selectSize
+) : cartQtyForThis > 0 &&
+availableStock > 0 &&
+remainingStock === 0 ? (
+language === "ar" ? (
+`الحد الأقصى (${cartQtyForThis})`
+) : (
+`Max in cart (${cartQtyForThis})`
+)
+) : (
+t.product.outOfStock
+)}
+</Button>
 </div>
 
 <div className="flex items-center gap-2">
@@ -2899,15 +2898,23 @@ data-testid="bar-sticky-buy"
 {selectedSize && <span className="ms-1 rounded-full bg-secondary px-2 py-0.5 text-[11px] font-semibold">{selectedSize}</span>}
 </p>
 </div>
-<AddToCartButton
-variant="bar"
-state={buyState}
-pickLabel={t.product.selectSizeFirst}
-addLabel={t.product.addToCart}
-unavailableLabel={unavailableLabel}
-onPress={handleAddToCart}
-testId="button-sticky-add-to-cart"
-/>
+<button
+type="button"
+disabled={isSoldOut || (!canAdd && !(hasSizes && !selectedSize))}
+onClick={() => {
+if (hasSizes && !selectedSize) {
+// No size yet: take her to the sizes instead of failing silently.
+document.querySelector("[data-size]")?.scrollIntoView({ behavior: "smooth", block: "center" });
+return;
+}
+handleAddToCart();
+}}
+className="flex h-12 shrink-0 items-center justify-center gap-2 rounded-full bg-[#E8257D] px-6 text-[14.5px] font-semibold text-white shadow-lg shadow-[#E8257D]/25 transition-transform active:scale-[0.97] disabled:bg-foreground/20 disabled:shadow-none"
+data-testid="button-sticky-add-to-cart"
+>
+<ShoppingBag className="h-4 w-4 shrink-0" />
+{isSoldOut ? t.product.soldOut : hasSizes && !selectedSize ? t.product.selectSize : t.product.addToCart}
+</button>
 </div>
 )}
 
