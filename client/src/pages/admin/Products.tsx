@@ -3,7 +3,7 @@ import { downloadProductMedia, productVideoRefs } from "@/lib/productMediaDownlo
 import { ProductVideoDialog } from "@/components/admin/ProductVideoDialog";
 import { Switch } from "@/components/ui/switch";
 import { ProductDownloadMenu } from "@/components/admin/ProductDownloadMenu";
-import { useState, useRef, useEffect, useMemo } from "react";
+import { useState, useRef, useEffect, useMemo, useSyncExternalStore } from "react";
 import { getVideoPosterUrl, optimizeCloudinaryUrl } from "@/lib/utils";
 import { getOriginalProductPhoto } from "@/lib/productAiSource";
 import JsBarcode from "jsbarcode";
@@ -13,6 +13,7 @@ import { BulkUploadTab } from "@/components/admin/BulkUploadTab";
 import { ProductCostField } from "@/components/admin/ProductCostField";
 import { R2VideoPickerDialog, type R2Video } from "@/components/admin/R2VideoPicker";
 import { R2ImagePickerDialog, r2MediaKey, type R2Image } from "@/components/admin/R2ImagePicker";
+import { r2BulkDraft, r2DraftPendingCount } from "@/lib/r2BulkDraft";
 import {
   useProducts,
   useCreateProduct,
@@ -1374,7 +1375,31 @@ export default function Products() {
   const [subcategoryFilter, setSubcategoryFilter] = useState<number | "">(() => Number.isInteger(savedFilters.subcategoryFilter) && savedFilters.subcategoryFilter > 0 ? savedFilters.subcategoryFilter : "");
   const [showUncategorized, setShowUncategorized] = useState(() => savedFilters.showUncategorized === true);
   const [showNoSubcategory, setShowNoSubcategory] = useState(() => savedFilters.showNoSubcategory === true);
-  const [viewMode, setViewMode] = useState<"table" | "grid" | "bulk-upload">("table");
+  // The view is kept for this tab (?view=r2 opens the R2 upload), so a reload or a phone
+  // browser that drops the page comes back to the same place.
+  const [viewMode, setViewModeState] = useState<"table" | "grid" | "bulk-upload">(() => {
+    try {
+      if (new URLSearchParams(window.location.search).get("view") === "r2") {
+        sessionStorage.setItem("lucerne.admin.productsView", "bulk-upload");
+        return "bulk-upload";
+      }
+      const kept = sessionStorage.getItem("lucerne.admin.productsView");
+      if (kept === "grid" || kept === "bulk-upload") return kept;
+    } catch {
+      /* storage blocked: start on the table */
+    }
+    return "table";
+  });
+  const setViewMode = (mode: "table" | "grid" | "bulk-upload") => {
+    setViewModeState(mode);
+    try {
+      sessionStorage.setItem("lucerne.admin.productsView", mode);
+    } catch {
+      /* storage blocked */
+    }
+  };
+  // Saved R2 upload work (products and photos waiting for the AI), shown on its button.
+  const r2Saved = useSyncExternalStore(r2BulkDraft.subscribe, r2DraftPendingCount, r2DraftPendingCount);
   const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
   // Tracks the true (uploaded) pixel dimensions of each photo, read once the
   // thumbnail finishes loading, so we can flag ones too small to look sharp
@@ -4392,6 +4417,15 @@ export default function Products() {
           >
             {viewMode === "bulk-upload" ? <X className="w-4 h-4" /> : <CloudUpload className="w-4 h-4" />}
             {viewMode === "bulk-upload" ? (language === "ar" ? "إغلاق الرفع الجماعي" : "Close bulk upload") : (language === "ar" ? "رفع جماعي للصور" : "Bulk photo upload")}
+            {viewMode !== "bulk-upload" && r2Saved > 0 && (
+              <span
+                className="rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-bold leading-none text-primary-foreground"
+                title={language === "ar" ? "عمل محفوظ في الرفع الجماعي" : "Saved work in the bulk upload"}
+                data-testid="badge-r2-saved"
+              >
+                {r2Saved}
+              </span>
+            )}
           </Button>
             <Button
               onClick={openCreate}

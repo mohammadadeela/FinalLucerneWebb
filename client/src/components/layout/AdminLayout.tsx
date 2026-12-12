@@ -10,6 +10,7 @@ import { useLanguage } from "@/i18n";
 import { useState } from "react";
 import { useSiteSettings } from "@/hooks/use-site-settings";
 import { AdminUndoButton } from "@/components/admin/AdminUndoButton";
+import { R2UploadStatusPill } from "@/components/admin/R2UploadStatusPill";
 
 export function AdminLayout({
   children,
@@ -254,6 +255,8 @@ export function AdminLayout({
           {children}
         </div>
       </main>
+      {/* R2 uploads keep going on every admin page; this shows them and resumes any left from a closed page. */}
+      {isAdmin && <R2UploadStatusPill />}
     </div>
   );
 }

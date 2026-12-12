@@ -88,6 +88,8 @@ const ROUTE_ACTIONS: { re: RegExp; method?: string; action: string; entity?: str
 const IGNORED = [
   /^\/api\/cart/, /^\/api\/chat$/, /^\/api\/events\//, /^\/api\/upload/, /^\/api\/notifications/,
   /^\/api\/lahza/, /^\/api\/loyalty/, /^\/api\/exchange-requests$/, /^\/api\/reviews/, /^\/api\/wishlist/,
+  // Saved work in progress (the R2 upload), written every few seconds while the admin works.
+  /^\/api\/admin\/drafts\//,
   /^\/api\/auth\/(firebase|phone|twilio|wa-|send-signup|verify-signup|forgot|reset|verify-reset|register)/,
 ];
 

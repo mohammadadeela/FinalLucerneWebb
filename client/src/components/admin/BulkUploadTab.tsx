@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, useEffect, useMemo } from "react";
+import { useState, useRef, useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -51,7 +51,9 @@ import {
 } from "@/components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { cn, optimizeCloudinaryUrl } from "@/lib/utils";
-import { R2MediaUploader, type R2UploadedMedia } from "@/components/admin/R2MediaUploader";
+import { R2MediaUploader } from "@/components/admin/R2MediaUploader";
+import { useDraftState } from "@/lib/adminDraft";
+import { r2BulkDraft } from "@/lib/r2BulkDraft";
 import { FullCostIls, SuggestedPrice } from "@/components/admin/SuggestedPrice";
 import { VideoPreviewDialog } from "@/components/admin/R2VideoPicker";
 import { formulaPriceIls, parseCostUsd, suggestedPriceIls } from "@shared/pricing";
@@ -88,6 +90,54 @@ interface GeneratedProduct {
   styleKey?: string;
   extraImages?: string[];
   videoUrl?: string;
+}
+
+/**
+ * One AI run, saved as it goes: the photos asked for, the ones already answered, and their
+ * results. A run stopped half way (the page was left, the browser dropped it) goes on with
+ * the photos not answered yet; answered photos are never paid for twice.
+ */
+interface AiRun {
+  urls: string[];
+  done: string[];
+  raw: GeneratedProduct[];
+  autoGroup: boolean;
+}
+
+/* The AI run keeps going while the admin is on another page; a page that comes back sees it. */
+let aiLoopActive = false;
+const aiLoopListeners = new Set<() => void>();
+function setAiLoopActive(on: boolean) {
+  aiLoopActive = on;
+  aiLoopListeners.forEach((listener) => listener());
+}
+function useAiLoopActive(): boolean {
+  return useSyncExternalStore(
+    (listener) => {
+      aiLoopListeners.add(listener);
+      return () => aiLoopListeners.delete(listener);
+    },
+    () => aiLoopActive,
+    () => false,
+  );
+}
+
+/** Resolves once the page is in front and online again (a phone browser that was left). */
+function waitForConnection(): Promise<void> {
+  return new Promise((resolve) => {
+    const check = () => {
+      if (document.visibilityState === "visible" && navigator.onLine !== false) {
+        document.removeEventListener("visibilitychange", check);
+        window.removeEventListener("online", check);
+        clearInterval(timer);
+        setTimeout(resolve, 1500);
+      }
+    };
+    const timer = setInterval(check, 5000);
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("online", check);
+    check();
+  });
 }
 
 /* ─── Constants ─── */
@@ -1308,16 +1358,18 @@ export function BulkUploadTab() {
   const { toast } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const [step, setStep] = useState(1);
+  // The step, the photos, the groups and every AI result live in the saved R2 session
+  // (lib/r2BulkDraft): leaving the page, the tab or the phone browser keeps them.
+  const [step, setStep] = useDraftState<number>(r2BulkDraft, "step");
   const [fetchCount, setFetchCount] = useState(30);
   const [fetchCountInput, setFetchCountInput] = useState("30");
   const [selectNInput, setSelectNInput] = useState("");
   const [loadMoreInput, setLoadMoreInput] = useState("50");
-  const [mediaImages, setR2Images] = useState<any[]>([]);
+  const [mediaImages, setR2Images] = useDraftState<any[]>(r2BulkDraft, "images");
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [nextCursor, setNextCursor] = useDraftState<string | null>(r2BulkDraft, "nextCursor");
   const [loadingImages, setLoadingImages] = useState(false);
-  const [selectedImages, setSelectedImages] = useState<Set<string>>(new Set());
+  const [selectedImages, setSelectedImages] = useDraftState<Set<string>>(r2BulkDraft, "selected");
   // Problem 1: per-image staging — independent from main selectedImages.
   const [stagedForGroup, setStagedForGroup] = useState<Set<string>>(new Set());
   const [groupPopoverUrl, setGroupPopoverUrl] = useState<string | null>(null);
@@ -1325,25 +1377,31 @@ export function BulkUploadTab() {
   const [createGroupSingleUrl, setCreateGroupSingleUrl] = useState<string | null>(null);
   const [newGroupName, setNewGroupName] = useState("");
   // Manual "same product, different colors" grouping: url -> group id (1-based).
-  const [imageGroups, setImageGroups] = useState<Record<string, number>>({});
-  const [nextGroupId, setNextGroupId] = useState(1);
+  const [imageGroups, setImageGroups] = useDraftState<Record<string, number>>(r2BulkDraft, "groups");
+  const [nextGroupId, setNextGroupId] = useDraftState<number>(r2BulkDraft, "nextGroupId");
   // When off (default), AI never auto-merges — only the admin's manual groups
   // are applied, so distinct products are never wrongly combined.
-  const [autoGroup, setAutoGroup] = useState(false);
-  const [dimGrouped, setDimGrouped] = useState(false);
-  const [generatedProducts, setGeneratedProducts] = useState<GeneratedProduct[]>([]);
+  const [autoGroup, setAutoGroup] = useDraftState<boolean>(r2BulkDraft, "autoGroup");
+  const [dimGrouped, setDimGrouped] = useDraftState<boolean>(r2BulkDraft, "dimGrouped");
+  const [generatedProducts, setGeneratedProducts] = useDraftState<GeneratedProduct[]>(r2BulkDraft, "products");
+  /** Only for building the AI kit download. */
   const [aiProgress, setAiProgress] = useState(0);
-  const [aiCount, setAiCount] = useState<{ done: number; total: number }>({ done: 0, total: 0 });
+  const [aiCount, setAiCount] = useDraftState<{ done: number; total: number }>(r2BulkDraft, "aiCount");
+  const [aiRun, setAiRun] = useDraftState<AiRun | null>(r2BulkDraft, "aiRun");
+  const aiActive = useAiLoopActive();
   const [aiEtaMs, setAiEtaMs] = useState<number | null>(null);
-  const [globalPrice, setGlobalPrice] = useState("");
-  const [globalCost, setGlobalCost] = useState("");
+  const [globalPrice, setGlobalPrice] = useDraftState<string>(r2BulkDraft, "globalPrice");
+  const [globalCost, setGlobalCost] = useDraftState<string>(r2BulkDraft, "globalCost");
   const [publishing, setPublishing] = useState(false);
-  const [publishResults, setPublishResults] = useState<{ created: number; errors: any[] } | null>(null);
-  const [globalCategory, setGlobalCategory] = useState("");
-  const [globalSubcategory, setGlobalSubcategory] = useState("");
+  const [publishResults, setPublishResults] = useDraftState<{ created: number; errors: any[] } | null>(r2BulkDraft, "publishResults");
+  const [globalCategory, setGlobalCategory] = useDraftState<string>(r2BulkDraft, "globalCategory");
+  const [globalSubcategory, setGlobalSubcategory] = useDraftState<string>(r2BulkDraft, "globalSubcategory");
+  const [confirmStartOver, setConfirmStartOver] = useState(false);
+  // The copy saved on the server (from another device, or after this browser lost its own) comes in.
+  useEffect(() => { void r2BulkDraft.sync(); }, []);
   // Admin adjustments are kept separately per category for this import session.
   // If untouched, use exactly the same defaults as Add Product.
-  const [categorySizeOverrides, setCategorySizeOverrides] = useState<Record<string, SizeRow[]>>({});
+  const [categorySizeOverrides, setCategorySizeOverrides] = useDraftState<Record<string, SizeRow[]>>(r2BulkDraft, "sizeOverrides");
   const getSizesForCategory = (catId: string | number): SizeRow[] =>
     copySizeRows(categorySizeOverrides[String(catId)] ?? defaultSizeRows(catId));
   const updateCurrentSizeRows = (rows: SizeRow[]) => {
@@ -1409,31 +1467,8 @@ export function BulkUploadTab() {
     } finally { setLoadingImages(false); }
   }, [fetchCount, toast]);
 
-  // Newly uploaded photos are ready for selection without a second R2 fetch.
-  // Videos stay in the R2 video library and can be attached via the media picker.
-  const handleR2MediaUploaded = (items: R2UploadedMedia[]) => {
-    const images = items.filter(item => item.type === "image").map(item => ({
-      publicId: item.url.replace(/^https?:\/\/[^/]+\//, "").replace(/\/main\.webp$/, ""),
-      url: item.url.replace(/\/main\.webp$/, "/400.webp"),
-      fullUrl: item.url,
-      width: null,
-      height: null,
-      createdAt: new Date().toISOString(),
-      format: "webp",
-      bytes: 0,
-    }));
-    if (images.length) {
-      const justUploaded = new Set(images.map(img => img.fullUrl));
-      setR2Images(prev => [...images, ...prev.filter(img => !justUploaded.has(img.fullUrl))]);
-      setSelectedImages(prev => new Set([...prev, ...images.map(img => img.fullUrl)]));
-      if (step <= 2) setStep(2);
-    }
-    const videos = items.filter(item => item.type === "video").length;
-    toast({
-      title: "Saved to Cloudflare R2",
-      description: `${images.length} photo(s) ready to select${videos ? `, ${videos} video(s) ready to attach` : ""}.`,
-    });
-  };
+  // Photos that finish uploading join this session's list, selected, through the shared
+  // upload queue (lib/r2UploadQueue) — also when they finish while another page is open.
 
   const handleFetch = () => {
     const n = parseInt(fetchCountInput) || 30;
@@ -1584,140 +1619,209 @@ export function BulkUploadTab() {
     aiGenerated: false,
   });
 
-  const generateAI = async () => {
-    const urls = Array.from(selectedImages);
-    if (!urls.length) return;
-    setAiProgress(0); setStep(3);
+  /** Every photo that already has a product card here (its AI work is done and saved). */
+  const photosWithCards = (list: GeneratedProduct[]) =>
+    new Set(list.flatMap(p => [p.imageUrl, ...p.variants.map(v => v.mainImage || ""), ...(p.extraImages || [])]).filter(Boolean));
 
-    const pushResult = (r: { url: string; success: boolean; data?: any }, all: GeneratedProduct[]) => {
-      const aiColors: string[] = r.data?.colors || [];
-      const aiNames: string[] = r.data?.colorNames || [];
-      // Only the ONE main color of this photo — secondary accents are ignored.
-      let variants: ColorVariant[] = aiColors.slice(0,1).map((hex, ci) => {
-        try {
-          const v = makeVariant(hex.startsWith("#") ? hex : "#" + hex, globalCategory, getSizesForCategory(globalCategory), aiNames[ci] ? String(aiNames[ci]) : undefined);
-          v.mainImage = r.url;
-          return v;
-        } catch { const v = makeVariant("#000000", globalCategory, getSizesForCategory(globalCategory)); v.mainImage = r.url; return v; }
-      });
-      // Always ship at least one variant so the default sizes are present.
-      if (variants.length === 0) { const v = makeVariant("#000000", globalCategory, getSizesForCategory(globalCategory)); v.mainImage = r.url; variants = [v]; }
-      // Each name goes to its own language: Arabic → name / nameAr, English → nameEn only.
-      const nm = normalizeAiNames({
-        name: r.data?.name, nameAr: r.data?.nameAr, nameEn: r.data?.nameEn,
-        description: r.data?.description, descriptionEn: r.data?.descriptionEn,
-      });
-      all.push({ imageUrl: r.url, name: nm.name||"", nameAr: nm.nameAr||"",
-        nameEn: nm.nameEn||"", descriptionEn: nm.descriptionEn||"",
-        description: nm.description||"", price: String(r.data?.suggestedPrice||""),
-        categoryId: globalCategory, subcategoryId: globalSubcategory,
-        isFeatured: false, isNewArrival: true, isBestSeller: false,
-        variants, aiGenerated: r.success, styleKey: r.data?.styleKey || "" });
-    };
+  /** Turns one AI answer into a product card. */
+  const toProduct = (r: { url: string; success: boolean; data?: any }): GeneratedProduct => {
+    const aiColors: string[] = r.data?.colors || [];
+    const aiNames: string[] = r.data?.colorNames || [];
+    // Only the ONE main color of this photo — secondary accents are ignored.
+    let variants: ColorVariant[] = aiColors.slice(0,1).map((hex, ci) => {
+      try {
+        const v = makeVariant(hex.startsWith("#") ? hex : "#" + hex, globalCategory, getSizesForCategory(globalCategory), aiNames[ci] ? String(aiNames[ci]) : undefined);
+        v.mainImage = r.url;
+        return v;
+      } catch { const v = makeVariant("#000000", globalCategory, getSizesForCategory(globalCategory)); v.mainImage = r.url; return v; }
+    });
+    // Always ship at least one variant so the default sizes are present.
+    if (variants.length === 0) { const v = makeVariant("#000000", globalCategory, getSizesForCategory(globalCategory)); v.mainImage = r.url; variants = [v]; }
+    // Each name goes to its own language: Arabic → name / nameAr, English → nameEn only.
+    const nm = normalizeAiNames({
+      name: r.data?.name, nameAr: r.data?.nameAr, nameEn: r.data?.nameEn,
+      description: r.data?.description, descriptionEn: r.data?.descriptionEn,
+    });
+    return { imageUrl: r.url, name: nm.name||"", nameAr: nm.nameAr||"",
+      nameEn: nm.nameEn||"", descriptionEn: nm.descriptionEn||"",
+      description: nm.description||"", price: String(r.data?.suggestedPrice||""),
+      categoryId: globalCategory, subcategoryId: globalSubcategory,
+      isFeatured: false, isNewArrival: true, isBestSeller: false,
+      variants, aiGenerated: r.success, styleKey: r.data?.styleKey || "" };
+  };
+
+  /**
+   * A finished (or stopped) run becomes product cards, added to the ones already here,
+   * grouped by the admin's links (and the AI's, when asked for).
+   */
+  const finishAiRun = async (run: AiRun) => {
+    const doneUrls = run.urls.filter(u => run.done.includes(u));
+    // Same order as the photos were chosen, so the groups (index sets) line up.
+    const byUrl = new Map(run.raw.map(p => [p.imageUrl, p]));
+    const items: GeneratedProduct[] = JSON.parse(JSON.stringify(doneUrls.map(u => byUrl.get(u)).filter(Boolean)));
+    const itemUrls = items.map(p => p.imageUrl);
+    const manualGroups = manualGroupsFor(itemUrls);
+    let grouped: GeneratedProduct[];
+    if (run.autoGroup && items.length > 1) {
+      // Opt-in: also let the AI visually compare photos, then UNION its result
+      // with the admin's manual links so both are honored.
+      let visualGroups: number[][] = [];
+      try {
+        const gRes = await fetch("/api/admin/ai-group", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ imageUrls: itemUrls }),
+        });
+        if (gRes.ok) {
+          const gData = await gRes.json();
+          if (Array.isArray(gData?.groups)) visualGroups = gData.groups;
+        }
+      } catch { /* manual groups still apply */ }
+      const guardedVisual = visualGroups.filter(g => Array.isArray(g) && g.length <= MAX_AI_GROUP);
+      grouped = applyGroups(items, combineIndexGroups(items.length, [manualGroups, guardedVisual]), /* trusted */ true);
+    } else {
+      // Default: trust ONLY the admin's manual links — never auto-merge.
+      grouped = applyGroups(items, manualGroups, /* trusted */ true);
+    }
+    const mergedCount = items.length - grouped.length;
+    const fresh = applyMultiColorFix(grouped);
+    // Added to the products already here: AI work done before is never replaced.
+    setGeneratedProducts(prev => {
+      const have = photosWithCards(prev);
+      return [...prev, ...fresh.filter(p => !have.has(p.imageUrl))];
+    });
+    setAiRun(null);
+    setStep(4);
+    if (mergedCount > 0) {
+      toast({ title: `Grouped ${mergedCount} photo${mergedCount > 1 ? "s" : ""}`,
+        description: `Combined same-product photos into ${grouped.length} product${grouped.length > 1 ? "s" : ""} — review before publishing.` });
+    }
+  };
+
+  const generateAI = async (resume = false) => {
+    if (aiLoopActive) return; // already running (maybe started before this page was left)
+    let run: AiRun | null = resume ? r2BulkDraft.get<AiRun | null>("aiRun") : null;
+    if (!run) {
+      // A photo that already has a product card is never sent to the AI again: it was paid for.
+      const have = photosWithCards(generatedProducts);
+      const urls = Array.from(selectedImages).filter(u => !have.has(u));
+      if (!urls.length) {
+        if (selectedImages.size) {
+          toast({
+            title: tx("هذه الصور لها منتجات جاهزة", "These photos already have products"),
+            description: tx("لم يُرسل شيء للذكاء الاصطناعي من جديد. لإعادة صورة، احذف بطاقتها أولاً.", "Nothing was sent to the AI again. To redo a photo, remove its card first."),
+          });
+          setStep(4);
+        }
+        return;
+      }
+      run = { urls, done: [], raw: [], autoGroup };
+      setAiRun(run);
+    }
+    const total = run.urls.length;
+    setStep(3);
+    setAiCount({ done: run.done.length, total });
+    setAiEtaMs(null);
+    setAiLoopActive(true);
 
     const startedAt = Date.now();
-    setAiCount({ done: 0, total: urls.length });
-    setAiEtaMs(null);
-    const tick = (done: number) => {
+    let doneHere = 0;
+    // Each answer is saved the moment it arrives, so a stop never loses it.
+    const record = (results: GeneratedProduct[], urls: string[]) => {
+      setAiRun(prev => prev ? {
+        ...prev,
+        raw: [...prev.raw.filter(p => !urls.includes(p.imageUrl)), ...results],
+        done: Array.from(new Set([...prev.done, ...urls])),
+      } : prev);
+      doneHere += urls.length;
+      const live = r2BulkDraft.get<AiRun | null>("aiRun");
+      const done = live ? live.done.length : 0;
+      setAiCount({ done, total });
       const elapsed = Date.now() - startedAt;
-      const avg = done > 0 ? elapsed / done : 0;
-      setAiCount({ done, total: urls.length });
-      setAiEtaMs(done > 0 ? Math.round(avg * (urls.length - done)) : null);
-      setAiProgress(Math.min(100, Math.round((done / urls.length) * 100)));
+      setAiEtaMs(doneHere > 0 ? Math.round((elapsed / doneHere) * (total - done)) : null);
     };
 
     try {
-      const all: GeneratedProduct[] = [];
-
-      {
-        // ── Server-side AI (Gemini / OpenAI) ─────────────────────────────
-        // Small batches keep each request short so it never hits a gateway timeout.
-        const SERVER_BATCH = 2;
-        for (let i = 0; i < urls.length; i += SERVER_BATCH) {
-          const batch = urls.slice(i, i + SERVER_BATCH);
-          let res: Response;
+      // ── Server-side AI (Gemini / OpenAI) ─────────────────────────────
+      // Small batches keep each request short so it never hits a gateway timeout.
+      const SERVER_BATCH = 2;
+      const remaining = run.urls.filter(u => !run!.done.includes(u));
+      for (let i = 0; i < remaining.length; i += SERVER_BATCH) {
+        // Started over meanwhile: this run is no longer wanted.
+        if (!r2BulkDraft.get<AiRun | null>("aiRun")) return;
+        const batch = remaining.slice(i, i + SERVER_BATCH);
+        let res: Response | null = null;
+        // A dropped connection (the phone browser was left) waits for the page to come back
+        // and sends the same photos again; the server answers them from its memory, unpaid.
+        for (let attempt = 0; attempt < 4 && !res; attempt++) {
           try {
             res = await fetch("/api/admin/ai-generate", {
               method: "POST", headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ imageUrls: batch }),
             });
           } catch {
-            batch.forEach(url => all.push(makeBlank(url)));
-            tick(Math.min(urls.length, i + SERVER_BATCH));
-            continue;
+            res = null;
+            if (attempt < 3) await waitForConnection();
           }
-
-          // Parse the body safely — a timeout/proxy error returns HTML, not JSON.
-          const raw = await res.text();
-          let parsed: any = null;
-          try { parsed = JSON.parse(raw); } catch { parsed = null; }
-
-          if (!res.ok || !parsed) {
-            if (parsed?.noKey) {
-              toast({ title: "No AI Key",
-                description: "Add GEMINI_API_KEY in Secrets to enable Gemini / Cloud generation.",
-                variant: "destructive" });
-              urls.forEach(url => all.push(makeBlank(url))); break;
-            }
-            // Timeout / server error / HTML page — keep going with blanks.
-            toast({ title: "AI batch skipped",
-              description: parsed?.message || "Server timed out on this batch. Try fewer images and retry.",
-              variant: "destructive" });
-            batch.forEach(url => all.push(makeBlank(url)));
-            tick(Math.min(urls.length, i + SERVER_BATCH));
-            continue;
-          }
-
-          for (const r of parsed.results || []) pushResult(r, all);
-          tick(Math.min(urls.length, i + SERVER_BATCH));
         }
-      }
+        if (!res) {
+          toast({ title: tx("تعذّر الاتصال", "Connection problem"),
+            description: tx("بقيت صور بدون تفاصيل، تقدر تكملها من البطاقات.", "Some photos were left without details; you can fill them in on their cards."),
+            variant: "destructive" });
+          record(batch.map(makeBlank), batch);
+          continue;
+        }
 
-      // Build the admin's MANUAL groups (the reliable source) as index sets.
-      const manualGroups = manualGroupsFor(urls);
+        // Parse the body safely — a timeout/proxy error returns HTML, not JSON.
+        const raw = await res.text();
+        let parsed: any = null;
+        try { parsed = JSON.parse(raw); } catch { parsed = null; }
 
-      let grouped: GeneratedProduct[];
-      if (autoGroup) {
-        // Opt-in: also let the AI visually compare photos, then UNION its result
-        // with the admin's manual links so both are honored.
-        let visualGroups: number[][] = [];
-        try {
-          const gRes = await fetch("/api/admin/ai-group", {
-            method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ imageUrls: urls }),
-          });
-          if (gRes.ok) {
-            const gData = await gRes.json();
-            if (Array.isArray(gData?.groups)) visualGroups = gData.groups;
+        if (!res.ok || !parsed) {
+          if (parsed?.noKey) {
+            toast({ title: "No AI Key",
+              description: "Add GEMINI_API_KEY in Secrets to enable Gemini / Cloud generation.",
+              variant: "destructive" });
+            const rest = remaining.slice(i);
+            record(rest.map(makeBlank), rest);
+            break;
           }
-        } catch { /* manual groups still apply */ }
-        // Apply the over-merge guard to the AI groups FIRST (drop oversized
-        // clusters), then union with manual links so the admin's explicit links
-        // are never discarded by a bad AI cluster.
-        const guardedVisual = visualGroups.filter(g => Array.isArray(g) && g.length <= MAX_AI_GROUP);
-        const combined = combineIndexGroups(all.length, [manualGroups, guardedVisual]);
-        grouped = applyGroups(all, combined, /* trusted */ true);
-      } else {
-        // Default: trust ONLY the admin's manual links — never auto-merge, so
-        // different products are never wrongly combined.
-        grouped = applyGroups(all, manualGroups, /* trusted */ true);
+          // Timeout / server error / HTML page — keep going with blanks.
+          toast({ title: "AI batch skipped",
+            description: parsed?.message || "Server timed out on this batch. Try fewer images and retry.",
+            variant: "destructive" });
+          record(batch.map(makeBlank), batch);
+          continue;
+        }
+
+        const results = (parsed.results || []).map(toProduct) as GeneratedProduct[];
+        // A photo the answer left out gets an empty card instead of being lost.
+        const answered = new Set(results.map(p => p.imageUrl));
+        record([...results, ...batch.filter(u => !answered.has(u)).map(makeBlank)], batch);
       }
-      const mergedCount = all.length - grouped.length;
-      setGeneratedProducts(applyMultiColorFix(grouped)); setStep(4);
-      if (mergedCount > 0) {
-        toast({ title: `Grouped ${mergedCount} photo${mergedCount > 1 ? "s" : ""}`,
-          description: `Combined same-product photos into ${grouped.length} product${grouped.length > 1 ? "s" : ""} — review before publishing.` });
-      }
+      const finished = r2BulkDraft.get<AiRun | null>("aiRun");
+      if (finished) await finishAiRun(finished);
     } catch (err: any) {
       toast({ title: "AI Error", description: err.message, variant: "destructive" });
+    } finally {
+      setAiLoopActive(false);
     }
   };
 
+  /** A stopped run: keep what came back and go to the cards; the rest stay selected for later. */
+  const stopAiRunHere = () => {
+    const run = r2BulkDraft.get<AiRun | null>("aiRun");
+    if (run) void finishAiRun(run);
+    else setStep(2);
+  };
+
   const skipAI = () => {
-    const urls = Array.from(selectedImages);
+    // Photos that already have a card keep it; the others get empty cards, added to the rest.
+    const have = photosWithCards(generatedProducts);
+    const urls = Array.from(selectedImages).filter(u => !have.has(u));
     const blanks = urls.map(makeBlank);
     // Honor manual links even when skipping AI, so same-product photos share one card.
-    setGeneratedProducts(applyMultiColorFix(applyGroups(blanks, manualGroupsFor(urls), /* trusted */ true)));
+    const fresh = applyMultiColorFix(applyGroups(blanks, manualGroupsFor(urls), /* trusted */ true));
+    setGeneratedProducts(prev => [...prev, ...fresh]);
     setStep(4);
   };
 
@@ -1976,8 +2080,15 @@ export function BulkUploadTab() {
         }),
       });
       const data = await res.json();
-      setPublishResults(data);
-      toast({ title: `${data.created} products published!`, description: data.errors?.length ? `${data.errors.length} failed` : "All added successfully." });
+      if (!res.ok) throw new Error(data?.message || `HTTP ${res.status}`);
+      const result = { created: Number(data.created) || 0, errors: Array.isArray(data.errors) ? data.errors : [] };
+      setPublishResults(result);
+      // Published cards leave the list, so the saved session can never publish them twice;
+      // the ones that failed (or still need a name and price) stay to be fixed.
+      const failedIndexes = new Set(result.errors.map((e: any) => Number(e?.index)));
+      const published = new Set(toPublish.filter((_, index) => !failedIndexes.has(index)).map(p => p.imageUrl));
+      setGeneratedProducts(prev => prev.filter(p => !published.has(p.imageUrl)));
+      toast({ title: `${result.created} products published!`, description: result.errors.length ? `${result.errors.length} failed` : "All added successfully." });
     } catch (err: any) {
       toast({ title: "Publish failed", description: err.message, variant: "destructive" });
     } finally { setPublishing(false); }
@@ -2035,12 +2146,31 @@ export function BulkUploadTab() {
           </div>
           <div>
             <h2 className="font-semibold text-base">Bulk Upload from R2</h2>
-            <p className="text-xs text-muted-foreground">Import, AI-generate details, and publish many products at once</p>
+            <p className="text-xs text-muted-foreground">
+              {tx("كل شيء هنا محفوظ تلقائياً: تقدر تترك الصفحة أو المتصفح وترجع لنفس الخطوة.",
+                "Everything here is saved as you go: you can leave the page or the browser and come back to the same step.")}
+            </p>
           </div>
         </div>
+        {(step > 1 || generatedProducts.length > 0 || selectedImages.size > 0) && (
+          <Button
+            type="button" size="sm" variant={confirmStartOver ? "destructive" : "outline"}
+            className="shrink-0"
+            onClick={() => {
+              if (!confirmStartOver) { setConfirmStartOver(true); setTimeout(() => setConfirmStartOver(false), 4000); return; }
+              setConfirmStartOver(false);
+              r2BulkDraft.clear();
+            }}
+            data-testid="button-r2-start-over"
+          >
+            {confirmStartOver
+              ? tx("اضغط مرة ثانية لمسح العمل المحفوظ", "Tap again to clear the saved work")
+              : tx("البدء من جديد", "Start over")}
+          </Button>
+        )}
       </div>
 
-      <R2MediaUploader onUploaded={handleR2MediaUploaded} />
+      <R2MediaUploader />
 
       {/* Steps */}
       <div className="flex items-center gap-1">
@@ -2299,7 +2429,7 @@ export function BulkUploadTab() {
                 onKeyDown={e => e.key==="Enter" && selectFirstN()} />
               <Button size="sm" variant="outline" className="h-7 text-xs px-3" onClick={selectFirstN}>Go</Button>
               <div className="ms-auto flex items-center gap-1.5">
-                <Button size="sm" disabled={!selectedImages.size} onClick={generateAI}
+                <Button size="sm" disabled={!selectedImages.size} onClick={() => void generateAI()}
                   className="gap-1.5 bg-gradient-to-r from-violet-600 to-primary hover:opacity-90 shadow">
                   <Wand2 className="w-3.5 h-3.5" /> AI Generate ({selectedImages.size})
                 </Button>
@@ -2492,30 +2622,70 @@ export function BulkUploadTab() {
       })()}
 
       {/* ── STEP 3 ── */}
-      {step === 3 && (
-        <div className="flex flex-col items-center justify-center py-20 gap-5">
-          <div className="relative">
-            <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-violet-500 to-primary flex items-center justify-center shadow-xl">
-              <Bot className="w-8 h-8 text-white" />
+      {step === 3 && (() => {
+        const total = aiRun?.urls.length || aiCount.total || 0;
+        const done = aiRun ? aiRun.done.length : aiCount.done;
+        const percent = total ? Math.min(100, Math.round((done / total) * 100)) : 0;
+        // Stopped half way (the page or the browser was closed): the answers so far are saved.
+        if (!aiActive) {
+          return (
+            <div className="flex flex-col items-center justify-center py-16 gap-4 text-center" data-testid="panel-ai-stopped">
+              <div className="w-14 h-14 rounded-2xl bg-muted flex items-center justify-center">
+                <Bot className="w-7 h-7 text-muted-foreground" />
+              </div>
+              {aiRun ? (
+                <>
+                  <div>
+                    <h3 className="font-bold text-lg">{tx(`توقف الذكاء الاصطناعي عند ${done} من ${total}`, `The AI stopped at ${done} of ${total}`)}</h3>
+                    <p className="text-muted-foreground text-sm mt-1 max-w-md">
+                      {tx(`الـ ${done} الجاهزة محفوظة ولن تُدفع مرة ثانية. أكمل الباقي (${total - done}) فقط، أو راجع الجاهز الآن.`,
+                        `The ${done} ready ones are saved and won't be paid for again. Continue only the rest (${total - done}), or review the ready ones now.`)}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap justify-center gap-2">
+                    {done < total && (
+                      <Button onClick={() => void generateAI(true)} className="gap-1.5" data-testid="button-ai-continue">
+                        <Wand2 className="w-4 h-4" /> {tx(`أكمل الباقي (${total - done})`, `Continue the rest (${total - done})`)}
+                      </Button>
+                    )}
+                    <Button variant="outline" onClick={stopAiRunHere} data-testid="button-ai-review-ready">
+                      {done < total ? tx(`راجع الجاهز (${done})`, `Review the ready ones (${done})`) : tx("راجع المنتجات", "Review the products")}
+                    </Button>
+                  </div>
+                </>
+              ) : (
+                <Button variant="outline" onClick={() => setStep(generatedProducts.length ? 4 : 2)}>
+                  {generatedProducts.length ? tx("راجع المنتجات", "Review the products") : tx("رجوع لاختيار الصور", "Back to the photos")}
+                </Button>
+              )}
             </div>
-            <div className="absolute inset-0 rounded-2xl bg-primary/20 animate-ping" />
-          </div>
-          <div className="text-center">
-            <h3 className="font-bold text-lg">Analyzing images with AI…</h3>
-            <p className="text-muted-foreground text-sm mt-1">
-              Gemini Vision is writing names, descriptions & colors
+          );
+        }
+        return (
+          <div className="flex flex-col items-center justify-center py-20 gap-5">
+            <div className="relative">
+              <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-violet-500 to-primary flex items-center justify-center shadow-xl">
+                <Bot className="w-8 h-8 text-white" />
+              </div>
+              <div className="absolute inset-0 rounded-2xl bg-primary/20 animate-ping" />
+            </div>
+            <div className="text-center">
+              <h3 className="font-bold text-lg">Analyzing images with AI…</h3>
+              <p className="text-muted-foreground text-sm mt-1">
+                {tx("كل نتيجة تُحفظ فور وصولها، تقدر تترك الصفحة وترجع.", "Each result is saved as it arrives; you can leave this page and come back.")}
+              </p>
+            </div>
+            <div className="w-56 bg-muted rounded-full h-1.5 overflow-hidden">
+              <div className="h-full bg-gradient-to-r from-violet-500 to-primary rounded-full transition-all duration-500"
+                style={{ width: `${percent}%` }} />
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {percent}% — {done}/{total || selectedImages.size} done
+              {aiEtaMs != null && aiEtaMs > 0 && <> · ~{formatEta(aiEtaMs)} left</>}
             </p>
           </div>
-          <div className="w-56 bg-muted rounded-full h-1.5 overflow-hidden">
-            <div className="h-full bg-gradient-to-r from-violet-500 to-primary rounded-full transition-all duration-500"
-              style={{ width: `${aiProgress}%` }} />
-          </div>
-          <p className="text-xs text-muted-foreground">
-            {aiProgress}% — {aiCount.done}/{aiCount.total || selectedImages.size} done
-            {aiEtaMs != null && aiEtaMs > 0 && <> · ~{formatEta(aiEtaMs)} left</>}
-          </p>
-        </div>
-      )}
+        );
+      })()}
 
       {/* ── STEP 4 ── */}
       {step === 4 && (
@@ -2530,11 +2700,7 @@ export function BulkUploadTab() {
                 <p className="font-semibold">{publishResults.created} products published!</p>
                 {publishResults.errors?.length > 0 && <p className="text-sm">{publishResults.errors.length} failed.</p>}
               </div>
-              <Button variant="ghost" size="sm" className="ms-auto" onClick={() => {
-                setStep(1); setPublishResults(null); setGeneratedProducts([]);
-                setSelectedImages(new Set()); setR2Images([]);
-                setImageGroups({}); setNextGroupId(1);
-              }}>Start Over</Button>
+              <Button variant="ghost" size="sm" className="ms-auto" onClick={() => r2BulkDraft.clear()}>Start Over</Button>
             </div>
           )}
 

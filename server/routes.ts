@@ -39,6 +39,8 @@ import { getEnvEmployees } from "./staff-env";
 import { auditMiddleware, registerAuditRoutes } from "./audit";
 import { adminUndoMiddleware, registerAdminUndoRoutes } from "./adminUndo";
 import { resolveProductCategory, subcategoryMap } from "./productCategory";
+import { findUploadByKey, isUploadInProgress, markUploadEnded, markUploadStarted, rememberUpload, uploadKeyOf } from "./r2UploadKeys";
+import { registerAdminDraftRoutes } from "./adminDrafts";
 import { registerProductPhotoExportRoutes, trackAiProductPhoto, resolveOriginalAiSource } from "./photoExport";
 import { registerSocialImageRoutes } from "./socialImage";
 import {
@@ -709,6 +711,33 @@ async function normalizeProductPayload(input: any, options: { partial?: boolean 
 }
 
 
+/**
+ * The AI's answer for each photo, kept two hours. When the admin's page loses the answer
+ * on the way (the phone browser was left, the connection dropped) and sends the same
+ * photos again, they are answered from here: the AI is not paid twice for one photo.
+ */
+const AI_RESULT_TTL = 2 * 60 * 60 * 1000;
+const aiResultCache = new Map<string, { at: number; result: any }>();
+
+function recentAiResult(url: string): any | null {
+  const kept = aiResultCache.get(url);
+  if (!kept) return null;
+  if (Date.now() - kept.at > AI_RESULT_TTL) {
+    aiResultCache.delete(url);
+    return null;
+  }
+  return JSON.parse(JSON.stringify(kept.result));
+}
+
+function rememberAiResult(url: string, result: any): void {
+  aiResultCache.set(url, { at: Date.now(), result: JSON.parse(JSON.stringify(result)) });
+  while (aiResultCache.size > 3000) {
+    const oldest = aiResultCache.keys().next().value;
+    if (oldest === undefined) break;
+    aiResultCache.delete(oldest);
+  }
+}
+
 export async function registerRoutes(
   httpServer: Server,
   app: Express
@@ -727,6 +756,7 @@ export async function registerRoutes(
   app.use(auditMiddleware);
   registerAuditRoutes(app);
   registerAdminUndoRoutes(app);
+  registerAdminDraftRoutes(app);
   registerProductCostRoutes(app);
   registerCartSuggestionRoutes(app);
   registerProductPhotoExportRoutes(app);
@@ -802,12 +832,21 @@ Sitemap: ${SITE_URL}/sitemap.xml
     });
   }, async (req, res) => {
     if (!req.file) return res.status(400).json({ message: "No image selected" });
+    // A photo sent again (the page was left before the answer came) is not stored twice.
+    const key = uploadKeyOf(req);
+    const known = key ? await findUploadByKey(key).catch(() => null) : null;
+    if (known) return res.json({ url: known.url, type: "image", storage: "r2" });
+    if (key && isUploadInProgress(key)) return res.status(409).json({ state: "processing", message: "This photo is still being saved." });
+    markUploadStarted(key);
     try {
       const url = await uploadImageToR2(req.file.buffer, req.file.originalname);
+      await rememberUpload(key, Number((req.user as any)?.id) || null, { type: "image", url, poster: null });
       return res.json({ url, type: "image", storage: "r2" });
     } catch (err) {
       console.error("[admin-r2-image-upload]", err);
       return res.status(500).json({ message: "Failed to save image to R2. Please retry." });
+    } finally {
+      markUploadEnded(key);
     }
   });
 
@@ -823,17 +862,46 @@ Sitemap: ${SITE_URL}/sitemap.xml
   }, async (req, res) => {
     if (!req.file) return res.status(400).json({ message: "No video selected" });
     const file = req.file;
+    // A video sent again (the page was left, or the proxy gave up waiting while it was
+    // being made web-ready) is never stored twice: the finished one is answered, or the
+    // browser is told to wait for the one still being processed.
+    const key = uploadKeyOf(req);
+    const known = key ? await findUploadByKey(key).catch(() => null) : null;
+    if (known || (key && isUploadInProgress(key))) {
+      await fs.promises.unlink(file.path).catch(() => {});
+      return known
+        ? res.json({ url: known.url, poster: known.poster, type: "video", storage: "r2" })
+        : res.status(409).json({ state: "processing", message: "This video is still being processed." });
+    }
+    markUploadStarted(key);
     try {
       const url = await uploadVideoToR2(file.path, file.originalname);
       const poster = url.replace(/\/video\.mp4(?:[?#].*)?$/i, "/video.jpg");
+      await rememberUpload(key, Number((req.user as any)?.id) || null, { type: "video", url, poster });
       return res.json({ url, poster, type: "video", storage: "r2" });
     } catch (err) {
       console.error("[admin-r2-video-upload]", err);
       return res.status(500).json({ message: "Failed to save video to R2. Please retry." });
     } finally {
+      markUploadEnded(key);
       // Multer saves incoming videos to a temporary file before FFmpeg handles
       // them; always clean that file up, including after an R2 failure.
       await fs.promises.unlink(file.path).catch(() => {});
+    }
+  });
+
+  // What the server knows about one upload key: done (with its link), still processing, or unknown.
+  app.get("/api/admin/r2/upload-status", requireR2UploadAdmin, async (req, res) => {
+    const key = uploadKeyOf(req);
+    if (!key) return res.status(400).json({ message: "Invalid upload key" });
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      const known = await findUploadByKey(key);
+      if (known) return res.json({ state: "done", type: known.type, url: known.url, poster: known.poster });
+      return res.json({ state: isUploadInProgress(key) ? "processing" : "unknown" });
+    } catch (err) {
+      console.error("[admin-r2-upload-status]", err);
+      return res.status(500).json({ message: "Could not check the upload" });
     }
   });
 
@@ -6715,9 +6783,18 @@ Respond ONLY with valid JSON, no markdown, no extra text.`;
     try {
       const CONCURRENCY = 2;
       const results: any[] = [];
+      // A photo answered in the last two hours is not sent to the AI again (see recentAiResult).
+      const cacheable = !isMultiColor;
       for (let i = 0; i < imageUrls.length; i += CONCURRENCY) {
         const chunk = imageUrls.slice(i, i + CONCURRENCY);
-        const chunkResults = await Promise.all(chunk.map(processUrl));
+        const chunkResults = await Promise.all(chunk.map((url) => {
+          const kept = cacheable ? recentAiResult(url) : null;
+          if (kept) return Promise.resolve(kept);
+          return processUrl(url).then((result) => {
+            if (cacheable && result.success) rememberAiResult(url, result);
+            return result;
+          });
+        }));
         results.push(...chunkResults);
       }
 
