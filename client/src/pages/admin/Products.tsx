@@ -12,6 +12,7 @@ import { AdminLayout } from "@/components/layout/AdminLayout";
 import { BulkUploadTab } from "@/components/admin/BulkUploadTab";
 import { ProductCostField } from "@/components/admin/ProductCostField";
 import { R2VideoPickerDialog, type R2Video } from "@/components/admin/R2VideoPicker";
+import { R2ImagePickerDialog, r2MediaKey, type R2Image } from "@/components/admin/R2ImagePicker";
 import {
   useProducts,
   useCreateProduct,
@@ -1177,6 +1178,21 @@ function SelectBox({
 
 export default function Products() {
   const { data: products, isLoading } = useProducts();
+  /** Every photo some product already uses, so the R2 photo picker can mark them. */
+  const r2UsedImageKeys = useMemo(() => {
+    const keys = new Set<string>();
+    const add = (url: unknown) => { if (typeof url === "string" && url) keys.add(r2MediaKey(url)); };
+    for (const p of (products || []) as any[]) {
+      add(p.mainImage);
+      (p.images || []).forEach(add);
+      for (const v of p.colorVariants || []) {
+        add(v?.mainImage);
+        (v?.images || []).forEach(add);
+        (v?.media || []).forEach((m: any) => { if (m?.type === "image") add(m.url); });
+      }
+    }
+    return keys;
+  }, [products]);
   const { data: categories } = useCategories();
   const { data: subcategoriesData } = useQuery<any[]>({
     queryKey: ["/api/subcategories"],
@@ -1504,6 +1520,8 @@ export default function Products() {
   );
   /** The colour (variant id) whose "Add video from R2" picker is open, if any. */
   const [r2VideoVariantId, setR2VideoVariantId] = useState<string | null>(null);
+  /** The colour (variant id) whose "Add photos from R2" picker is open, if any. */
+  const [r2ImageVariantId, setR2ImageVariantId] = useState<string | null>(null);
   const [stockPopup, setStockPopup] = useState<{
     productId: number;
     variantName: string;
@@ -3000,6 +3018,30 @@ export default function Products() {
         language === "ar"
           ? `تمت إضافة ${picked.length} فيديو من R2`
           : `Added ${picked.length} video(s) from R2`,
+    });
+  };
+
+  /** Photos chosen from the R2 library go onto the colour like uploaded ones (the first becomes main when it has none). */
+  const handleAddR2Images = (variantId: string, picked: R2Image[]) => {
+    if (picked.length === 0) return;
+    setVariants((prev) =>
+      prev.map((v) => {
+        if (v.id !== variantId) return v;
+        const cur = v.media || [];
+        const hasPhoto = cur.some((m) => m.type === "image");
+        const added: MediaItem[] = picked.map((p, idx) => ({
+          type: "image",
+          url: p.fullUrl,
+          isPrimary: !hasPhoto && idx === 0,
+        }));
+        return normalizeVariantMediaState(v, [...cur, ...added]);
+      }),
+    );
+    toast({
+      title:
+        language === "ar"
+          ? `تمت إضافة ${picked.length} صورة من R2`
+          : `Added ${picked.length} photo(s) from R2`,
     });
   };
 
@@ -8968,11 +9010,11 @@ export default function Products() {
 
                       {/* ── Photos Section ── */}
                       <div className="space-y-2">
-                        <div className="flex items-center justify-between">
-                          <label className="text-xs font-semibold uppercase tracking-wider text-foreground">
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="shrink-0 text-xs font-semibold uppercase tracking-wider text-foreground">
                             {language === "ar" ? "📷 الصور" : "📷 Photos"}
                           </label>
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center justify-end gap-2">
                             {variant.media.filter((m) => m.type === "image")
                               .length > 0 && (
                               <span className="text-[10px] text-muted-foreground bg-muted px-2 py-0.5 rounded-full">
@@ -8981,6 +9023,17 @@ export default function Products() {
                                   : "1st = main · tap ★ to change main"}
                               </span>
                             )}
+                            <button
+                              type="button"
+                              onClick={() => setR2ImageVariantId(variant.id)}
+                              className="inline-flex h-7 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-[11px] font-medium text-foreground transition-colors hover:border-primary hover:text-primary"
+                              data-testid={`button-add-photos-from-r2-${vIdx}`}
+                            >
+                              <Images className="h-3.5 w-3.5" />
+                              {language === "ar"
+                                ? "إضافة صور من R2"
+                                : "Add photos from R2"}
+                            </button>
                             {variant.mainImage && (
                               <button
                                 type="button"
@@ -9441,6 +9494,23 @@ export default function Products() {
                           )
                         }
                         onAdd={(picked) => handleAddR2Videos(variant.id, picked)}
+                      />
+
+                      <R2ImagePickerDialog
+                        open={r2ImageVariantId === variant.id}
+                        onOpenChange={(o) => {
+                          if (!o) setR2ImageVariantId(null);
+                        }}
+                        ar={language === "ar"}
+                        addedUrls={
+                          new Set(
+                            variant.media
+                              .filter((m) => m.type === "image")
+                              .map((m) => m.url),
+                          )
+                        }
+                        usedKeys={r2UsedImageKeys}
+                        onAdd={(picked) => handleAddR2Images(variant.id, picked)}
                       />
 
                       <div className="space-y-2">
