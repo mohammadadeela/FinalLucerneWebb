@@ -26,12 +26,9 @@ import GuestVerifyCard, { isGuestContactVerified, type GuestVerified } from "@/c
 import { clearGuestCheckoutMemory, loadDraft, loadVerified, saveDraft, saveVerified } from "@/lib/guest-checkout-memory";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
-// Guests have no account, so their details are only remembered on this device.
-const GUEST_INFO_KEY = "lucerne_guest_checkout_info_v1";
-const SAVED_INFO_KEY_PREFIX = "lucerne_checkout_info_";
-function savedInfoKey(userId: number) {
-  return `${SAVED_INFO_KEY_PREFIX}${userId}`;
-}
+// Details saved on this device after an order (guests have no account, so only here); the cart
+// reads the delivery zone from them too.
+import { GUEST_INFO_KEY, rememberDeliveryZone, savedInfoKey } from "@/lib/delivery-zone";
 
 const PHONE_PREFIXES = ["+970", "+972"];
 
@@ -221,6 +218,8 @@ export default function Checkout() {
   await new Promise((r) => setTimeout(r, 1750));
   };
   const [shippingRegion, setShippingRegion] = useState<string>("");
+  // The cart then shows the delivery offer of the zone she picked (₪30 off for the Interior…).
+  useEffect(() => rememberDeliveryZone(shippingRegion), [shippingRegion]);
   const shippingRegionRef = useRef<HTMLDivElement>(null);
   const [saveInfo, setSaveInfo] = useState(true);
   const [autoFilled, setAutoFilled] = useState(false);

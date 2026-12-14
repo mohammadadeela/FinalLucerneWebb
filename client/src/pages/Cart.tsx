@@ -12,7 +12,9 @@ import { useLanguage } from "@/i18n";
 import { useToast } from "@/hooks/use-toast";
 import type { ColorVariant } from "@shared/schema";
 import { translateColorName } from "@/lib/colorFamilies";
-import { useSiteSettings } from "@/hooks/use-site-settings";
+import { useSiteSettings, getShippingZones } from "@/hooks/use-site-settings";
+import { useAuth } from "@/hooks/use-auth";
+import { lastDeliveryZone } from "@/lib/delivery-zone";
 import { optimizeCloudinaryUrl, blurCloudinaryUrl } from "@/lib/utils";
 import { quoteCartOffers, readCartOfferSettings } from "@shared/cartOffers";
 import { CartOffers, useCartOfferChoice } from "@/components/cart/CartOffers";
@@ -108,6 +110,7 @@ export function CartContents({ mode, onNavigate }: { mode: "drawer" | "page"; on
     return () => ro.disconnect();
   });
   const { data: siteSettings } = useSiteSettings();
+  const { data: user } = useAuth();
   const loyaltyPointsEnabled = siteSettings?.loyalty_points_enabled !== "false";
   const [, setLocation] = useLocation();
   const { t, language } = useLanguage();
@@ -202,13 +205,18 @@ export function CartContents({ mode, onNavigate }: { mode: "drawer" | "page"; on
   }, 0);
   const hasSoldOut = items.some(i => isItemSoldOut(i));
 
-  // Cart offers (one per order). Delivery is priced at checkout, so here it shows as a promise.
+  // Cart offers (one per order). Delivery is priced at checkout, so here it shows as a promise:
+  // for the zone she last chose on this device when there is one (so an Interior customer sees
+  // her own money off delivery), otherwise for every zone.
   const [offerChoice, setOfferChoice] = useCartOfferChoice();
   const offerSettings = readCartOfferSettings(siteSettings as any);
+  const zones = getShippingZones(siteSettings as any);
+  const lastZone = zones.find((z) => z.id === lastDeliveryZone(user?.id)) || null;
   const offerQuote = quoteCartOffers(offerSettings, {
     spend: availableTotal,
     itemCount: availableItems.reduce((n, item) => n + item.quantity, 0),
-    shipping: 0,
+    region: lastZone?.id ?? null,
+    shipping: Number(lastZone?.price) || 0,
     chosen: offerChoice,
   });
   const cartTotalAfterOffer = Math.max(0, availableTotal - offerQuote.bundleDiscount);
@@ -390,7 +398,7 @@ export function CartContents({ mode, onNavigate }: { mode: "drawer" | "page"; on
     </>
   );
 
-  const offers = <CartOffers quote={offerQuote} settings={offerSettings} isAr={isAr} onChoose={setOfferChoice} />;
+  const offers = <CartOffers quote={offerQuote} settings={offerSettings} isAr={isAr} region={lastZone?.id ?? null} onChoose={setOfferChoice} />;
 
   if (mode === "drawer") {
     return (

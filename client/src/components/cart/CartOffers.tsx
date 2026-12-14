@@ -66,6 +66,9 @@ export function CartOffers({
       ? tr(`خصم ${settings.bundlePercent}% على القطع (${money(saving)})`, `${settings.bundlePercent}% off your pieces (${money(saving)})`)
       : tr(`أضيفي ${remaining === 1 ? "قطعة واحدة" : remaining === 2 ? "قطعتين" : `${remaining} قطع`} ووفّري ${settings.bundlePercent}%`, `Add ${remaining} more ${remaining === 1 ? "piece" : "pieces"} to save ${settings.bundlePercent}%`);
   };
+  // While her delivery zone is not known, the free-delivery line speaks of Jerusalem and the
+  // West Bank, so the Interior's own offer is written under it.
+  const interiorNote = !region && settings.interiorDiscount > 0 ? tr(`وللداخل: خصم ${money(settings.interiorDiscount)} على التوصيل`, "") : "";
   const Icon = { delivery: Truck, gift: Gift, bundle: Layers } as const;
 
   // A short burst of confetti the moment an offer is reached (not when the cart simply opens
@@ -122,6 +125,9 @@ export function CartOffers({
                 <OfferIcon className="mt-0.5 h-4 w-4 shrink-0" />
                 <span className="min-w-0 flex-1 whitespace-normal break-words text-start">
                   <span className={offer.unlocked ? "font-semibold" : ""}>{label(offer.id, offer.unlocked, offer.remaining, offer.saving)}</span>
+                  {offer.id === "delivery" && interiorNote && (
+                    <span className="mt-0.5 block text-[12.5px] font-medium text-foreground/70" data-testid="text-offer-interior">{interiorNote}</span>
+                  )}
                 </span>
                 {applied && unlockedCount > 1 && (
                   <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary px-2 py-0.5 text-[10px] font-semibold text-primary-foreground">
