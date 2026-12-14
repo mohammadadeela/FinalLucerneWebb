@@ -513,6 +513,24 @@ async function ensureProductSchemaAndLegacyData() {
     console.error("[startup] guest/pickup/offline-POS schema migration failed:", e);
   }
 
+  // What a customer saved, kept on the order so the admin sees every discount: the cart
+  // offer (delivery / gift / bundle) with its amounts, and the regular price of a piece
+  // sold at its sale price. New empty columns only (ADD COLUMN IF NOT EXISTS): existing
+  // orders and data are not touched, and it is a no-op on every later boot.
+  try {
+    await withRetry(() => db.execute(sql`
+      ALTER TABLE orders
+        ADD COLUMN IF NOT EXISTS cart_offer text,
+        ADD COLUMN IF NOT EXISTS shipping_discount numeric,
+        ADD COLUMN IF NOT EXISTS bundle_discount numeric
+    `));
+    await withRetry(() => db.execute(sql`
+      ALTER TABLE order_items ADD COLUMN IF NOT EXISTS original_price numeric
+    `));
+  } catch (e) {
+    console.error("[startup] order discount columns migration failed:", e);
+  }
+
   // Ensure product_events table exists (auto-migration for production)
   try {
     await withRetry(() => db.execute(sql`

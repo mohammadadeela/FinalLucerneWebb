@@ -103,6 +103,9 @@ const orderSelectSchema = z.object({
   deliveryMethod: z.string().optional(),
   pickupCode: z.string().nullable().optional(),
   guestEmail: z.string().nullable().optional(),
+  cartOffer: z.string().nullable().optional(),
+  shippingDiscount: z.string().nullable().optional(),
+  bundleDiscount: z.string().nullable().optional(),
   createdAt: z.string().nullable(),
   deliveredAt: z.string().nullable().optional(),
 });
@@ -265,6 +268,7 @@ export const api = {
             productId: z.number(),
             quantity: z.number().optional(),
             price: z.string().optional(),
+            originalPrice: z.string().nullable().optional(),
             size: z.string().nullable().optional(),
             color: z.string().nullable().optional(),
             name: z.string().nullable().optional(),
@@ -288,6 +292,7 @@ export const api = {
             productId: z.number(),
             quantity: z.number(),
             price: z.string(),
+            originalPrice: z.string().nullable().optional(),
             size: z.string().nullable().optional(),
             color: z.string().nullable().optional(),
             product: productSelectSchema.optional(),
@@ -303,7 +308,8 @@ export const api = {
       method: 'POST' as const,
       path: '/api/orders' as const,
       input: z.object({
-        order: insertOrderSchema.omit({ userId: true, totalAmount: true, pickupCode: true }),
+        // The offer columns are worked out by the server only, never sent by the customer.
+        order: insertOrderSchema.omit({ userId: true, totalAmount: true, pickupCode: true, cartOffer: true, shippingDiscount: true, bundleDiscount: true }),
         items: z.array(z.object({
           productId: z.number(),
           quantity: z.number().int().min(1),

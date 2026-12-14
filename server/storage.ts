@@ -1,5 +1,6 @@
 import { users, categories, subcategories, products, orders, orderItems, wishlist, cartItems, reviews, discountCodes, siteSettings, posOrders, productEvents, exchangeRequests, notifications, productGroups, type User, type InsertUser, type Category, type InsertCategory, type Subcategory, type InsertSubcategory, type Product, type InsertProduct, type ColorVariant, type Order, type InsertOrder, type OrderItem, type InsertOrderItem, type Wishlist, type InsertWishlist, type CartItemRow, type InsertCartItem, type Review, type InsertReview, type DiscountCode, type InsertDiscountCode, type SiteSetting, type PosOrder, type InsertPosOrder, type InsertProductEvent, type ExchangeRequest, type InsertExchangeRequest, type Notification, type InsertNotification, type ProductGroup } from "@shared/schema";
 import { db } from "./db";
+import { saleOriginalPrice } from "@shared/orderDiscounts";
 import { pickBestSellers, pickNewSeason } from "./home-rows";
 import { eq, desc, and, or, sql, inArray, ne, gte } from "drizzle-orm";
 
@@ -826,7 +827,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   private async _attachItemsToOrders(orderList: Order[]) {
-    if (orderList.length === 0) return orderList.map(o => ({ ...o, items: [] as { id: number; productId: number; quantity: number; price: string; size: string | null; color: string | null; name: string | null; barcode: string | null; mainImage: string | null; product: { categoryId: number | null; subcategoryId: number | null; subcategoryIds: number[] } | null }[] }));
+    if (orderList.length === 0) return orderList.map(o => ({ ...o, items: [] as { id: number; productId: number; quantity: number; price: string; originalPrice: string | null; size: string | null; color: string | null; name: string | null; barcode: string | null; mainImage: string | null; product: { categoryId: number | null; subcategoryId: number | null; subcategoryIds: number[] } | null }[] }));
     const orderIds = orderList.map(o => o.id);
     const allItems = await db.select({
       id: orderItems.id,
@@ -834,6 +835,7 @@ export class DatabaseStorage implements IStorage {
       productId: orderItems.productId,
       quantity: orderItems.quantity,
       price: orderItems.price,
+      originalPrice: orderItems.originalPrice,
       size: orderItems.size,
       color: orderItems.color,
       productDbId: products.id,
@@ -859,6 +861,7 @@ export class DatabaseStorage implements IStorage {
         productId: i.productId,
         quantity: i.quantity,
         price: i.price,
+        originalPrice: i.originalPrice ?? null,
         size: i.size,
         color: i.color,
         name: i.productName ?? null,
@@ -1085,6 +1088,7 @@ export class DatabaseStorage implements IStorage {
       productId: item.productId,
       quantity: item.quantity,
       price: String(price),
+      originalPrice: saleOriginalPrice(product),
       size: item.size ?? null,
       color: item.color ?? null,
     });
@@ -1127,6 +1131,7 @@ export class DatabaseStorage implements IStorage {
       size: newSize ?? null,
       color: newColor ?? null,
       price: String(price),
+      originalPrice: saleOriginalPrice(product),
     }).where(eq(orderItems.id, itemId));
 
     await this.recalculateOrderTotal(orderId);

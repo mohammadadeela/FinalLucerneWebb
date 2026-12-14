@@ -122,6 +122,13 @@ export const orders = pgTable("orders", {
   pickupCode: text("pickup_code"),
   // Optional email a guest (not signed in) can leave for the order confirmation.
   guestEmail: text("guest_email"),
+  // The cart offer this order got ("delivery", "gift", "bundle", or "none") and what it took off,
+  // so the admin sees it: money off the delivery price (shippingCost is already after it), and the
+  // quantity-offer discount (also counted inside discountAmount). Server-set only; null on orders
+  // from before these columns, whose offer is in their notes (see shared/orderDiscounts.ts).
+  cartOffer: text("cart_offer"),
+  shippingDiscount: numeric("shipping_discount"),
+  bundleDiscount: numeric("bundle_discount"),
   createdAt: timestamp("created_at").defaultNow(),
   deliveredAt: timestamp("delivered_at"),
 }, (table) => ({
@@ -134,6 +141,8 @@ export const orderItems = pgTable("order_items", {
   productId: integer("product_id").references(() => products.id, { onDelete: "cascade" }).notNull(),
   quantity: integer("quantity").notNull(),
   price: numeric("price").notNull(),
+  // The regular price when the piece was sold at its sale price (null at full price).
+  originalPrice: numeric("original_price"),
   size: text("size"),
   color: text("color"),
 }, (table) => ({

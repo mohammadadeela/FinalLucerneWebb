@@ -176,6 +176,7 @@ async function getShippingRates(): Promise<Record<string, number>> {
   return { westBank: 20, jerusalem: 30, interior: 75 };
 }
 import { quoteCartOffers, readCartOfferSettings, type CartOfferInput, type CartOfferQuote } from "@shared/cartOffers";
+import { saleOriginalPrice } from "@shared/orderDiscounts";
 
 /** The one cart offer this order gets (free delivery / gift / bundle discount), decided on the server. */
 async function cartOfferFor(input: CartOfferInput): Promise<CartOfferQuote> {
@@ -197,7 +198,22 @@ async function offerNote(offer: CartOfferQuote): Promise<string> {
   if (offer.applied === "delivery") return `[عرض السلة: خصم توصيل ₪${offer.shippingDiscount.toFixed(2)}]`;
   return `[عرض السلة: خصم الكمية ₪${offer.bundleDiscount.toFixed(2)}]`;
 }
-const withOfferNote = (notes: unknown, note: string) => (note ? [String(notes || "").trim(), note].filter(Boolean).join("\n") : (notes as any) ?? null);
+const withOfferNote = (notes: unknown, note: string) => {
+  // The offer line is the shop's own: one typed into the customer's notes is dropped, so nobody
+  // can fake a free gift or a discount for whoever packs the order.
+  const own = typeof notes === "string" ? notes.replace(/\[عرض السلة:[^\]]*\]/g, "").trim() : "";
+  return [own, note].filter(Boolean).join("\n") || null;
+};
+
+/** The offer kept on the order itself, so the admin sees what it took off (decided here, never
+ *  by the client). "none" marks an order that got no offer, so its notes are never read for one. */
+function offerColumns(offer: CartOfferQuote): { cartOffer: string; shippingDiscount: string | null; bundleDiscount: string | null } {
+  return {
+    cartOffer: offer.applied ?? "none",
+    shippingDiscount: offer.shippingDiscount > 0 ? offer.shippingDiscount.toFixed(2) : null,
+    bundleDiscount: offer.bundleDiscount > 0 ? offer.bundleDiscount.toFixed(2) : null,
+  };
+}
 
 import { getUncachableStripeClient, getStripePublishableKey } from "./stripeClient";
 import { initializeLahzaTransaction, verifyLahzaTransaction } from "./lahza";
@@ -3695,13 +3711,13 @@ Sitemap: ${SITE_URL}/sitemap.xml
       }
       const serverShippingCost = shippingRates[region];
 
-      const verifiedItems: { productId: number; quantity: number; price: string; size?: string | null; color?: string | null }[] = [];
+      const verifiedItems: { productId: number; quantity: number; price: string; originalPrice: string | null; size?: string | null; color?: string | null }[] = [];
       let subtotal = 0;
       for (const item of input.items) {
         const product = await storage.getProduct(item.productId);
         if (!product) continue;
         const dbPrice = product.discountPrice ? Number(product.discountPrice) : Number(product.price);
-        verifiedItems.push({ ...item, price: dbPrice.toString() });
+        verifiedItems.push({ ...item, price: dbPrice.toString(), originalPrice: saleOriginalPrice(product) });
         subtotal += dbPrice * item.quantity;
       }
 
@@ -3796,6 +3812,7 @@ Sitemap: ${SITE_URL}/sitemap.xml
         discountCode: appliedDiscountCode,
         discountAmount: discountAmount > 0 ? discountAmount.toString() : null,
         creditUsed: creditUsed > 0 ? creditUsed.toString() : null,
+        ...offerColumns(cartOffer),
       }, verifiedItems);
 
       if (creditUsed > 0 && userId) {
@@ -4686,7 +4703,7 @@ Sitemap: ${SITE_URL}/sitemap.xml
         products.set(item.productId, product);
         const dbPrice = product.discountPrice ? Number(product.discountPrice) : Number(product.price);
         subtotal += dbPrice * item.quantity;
-        verifiedItems.push({ ...item, price: dbPrice.toString() });
+        verifiedItems.push({ ...item, price: dbPrice.toString(), originalPrice: saleOriginalPrice(product) });
       }
 
       const outOfStock = checkStockForItems(items, products);
@@ -4767,6 +4784,7 @@ Sitemap: ${SITE_URL}/sitemap.xml
           discountCode: lahzaAppliedCode,
           discountAmount: lahzaDiscountAmount > 0 ? lahzaDiscountAmount : null,
           creditUsed: lahzaCreditUsed > 0 ? lahzaCreditUsed : null,
+          ...offerColumns(lahzaOffer),
         },
         items: verifiedItems,
         shippingCost,
@@ -4830,6 +4848,12 @@ Sitemap: ${SITE_URL}/sitemap.xml
         guestEmail: orderData.guestEmail || null,
         discountCode: orderData.discountCode || null,
         discountAmount: orderData.discountAmount ? orderData.discountAmount.toString() : null,
+        // The points she spent were taken off the total but never written on card orders,
+        // so the admin could not see them.
+        creditUsed: creditUsed && creditUsed > 0 ? creditUsed.toString() : null,
+        cartOffer: orderData.cartOffer ?? null,
+        shippingDiscount: orderData.shippingDiscount ?? null,
+        bundleDiscount: orderData.bundleDiscount ?? null,
       }, items);
 
       pendingLahzaOrders.delete(reference);

@@ -44,7 +44,11 @@ import {
   PlusCircle,
   Lock,
   UserCircle,
+  Truck,
+  Tag,
+  Gift,
 } from "lucide-react";
+import { orderDiscounts, type DiscountItemInput, type DiscountOrderInput } from "@shared/orderDiscounts";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -105,6 +109,57 @@ function OrderTags({ order }: { order: { deliveryMethod?: string; pickupCode?: s
       {isGuest && (
         <span className="inline-flex items-center rounded-full bg-slate-100 text-slate-700 px-2 py-0.5 text-[10px] font-semibold" data-testid="tag-guest">
           {tx("ضيف · Guest", "Guest")}
+        </span>
+      )}
+    </div>
+  );
+}
+
+const shekels = (n: number) => `₪${Number.isInteger(n) ? n : n.toFixed(2)}`;
+
+/** Tags that tell the admin at a glance what the customer saved on an order: the delivery
+ *  offer, any other discount (code, quantity offer, points, sale prices) and the free gift. */
+function OrderDiscountTags({
+  order,
+  items,
+  className = "",
+}: {
+  order: DiscountOrderInput;
+  items?: DiscountItemInput[] | null;
+  className?: string;
+}) {
+  useLanguage(); // re-render when the admin language changes
+  const d = orderDiscounts(order, items || []);
+  // An exchange order's credit is the returned piece, not a discount, so it gets no tag.
+  const other = Math.round((d.codeDiscount + d.bundleDiscount + d.credit + d.otherDiscount + d.saleSavings) * 100) / 100;
+  if (d.shippingDiscount <= 0 && other <= 0 && !d.gift) return null;
+  const breakdown = [
+    d.codeDiscount > 0 && `${d.code ? `${tx("كود", "Code")} ${d.code}` : tx("خصم", "Discount")} ${shekels(d.codeDiscount)}`,
+    d.bundleDiscount > 0 && `${tx("خصم الكمية", "Bundle offer")} ${shekels(d.bundleDiscount)}`,
+    d.credit > 0 && `${tx("رصيد نقاط", "Points credit")} ${shekels(d.credit)}`,
+    d.otherDiscount > 0 && `${tx("خصم آخر", "Other discount")} ${shekels(d.otherDiscount)}`,
+    d.saleSavings > 0 && `${tx("تخفيضات المنتجات", "Sale prices")} ${shekels(d.saleSavings)}`,
+  ].filter(Boolean).join(" · ");
+  return (
+    <div className={`flex flex-wrap items-center gap-1 mt-1 ${className}`}>
+      {d.shippingDiscount > 0 && (
+        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300 px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap" data-testid="tag-delivery-discount">
+          <Truck className="w-3 h-3 shrink-0" />
+          {d.freeDelivery
+            ? tx("توصيل مجاني", "Free delivery")
+            : <>{tx("خصم توصيل", "Delivery off")} <span className="ltr-num">{shekels(d.shippingDiscount)}</span></>}
+        </span>
+      )}
+      {other > 0 && (
+        <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300 px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap" title={breakdown} data-testid="tag-discount">
+          <Tag className="w-3 h-3 shrink-0" />
+          {tx("خصم", "Discount")} <span className="ltr-num">{shekels(other)}</span>
+        </span>
+      )}
+      {d.gift && (
+        <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300 px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap" data-testid="tag-gift">
+          <Gift className="w-3 h-3 shrink-0" />
+          {tx("هدية", "Gift")}
         </span>
       )}
     </div>
@@ -237,6 +292,8 @@ export default function Orders() {
   const updateStatus = useUpdateOrderStatus();
   const [selectedOrderId, setSelectedOrderId] = useState<number | null>(null);
   const { data: orderDetails } = useOrder(selectedOrderId || 0);
+  // Every discount the customer got on the open order (delivery offer, code, points, sale prices…).
+  const detailDiscounts = orderDetails ? orderDiscounts(orderDetails.order, orderDetails.items) : null;
   const { toast } = useToast();
   const [showDetails, setShowDetails] = useState(false);
   const { t, language } = useLanguage();
@@ -332,9 +389,9 @@ export default function Orders() {
 
       const ordersHtml = details
         .filter(Boolean)
-        .map((d: any) => {
-          const o = d.order;
-          const items = d.items || [];
+        .map((detail: any) => {
+          const o = detail.order;
+          const items = detail.items || [];
 
           const itemsHtml = items
             .map((item: any) => {
@@ -342,6 +399,8 @@ export default function Orders() {
               const lineTotal = unitPrice * item.quantity;
               const isExchange = o.paymentMethod === "Exchange";
               const itemImage = getOrderItemImage(item.product, item.color);
+              // Sold at its sale price: show the regular price crossed out.
+              const regularLine = Number(item.originalPrice) > unitPrice ? Number(item.originalPrice) * item.quantity : 0;
               return `
               <tr>
                 <td style="padding:10px 12px;border-bottom:1px solid #f0f0f0;vertical-align:top;">
@@ -369,23 +428,43 @@ export default function Orders() {
                   ${
                     isExchange
                       ? `<div><span style="text-decoration:line-through;color:#aaa;font-size:12px;direction:ltr;unicode-bidi:isolate;">₪${lineTotal.toFixed(2)}</span> <strong style="color:#16a34a;direction:ltr;unicode-bidi:isolate;">₪0.00</strong></div>`
-                      : `<strong style="font-size:13px;direction:ltr;unicode-bidi:isolate;">₪${lineTotal.toFixed(2)}</strong>`
+                      : regularLine > 0
+                        ? `<div><span style="text-decoration:line-through;color:#aaa;font-size:12px;direction:ltr;unicode-bidi:isolate;">₪${regularLine.toFixed(2)}</span> <strong style="font-size:13px;direction:ltr;unicode-bidi:isolate;">₪${lineTotal.toFixed(2)}</strong></div><div style="font-size:10px;color:#e11d48;margin-top:2px;white-space:nowrap;">${isAr ? "تخفيض" : "Sale"} <span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">−₪${(regularLine - lineTotal).toFixed(2)}</span></div>`
+                        : `<strong style="font-size:13px;direction:ltr;unicode-bidi:isolate;">₪${lineTotal.toFixed(2)}</strong>`
                   }
                 </td>
               </tr>`;
             })
             .join("");
 
-          const subtotal = items.reduce(
-            (s: number, i: any) => s + parseFloat(i.price) * i.quantity,
-            0,
-          );
-          const shipping = parseFloat(o.shippingCost || "0");
           const total = parseFloat(o.totalAmount);
-          const discount =
-            o.discountCode === "EXCHANGE" && o.discountAmount
-              ? parseFloat(o.discountAmount)
-              : 0;
+          // Every discount on the order, so the printed lines add up to the total.
+          const d = orderDiscounts(o, items);
+          const savedOnOrder = d.codeDiscount + d.exchangeDiscount + d.bundleDiscount + d.otherDiscount + d.credit + d.shippingDiscount;
+          const money = (n: number) => `<span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">${n < 0 ? "−" : ""}₪${Math.abs(n).toFixed(2)}</span>`;
+          const totalRow = (label: string, amount: number, color = "#666") =>
+            `<div style="display:flex;justify-content:space-between;color:${color};margin-bottom:4px;"><span>${label}</span>${money(amount)}</div>`;
+          const totalsHtml = [
+            savedOnOrder > 0 || Math.abs(d.subtotal + d.shipping - total) > 0.009 ? totalRow(isAr ? "المجموع الفرعي" : "Subtotal", d.subtotal) : "",
+            d.codeDiscount > 0 ? totalRow(`${isAr ? "خصم" : "Discount"}${d.code ? ` (${d.code})` : ""}`, -d.codeDiscount, "#16a34a") : "",
+            d.exchangeDiscount > 0 ? totalRow(isAr ? "خصم الاستبدال" : "Exchange discount", -d.exchangeDiscount, "#16a34a") : "",
+            d.bundleDiscount > 0 ? totalRow(isAr ? "خصم الكمية (عرض السلة)" : "Bundle discount (cart offer)", -d.bundleDiscount, "#16a34a") : "",
+            d.otherDiscount > 0 ? totalRow(isAr ? "خصم آخر" : "Other discount", -d.otherDiscount, "#16a34a") : "",
+            d.credit > 0 ? totalRow(isAr ? "رصيد نقاط مستخدم" : "Points credit used", -d.credit, "#16a34a") : "",
+            d.shippingFull > 0 ? totalRow(isAr ? "الشحن" : "Shipping", d.shippingFull) : "",
+            d.shippingDiscount > 0
+              ? totalRow(
+                  d.freeDelivery
+                    ? isAr ? "توصيل مجاني (عرض السلة)" : "Free delivery (cart offer)"
+                    : isAr ? "خصم التوصيل (عرض السلة)" : "Delivery discount (cart offer)",
+                  -d.shippingDiscount,
+                  "#16a34a",
+                )
+              : "",
+            d.gift
+              ? `<div style="display:flex;justify-content:space-between;color:#111;margin-bottom:4px;"><span>🎁 ${isAr ? `${d.gift} (عرض السلة)` : "Free gift (cart offer)"}</span><span>${isAr ? "مجاناً" : "Free"}</span></div>`
+              : "",
+          ].join("");
 
           const statusColor = statusColors[o.status] || "#374151";
           const statusLabel = statusMap[o.status] || o.status;
@@ -416,7 +495,7 @@ export default function Orders() {
               <div><span style="color:#888;display:block;font-size:10px;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:2px;">${isAr ? "الاسم" : "Name"}</span><strong>${o.fullName || ""}</strong></div>
               <div><span style="color:#888;display:block;font-size:10px;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:2px;">${isAr ? "الهاتف" : "Phone"}</span><strong style="direction:ltr;unicode-bidi:isolate;display:inline-block;">${o.phone ? (o.phone.startsWith("+") ? o.phone : "+" + o.phone) : ""}${o.phone2 ? " / " + (o.phone2.startsWith("+") ? o.phone2 : "+" + o.phone2) : ""}</strong></div>
               <div style="grid-column:1/-1;"><span style="color:#888;display:block;font-size:10px;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:2px;">${isAr ? "العنوان" : "Address"}</span><strong>${o.address || ""}, ${o.city || ""}</strong></div>
-              ${o.notes ? `<div style="grid-column:1/-1;background:#fffbeb;border:1px solid #fde68a;border-radius:6px;padding:6px 10px;"><span style="color:#92400e;font-size:10px;text-transform:uppercase;letter-spacing:0.5px;display:block;margin-bottom:2px;">${isAr ? "ملاحظات" : "Notes"}</span><span style="font-size:12px;color:#78350f;">${o.notes}</span></div>` : ""}
+              ${d.notes ? `<div style="grid-column:1/-1;background:#fffbeb;border:1px solid #fde68a;border-radius:6px;padding:6px 10px;"><span style="color:#92400e;font-size:10px;text-transform:uppercase;letter-spacing:0.5px;display:block;margin-bottom:2px;">${isAr ? "ملاحظات" : "Notes"}</span><span style="font-size:12px;color:#78350f;">${d.notes}</span></div>` : ""}
             </div>
 
             <!-- Items table -->
@@ -433,10 +512,8 @@ export default function Orders() {
 
             <!-- Totals -->
             <div style="padding:12px 18px;border-top:2px solid #e5e7eb;background:#fafafa;">
-              <div style="max-width:260px;margin-inline-start:auto;font-size:13px;">
-                ${subtotal !== total - shipping + discount ? `<div style="display:flex;justify-content:space-between;color:#666;margin-bottom:4px;"><span>${isAr ? "المجموع الفرعي" : "Subtotal"}</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${subtotal.toFixed(2)}</span></div>` : ""}
-                ${shipping > 0 ? `<div style="display:flex;justify-content:space-between;color:#666;margin-bottom:4px;"><span>${isAr ? "الشحن" : "Shipping"}</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${shipping.toFixed(2)}</span></div>` : ""}
-                ${discount > 0 ? `<div style="display:flex;justify-content:space-between;color:#16a34a;margin-bottom:4px;"><span>${isAr ? "خصم الاستبدال" : "Exchange discount"}</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">−₪${discount.toFixed(2)}</span></div>` : ""}
+              <div style="max-width:300px;margin-inline-start:auto;font-size:13px;">
+                ${totalsHtml}
                 <div style="display:flex;justify-content:space-between;font-weight:800;font-size:15px;padding-top:8px;border-top:2px solid #111;margin-top:4px;">
                   <span>${isAr ? "الإجمالي" : "Total"}</span>
                   <span style="color:${o.paymentMethod === "Exchange" ? "#16a34a" : "#111"};direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${total.toFixed(2)}</span>
@@ -1280,6 +1357,7 @@ export default function Orders() {
                       </TableCell>
                     <TableCell className="font-semibold">
                       <span className="ltr-num">₪{parseFloat(o.totalAmount).toFixed(2)}</span>
+                      <OrderDiscountTags order={o} items={o.items} />
                     </TableCell>
                     <TableCell>{getStatusBadge(o.status)}</TableCell>
                     <TableCell onClick={(e) => e.stopPropagation()}>
@@ -1400,9 +1478,12 @@ export default function Orders() {
                     <p className="text-xs text-muted-foreground">{o.deliveryMethod === "pickup" ? tx("استلام من المتجر", "Store pickup") : o.city}</p>
                     <OrderTags order={o} />
                     </div>
-                    <p className="font-bold text-base">
-                    <span className="ltr-num">₪{parseFloat(o.totalAmount).toFixed(2)}</span>
-                  </p>
+                    <div className="text-end">
+                      <p className="font-bold text-base">
+                        <span className="ltr-num">₪{parseFloat(o.totalAmount).toFixed(2)}</span>
+                      </p>
+                      <OrderDiscountTags order={o} items={o.items} className="justify-end" />
+                    </div>
                 </div>
                 <div
                   className="flex items-center gap-2 pt-2 border-t border-border"
@@ -1524,6 +1605,7 @@ export default function Orders() {
                       orderDetails.order.paymentMethod
                     )}
                   </p>
+                  <OrderDiscountTags order={orderDetails.order} items={orderDetails.items} />
                 </div>
                 <div>
                   <p className="text-xs text-muted-foreground">
@@ -1538,12 +1620,12 @@ export default function Orders() {
                       : "—"}</span>
                   </p>
                 </div>
-                {orderDetails.order.notes && (
+                {detailDiscounts?.notes && (
                   <div className="sm:col-span-2">
                     <p className="text-xs text-muted-foreground">
                       {t.admin.notesLabel}
                     </p>
-                    <p className="font-medium">{orderDetails.order.notes}</p>
+                    <p className="font-medium">{detailDiscounts.notes}</p>
                   </div>
                 )}
               </div>
@@ -1564,6 +1646,8 @@ export default function Orders() {
                 <div className="space-y-3">
                   {orderDetails.items.map((item, itemIdx) => {
                     const itemImage = getOrderItemImage(item.product, item.color);
+                    // Regular price when the piece was sold at its sale price (0 when it was not).
+                    const regularPrice = Number(item.originalPrice) > parseFloat(item.price) ? Number(item.originalPrice) : 0;
                     return (
                     <div
                       key={item.id}
@@ -1659,14 +1743,27 @@ export default function Orders() {
                         <div className="mt-2 text-sm">
                           {item.quantity > 1 && (
                             <p className="text-xs text-muted-foreground">
-                              {isAr ? "سعر الوحدة" : "Unit price"}: <span className="ltr-num">₪{parseFloat(item.price).toFixed(2)}</span>
+                              {isAr ? "سعر الوحدة" : "Unit price"}:{" "}
+                              {regularPrice > 0 && (
+                                <><span className="ltr-num line-through">₪{regularPrice.toFixed(2)}</span>{" "}</>
+                              )}
+                              <span className="ltr-num">₪{parseFloat(item.price).toFixed(2)}</span>
                             </p>
                           )}
-                          {orderDetails.order.paymentMethod === "Exchange" ? (
-                            <div className="flex items-center gap-2">
-                              <span className="text-xs line-through text-muted-foreground">
+                          {regularPrice > 0 && orderDetails.order.paymentMethod !== "Exchange" ? (
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                              {/* line-through on the number itself: it does not reach into an inline-block child */}
+                              <span className="ltr-num text-xs line-through text-muted-foreground">₪{(regularPrice * item.quantity).toFixed(2)}</span>
+                              <span className="font-semibold">
                                 <span className="ltr-num">₪{(parseFloat(item.price) * item.quantity).toFixed(2)}</span>
                               </span>
+                              <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800/60" data-testid={`tag-sale-${item.id}`}>
+                                {isAr ? "تخفيض" : "Sale"} <span className="ltr-num">−₪{((regularPrice - parseFloat(item.price)) * item.quantity).toFixed(2)}</span>
+                              </span>
+                            </div>
+                          ) : orderDetails.order.paymentMethod === "Exchange" ? (
+                            <div className="flex items-center gap-2">
+                              <span className="ltr-num text-xs line-through text-muted-foreground">₪{(parseFloat(item.price) * item.quantity).toFixed(2)}</span>
                               <span className="font-semibold text-emerald-600 dark:text-emerald-400">
                                 <span className="ltr-num">₪0.00</span>
                               </span>
@@ -1706,61 +1803,102 @@ export default function Orders() {
                 </div>
               </div>
 
-              {(() => {
+              {detailDiscounts && (() => {
+                const d = detailDiscounts;
                 const total = parseFloat(orderDetails.order.totalAmount);
-                const shipping = parseFloat(orderDetails.order.shippingCost || "0");
-                const discount = parseFloat(orderDetails.order.discountAmount || "0");
-                const credit = parseFloat((orderDetails.order as any).creditUsed || "0");
-                const isExchangeDiscount = orderDetails.order.discountCode === "EXCHANGE";
-                const subtotal = total - shipping + discount + credit;
                 return (
                   <div className="border-t pt-4 space-y-1.5 text-sm">
                     <div className="flex justify-between text-muted-foreground">
                       <span>{isAr ? "المجموع الفرعي" : "Subtotal"}</span>
-                      <span className="ltr-num">₪{subtotal.toFixed(2)}</span>
+                      <span className="ltr-num">₪{d.subtotal.toFixed(2)}</span>
                     </div>
-                    {discount > 0 && (
+                    {d.codeDiscount > 0 && (
                       <div className="flex justify-between text-rose-600 dark:text-rose-400">
                         <span className="flex items-center gap-1.5">
-                          {isExchangeDiscount
-                            ? isAr ? "خصم الاستبدال" : "Exchange discount"
-                            : isAr ? "خصم" : "Discount"}
-                          {orderDetails.order.discountCode && !isExchangeDiscount && (
+                          {isAr ? "خصم" : "Discount"}
+                          {d.code && (
                             <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 font-semibold">
-                              {orderDetails.order.discountCode}
+                              {d.code}
                             </span>
                           )}
                         </span>
-                        <span className="ltr-num">−₪{discount.toFixed(2)}</span>
+                        <span className="ltr-num">−₪{d.codeDiscount.toFixed(2)}</span>
                       </div>
                     )}
-                    {credit > 0 && (
+                    {d.exchangeDiscount > 0 && (
+                      <div className="flex justify-between text-rose-600 dark:text-rose-400">
+                        <span>{isAr ? "خصم الاستبدال" : "Exchange discount"}</span>
+                        <span className="ltr-num">−₪{d.exchangeDiscount.toFixed(2)}</span>
+                      </div>
+                    )}
+                    {d.bundleDiscount > 0 && (
+                      <div className="flex justify-between text-rose-600 dark:text-rose-400" data-testid="row-bundle-discount">
+                        <span>{isAr ? "خصم الكمية (عرض السلة)" : "Bundle discount (cart offer)"}</span>
+                        <span className="ltr-num">−₪{d.bundleDiscount.toFixed(2)}</span>
+                      </div>
+                    )}
+                    {d.otherDiscount > 0 && (
+                      <div className="flex justify-between text-rose-600 dark:text-rose-400">
+                        <span>{isAr ? "خصم آخر" : "Other discount"}</span>
+                        <span className="ltr-num">−₪{d.otherDiscount.toFixed(2)}</span>
+                      </div>
+                    )}
+                    {d.credit > 0 && (
                       <div className="flex justify-between text-amber-700 dark:text-amber-400">
                         <span>{isAr ? "رصيد نقاط مستخدم" : "Points credit used"}</span>
-                        <span className="ltr-num">−₪{credit.toFixed(2)}</span>
+                        <span className="ltr-num">−₪{d.credit.toFixed(2)}</span>
                       </div>
                     )}
-                    {shipping > 0 && (
+                    {/* Delivery at its normal price, then what the delivery offer took off it. */}
+                    {d.shippingFull > 0 && (
                       <div className="flex justify-between text-muted-foreground">
                         <span>{isAr ? "الشحن" : "Shipping"}</span>
-                        <span className="ltr-num">₪{shipping.toFixed(2)}</span>
+                        <span className="ltr-num">₪{d.shippingFull.toFixed(2)}</span>
                       </div>
                     )}
-                    {(discount + credit) > 0 && (
-                      <div className="flex justify-between text-emerald-700 dark:text-emerald-400 text-xs pt-1">
-                        <span className="font-semibold">
-                          {isAr ? "إجمالي ما وفّره العميل" : "Total customer saved"}
+                    {d.shippingDiscount > 0 && (
+                      <div className="flex justify-between text-rose-600 dark:text-rose-400" data-testid="row-delivery-discount">
+                        <span className="flex items-center gap-1.5">
+                          <Truck className="w-3.5 h-3.5 shrink-0" />
+                          {d.freeDelivery
+                            ? isAr ? "توصيل مجاني (عرض السلة)" : "Free delivery (cart offer)"
+                            : isAr ? "خصم التوصيل (عرض السلة)" : "Delivery discount (cart offer)"}
                         </span>
-                        <span className="font-bold ltr-num">
-                          ₪{(discount + credit).toFixed(2)}
-                        </span>
+                        <span className="ltr-num">−₪{d.shippingDiscount.toFixed(2)}</span>
                       </div>
                     )}
-                    {/* Admin-only: the discount code and/or loyalty-points
-                        credit the customer used. This view is only
+                    {d.gift && (
+                      <div className="flex justify-between" data-testid="row-offer-gift">
+                        <span className="flex items-center gap-1.5">
+                          <Gift className="w-3.5 h-3.5 shrink-0" />
+                          {isAr ? `${d.gift} (عرض السلة)` : "Free gift (cart offer)"}
+                        </span>
+                        <span>{isAr ? "مجاناً" : "Free"}</span>
+                      </div>
+                    )}
+                    {d.totalSaved > 0 && (
+                      <div className="text-emerald-700 dark:text-emerald-400 text-xs pt-1">
+                        <div className="flex justify-between">
+                          <span className="font-semibold">
+                            {isAr ? "إجمالي ما وفّره العميل" : "Total customer saved"}
+                          </span>
+                          <span className="font-bold ltr-num">
+                            ₪{d.totalSaved.toFixed(2)}
+                          </span>
+                        </div>
+                        {d.saleSavings > 0 && (
+                          <p className="text-[11px] mt-0.5 opacity-80">
+                            {isAr
+                              ? <>يشمل <span className="ltr-num">₪{d.saleSavings.toFixed(2)}</span> من تخفيضات أسعار المنتجات</>
+                              : <>Includes <span className="ltr-num">₪{d.saleSavings.toFixed(2)}</span> from sale prices</>}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                    {/* Admin-only: what the customer saved. This view is only
                         reachable from the admin panel, so it's never
                         shown to the customer. */}
-                    {((discount > 0 && !isExchangeDiscount) || credit > 0) && (
+                    {(d.totalSaved - d.exchangeDiscount > 0 || d.gift) && (
                       <p className="text-[10px] text-muted-foreground flex items-center gap-1 pt-0.5">
                         <Lock className="w-2.5 h-2.5" />
                         {isAr ? "مرئي للمشرف فقط" : "Visible to admin only"}
