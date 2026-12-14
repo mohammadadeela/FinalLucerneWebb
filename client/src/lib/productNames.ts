@@ -58,3 +58,19 @@ export function productLabel(p: { id?: unknown; name?: string | null; nameEn?: s
   if (en && useLanguage.getState().language === "en") return en;
   return itemName(p.name, p.id);
 }
+
+/**
+ * A product's name in the shop's language, whatever language the object itself is in.
+ * The server sends the shop's English names only on ordinary page loads (an English object
+ * keeps the original under `nameAr`); a piece kept in a guest's cart keeps the names it was
+ * added with, and some answers (cart suggestions) come untranslated. So in English this is
+ * the English name (from the object or the product list), and in Arabic the original name.
+ */
+export function shopProductName(
+  p: { id?: unknown; name?: string | null; nameEn?: string | null; nameAr?: string | null } | null | undefined,
+): string {
+  if (!p) return "";
+  if (useLanguage.getState().language === "en") return productLabel(p);
+  const original = typeof p.nameAr === "string" ? p.nameAr.trim() : "";
+  return original || (p.name ?? "");
+}

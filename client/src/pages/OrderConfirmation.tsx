@@ -13,6 +13,9 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getOrderItemImage } from "@/lib/utils";
+import { shopProductName } from "@/lib/productNames";
+import { translateColorName } from "@/lib/colorFamilies";
+import { useProducts } from "@/hooks/use-products";
 import OrderTracker from "@/components/orders/OrderTracker";
 import { clearGuestCheckoutMemory } from "@/lib/guest-checkout-memory";
 
@@ -103,6 +106,8 @@ export default function OrderConfirmation() {
   const guestToken = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("t") : null;
   const { data: orderDetails, isLoading } = useOrder(orderId, guestToken);
   const { t, language } = useLanguage();
+  // Product names follow the shop's language (the navbar has already loaded the product list).
+  useProducts();
   const { data: siteSettings } = useSiteSettings();
   const reduce = useReducedMotion();
   const ar = language === "ar";
@@ -279,8 +284,8 @@ export default function OrderConfirmation() {
                             <img src={getOrderItemImage(item.product, item.color)} alt="" className="w-11 h-14 object-cover bg-muted rounded-md flex-shrink-0" />
                           )}
                           <div className="min-w-0">
-                            <p className="font-medium truncate">{item.product?.name}</p>
-                            <p className="text-xs text-muted-foreground"><span className="ltr-num">{[item.size, item.color].filter(Boolean).join(" · ")} × {item.quantity}</span></p>
+                            <p className="font-medium truncate">{shopProductName(item.product)}</p>
+                            <p className="text-xs text-muted-foreground"><span className="ltr-num">{[item.size, item.color ? translateColorName(item.color, ar ? "ar" : "en") : ""].filter(Boolean).join(" · ")} × {item.quantity}</span></p>
                           </div>
                         </div>
                         <span className="font-semibold ltr-num shrink-0">₪{(parseFloat(item.price) * item.quantity).toFixed(2)}</span>

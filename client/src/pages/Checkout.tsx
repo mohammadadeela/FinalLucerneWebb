@@ -29,6 +29,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 // Details saved on this device after an order (guests have no account, so only here); the cart
 // reads the delivery zone from them too.
 import { GUEST_INFO_KEY, rememberDeliveryZone, savedInfoKey } from "@/lib/delivery-zone";
+import { itemName, shopProductName } from "@/lib/productNames";
+import { useProducts } from "@/hooks/use-products";
 
 const PHONE_PREFIXES = ["+970", "+972"];
 
@@ -189,6 +191,9 @@ export default function Checkout() {
   const [, setLocation] = useLocation();
   const { toast } = useToast();
   const { t, language } = useLanguage();
+  // Product names follow the shop's language; the product list (already loaded by the navbar)
+  // supplies the English name of a piece saved in a guest's cart before it had one.
+  useProducts();
   const [paymentMethod, setPaymentMethod] = useState<"cod" | "card">("cod");
   const [deliveryMethod, setDeliveryMethod] = useState<"delivery" | "pickup">("delivery");
   const [guestEmail, setGuestEmail] = useState("");
@@ -435,8 +440,8 @@ export default function Checkout() {
               title: ar ? "منتجات نفدت من المخزون" : "Items sold out",
               description: trulySoldOut.map((oos: any) =>
                 ar
-                  ? `${oos.name}${oos.size ? ` (${oos.size})` : ""} — تمت إزالته من السلة`
-                  : `${oos.name}${oos.size ? ` (${oos.size})` : ""} — removed from your cart`
+                  ? `${itemName(oos.name, oos.productId)}${oos.size ? ` (${oos.size})` : ""} — تمت إزالته من السلة`
+                  : `${itemName(oos.name, oos.productId)}${oos.size ? ` (${oos.size})` : ""} — removed from your cart`
               ).join("\n"),
               variant: "destructive",
             });
@@ -450,8 +455,8 @@ export default function Checkout() {
               title: ar ? "تم تعديل الكمية" : "Quantity adjusted",
               description: insufficientStock.map((oos: any) =>
                 ar
-                  ? `${oos.name} — ${oos.size || ""}: متوفر ${oos.available} فقط`
-                  : `${oos.name} — ${oos.size || ""}: only ${oos.available} available`
+                  ? `${itemName(oos.name, oos.productId)} — ${oos.size || ""}: متوفر ${oos.available} فقط`
+                  : `${itemName(oos.name, oos.productId)} — ${oos.size || ""}: only ${oos.available} available`
               ).join("\n"),
             });
           }
@@ -629,7 +634,7 @@ export default function Checkout() {
                       {item.image ? (
                         <img
                           src={optimizeCloudinaryUrl(item.image, 160) || item.image}
-                          alt={item.name}
+                          alt={itemName(item.name, item.productId)}
                           className="w-16 h-16 object-cover rounded-xl opacity-80"
                         />
                       ) : (
@@ -640,7 +645,7 @@ export default function Checkout() {
                       </span>
                     </Link>
                     <div className="min-w-0 flex-1">
-                      <p className="text-sm font-medium text-foreground/80 truncate">{item.name}</p>
+                      <p className="text-sm font-medium text-foreground/80 truncate">{itemName(item.name, item.productId)}</p>
                       {(item.color || item.size) && (
                         <p className="text-xs text-muted-foreground mt-0.5">
                           {item.color ? translateColorName(item.color, language === "ar" ? "ar" : "en") : ""}
@@ -911,8 +916,8 @@ export default function Checkout() {
                 title: arSO ? "منتجات نفدت من المخزون" : "Items sold out",
                 description: trulySoldOut.map((oos: any) =>
                   arSO
-                    ? `${oos.name}${oos.size ? ` (${oos.size})` : ""} — تمت إزالته من السلة`
-                    : `${oos.name}${oos.size ? ` (${oos.size})` : ""} — removed from your cart`
+                    ? `${itemName(oos.name, oos.productId)}${oos.size ? ` (${oos.size})` : ""} — تمت إزالته من السلة`
+                    : `${itemName(oos.name, oos.productId)}${oos.size ? ` (${oos.size})` : ""} — removed from your cart`
                 ).join("\n"),
                 variant: "destructive",
               });
@@ -926,8 +931,8 @@ export default function Checkout() {
                 title: ar ? "تم تعديل الكمية" : "Quantity adjusted",
                 description: insufficientStock.map((oos: any) =>
                   ar
-                    ? `${oos.name} — ${oos.size || ""}: متوفر ${oos.available} فقط`
-                    : `${oos.name} — ${oos.size || ""}: only ${oos.available} available`
+                    ? `${itemName(oos.name, oos.productId)} — ${oos.size || ""}: متوفر ${oos.available} فقط`
+                    : `${itemName(oos.name, oos.productId)} — ${oos.size || ""}: only ${oos.available} available`
                 ).join("\n"),
               });
             }
@@ -1004,8 +1009,8 @@ export default function Checkout() {
             title: arSO ? "منتجات نفدت من المخزون" : "Items sold out",
             description: trulySoldOut.map((oos: any) =>
               arSO
-                ? `${oos.name}${oos.size ? ` (${oos.size})` : ""} — تمت إزالته من السلة`
-                : `${oos.name}${oos.size ? ` (${oos.size})` : ""} — removed from your cart`
+                ? `${itemName(oos.name, oos.productId)}${oos.size ? ` (${oos.size})` : ""} — تمت إزالته من السلة`
+                : `${itemName(oos.name, oos.productId)}${oos.size ? ` (${oos.size})` : ""} — removed from your cart`
             ).join("\n"),
             variant: "destructive",
           });
@@ -1019,8 +1024,8 @@ export default function Checkout() {
             title: ar ? "تم تعديل الكمية" : "Quantity adjusted",
             description: insufficientStock.map((oos: any) =>
               ar
-                ? `${oos.name} — ${oos.size || ""}: متوفر ${oos.available} فقط`
-                : `${oos.name} — ${oos.size || ""}: only ${oos.available} available`
+                ? `${itemName(oos.name, oos.productId)} — ${oos.size || ""}: متوفر ${oos.available} فقط`
+                : `${itemName(oos.name, oos.productId)} — ${oos.size || ""}: only ${oos.available} available`
             ).join("\n"),
           });
         }
@@ -1097,7 +1102,7 @@ export default function Checkout() {
                     {item.image ? (
                       <img
                         src={optimizeCloudinaryUrl(item.image, 160) || item.image}
-                        alt={item.name}
+                        alt={itemName(item.name, item.productId)}
                         className="w-16 h-16 object-cover rounded-xl opacity-80"
                       />
                     ) : (
@@ -1109,7 +1114,7 @@ export default function Checkout() {
                   </Link>
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-medium text-foreground/80 truncate">
-                      {item.name}
+                      {itemName(item.name, item.productId)}
                     </p>
                     {(item.color || item.size) && (
                       <p className="text-xs text-muted-foreground mt-0.5">
@@ -1501,7 +1506,7 @@ export default function Checkout() {
                         <div className="w-14 h-[4.5rem] bg-muted relative shrink-0 rounded-xl">
                           <CheckoutItemImage
                             src={getItemImage(item)}
-                            alt={item.product.name}
+                            alt={shopProductName(item.product)}
                             testId={`button-checkout-photo-${idx}`}
                             onClick={() => {
                               const cv = (item.product.colorVariants as ColorVariant[] | undefined) || [];
@@ -1514,7 +1519,7 @@ export default function Checkout() {
                                 imgs = [item.product.mainImage, ...((item.product.images as string[] | undefined) || [])].filter(Boolean);
                               }
                               if (imgs.length === 0) imgs = [getItemImage(item)];
-                              setPhotoPreview({ images: imgs, name: item.product.name, idx: 0 });
+                              setPhotoPreview({ images: imgs, name: shopProductName(item.product), idx: 0 });
                             }}
                           />
                           <span
@@ -1525,7 +1530,7 @@ export default function Checkout() {
                           </span>
                         </div>
                         <div>
-                          <p className="font-medium">{item.product.name}</p>
+                          <p className="font-medium">{shopProductName(item.product)}</p>
                           <p className="text-muted-foreground text-xs">
                             {item.color ? translateColorName(item.color, language === "ar" ? "ar" : "en") + " " : ""}
                             {members.length > 1

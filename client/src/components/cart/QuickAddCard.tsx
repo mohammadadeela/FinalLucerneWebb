@@ -4,6 +4,7 @@ import { useCart } from "@/store/use-cart";
 import { optimizeCloudinaryUrl } from "@/lib/utils";
 import { colourOptions, colourStock, sizeOptions } from "@/lib/cartSizes";
 import { translateColorName } from "@/lib/colorFamilies";
+import { shopProductName } from "@/lib/productNames";
 import type { ReasonKey } from "@shared/cartSuggest";
 
 /* Why this piece is here, in a few words. The server lists the reasons strongest first, and the
@@ -60,7 +61,7 @@ export function QuickAddCard({
         <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-3 text-start">
           <img src={optimizeCloudinaryUrl(image, 200) || image} alt="" loading="lazy" className="h-14 w-12 shrink-0 rounded-xl object-cover" />
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-[13.5px] font-medium">{product.name}</span>
+            <span className="block truncate text-[13.5px] font-medium">{shopProductName(product)}</span>
             <span className="mt-0.5 block text-[13px] text-muted-foreground">
               ₪{Number(sale ? product.discountPrice : product.price)}
               {sale && <s className="ms-1.5 text-[11px]">₪{Number(product.price)}</s>}

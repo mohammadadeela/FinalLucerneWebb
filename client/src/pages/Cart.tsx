@@ -15,6 +15,8 @@ import { translateColorName } from "@/lib/colorFamilies";
 import { useSiteSettings, getShippingZones } from "@/hooks/use-site-settings";
 import { useAuth } from "@/hooks/use-auth";
 import { lastDeliveryZone } from "@/lib/delivery-zone";
+import { itemName, shopProductName } from "@/lib/productNames";
+import { useProducts } from "@/hooks/use-products";
 import { optimizeCloudinaryUrl, blurCloudinaryUrl } from "@/lib/utils";
 import { quoteCartOffers, readCartOfferSettings } from "@shared/cartOffers";
 import { CartOffers, useCartOfferChoice } from "@/components/cart/CartOffers";
@@ -70,7 +72,7 @@ function CartItemImage({ item, soldOut, sizeClass, labelSize, language }: {
       )}
       <img
         src={optimizedSrc}
-        alt={item.product.name}
+        alt={shopProductName(item.product)}
         className={`w-full h-full object-cover transition-transform duration-700 group-hover:scale-105 ${soldOut ? "grayscale" : ""}`}
         onLoad={() => setImageReady(true)}
         onError={() => setImageReady(true)}
@@ -111,6 +113,9 @@ export function CartContents({ mode, onNavigate }: { mode: "drawer" | "page"; on
   });
   const { data: siteSettings } = useSiteSettings();
   const { data: user } = useAuth();
+  // Product names follow the shop's language; a guest's cart may hold a product saved before
+  // it had an English name, which the product list supplies (shared with the navbar, no extra load).
+  useProducts();
   const loyaltyPointsEnabled = siteSettings?.loyalty_points_enabled !== "false";
   const [, setLocation] = useLocation();
   const { t, language } = useLanguage();
@@ -184,8 +189,8 @@ export function CartContents({ mode, onNavigate }: { mode: "drawer" | "page"; on
               title: ar ? "تم تعديل الكمية" : "Quantity adjusted",
               description: adjusted.map((oos: any) =>
                 ar
-                  ? `${oos.name}${oos.size ? ` (${oos.size})` : ""}: متوفر ${oos.available} فقط`
-                  : `${oos.name}${oos.size ? ` (${oos.size})` : ""}: only ${oos.available} available`
+                  ? `${itemName(oos.name, oos.productId)}${oos.size ? ` (${oos.size})` : ""}: متوفر ${oos.available} فقط`
+                  : `${itemName(oos.name, oos.productId)}${oos.size ? ` (${oos.size})` : ""}: only ${oos.available} available`
               ).join("\n"),
             });
           }
@@ -316,12 +321,12 @@ export function CartContents({ mode, onNavigate }: { mode: "drawer" | "page"; on
             className={`flex gap-3.5 py-4 ${!multi && soldOut ? "opacity-60" : ""}`}
             data-testid={`cart-item-${idx}`}
           >
-            <button type="button" onClick={() => go(`/product/${item.product.id}`)} className="shrink-0" aria-label={item.product.name}>
+            <button type="button" onClick={() => go(`/product/${item.product.id}`)} className="shrink-0" aria-label={shopProductName(item.product)}>
               <CartItemImage item={item} soldOut={!multi && soldOut} sizeClass="w-[76px]" labelSize="text-[10px]" language={language} />
             </button>
             <div className="flex min-w-0 flex-1 flex-col">
               <button type="button" onClick={() => go(`/product/${item.product.id}`)} className="truncate text-start text-[14.5px] font-medium">
-                {item.product.name}
+                {shopProductName(item.product)}
               </button>
               {(item.color || multi) && (
                 <p className="mt-0.5 flex items-center gap-1.5 text-[13px] text-muted-foreground">
