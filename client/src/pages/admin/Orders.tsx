@@ -122,11 +122,9 @@ const shekels = (n: number) => `₪${Number.isInteger(n) ? n : n.toFixed(2)}`;
 function OrderDiscountTags({
   order,
   items,
-  className = "",
 }: {
   order: DiscountOrderInput;
   items?: DiscountItemInput[] | null;
-  className?: string;
 }) {
   useLanguage(); // re-render when the admin language changes
   const d = orderDiscounts(order, items || []);
@@ -141,7 +139,7 @@ function OrderDiscountTags({
     d.saleSavings > 0 && `${tx("تخفيضات المنتجات", "Sale prices")} ${shekels(d.saleSavings)}`,
   ].filter(Boolean).join(" · ");
   return (
-    <div className={`flex flex-wrap items-center gap-1 mt-1 ${className}`}>
+    <div className="flex flex-wrap items-center gap-1 mt-1">
       {d.shippingDiscount > 0 && (
         <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300 px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap" data-testid="tag-delivery-discount">
           <Truck className="w-3 h-3 shrink-0" />
@@ -1357,7 +1355,6 @@ export default function Orders() {
                       </TableCell>
                     <TableCell className="font-semibold">
                       <span className="ltr-num">₪{parseFloat(o.totalAmount).toFixed(2)}</span>
-                      <OrderDiscountTags order={o} items={o.items} />
                     </TableCell>
                     <TableCell>{getStatusBadge(o.status)}</TableCell>
                     <TableCell onClick={(e) => e.stopPropagation()}>
@@ -1478,12 +1475,9 @@ export default function Orders() {
                     <p className="text-xs text-muted-foreground">{o.deliveryMethod === "pickup" ? tx("استلام من المتجر", "Store pickup") : o.city}</p>
                     <OrderTags order={o} />
                     </div>
-                    <div className="text-end">
-                      <p className="font-bold text-base">
-                        <span className="ltr-num">₪{parseFloat(o.totalAmount).toFixed(2)}</span>
-                      </p>
-                      <OrderDiscountTags order={o} items={o.items} className="justify-end" />
-                    </div>
+                    <p className="font-bold text-base">
+                    <span className="ltr-num">₪{parseFloat(o.totalAmount).toFixed(2)}</span>
+                  </p>
                 </div>
                 <div
                   className="flex items-center gap-2 pt-2 border-t border-border"
