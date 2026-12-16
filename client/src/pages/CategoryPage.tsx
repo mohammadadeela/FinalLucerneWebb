@@ -13,6 +13,9 @@ import type { ColorVariant, Subcategory } from "@shared/schema";
 import { FilterPanel, type FilterState, type ColorOption } from "@/components/FilterPanel";
 import { ListToolbar } from "@/components/ListToolbar";
 import { COLOR_FAMILIES, groupColorsByFamily, productMatchesColorFamily, getColorFamily, normalizeArabic } from "@/lib/colorFamilies";
+import { useCategories } from "@/hooks/use-categories";
+import { useReturnState } from "@/lib/navigationMemory";
+import { createProductFilter } from "@/lib/smartSearch";
 
 interface CategoryPageProps {
   title: string;
@@ -74,9 +77,10 @@ export default function CategoryPage({ title, subtitle, categoryIds, heroImage, 
       }, 120);
     }
   };
-  const [search, setSearch] = useState("");
+  // Search and filters come back as she left them when she returns with Back (navigationMemory).
+  const [search, setSearch] = useReturnState("list:search", "");
   const [filterOpen, setFilterOpen] = useState(false);
-  const [filters, setFilters] = useState<FilterState>({
+  const [filters, setFilters, filtersRestored] = useReturnState<FilterState>("list:filters", () => ({
     sort: null,
     sizes: urlSize ? [urlSize] : [],
     colors: normalizedUrlColor ? [normalizedUrlColor] : [],
@@ -85,13 +89,17 @@ export default function CategoryPage({ title, subtitle, categoryIds, heroImage, 
     inStockOnly: false,
     newArrivals: false,
     onSale: false,
-  });
+  }));
 
   // Apply color/size deep-links (e.g. from the chatbot) when the URL changes
+  // (not when she has just come back: her own filters stay).
+  const keepFilters = useRef({ color: filtersRestored, size: filtersRestored, price: filtersRestored });
   useEffect(() => {
+    if (keepFilters.current.color) { keepFilters.current.color = false; return; }
     setFilters((prev) => ({ ...prev, colors: normalizedUrlColor ? [normalizedUrlColor] : [] }));
   }, [normalizedUrlColor]);
   useEffect(() => {
+    if (keepFilters.current.size) { keepFilters.current.size = false; return; }
     setFilters((prev) => ({ ...prev, sizes: urlSize ? [urlSize] : [] }));
   }, [urlSize]);
 
@@ -150,8 +158,19 @@ export default function CategoryPage({ title, subtitle, categoryIds, heroImage, 
   }, [categoryProducts]);
 
   useEffect(() => {
+    if (keepFilters.current.price) {
+      // Back from a product: her price range stays (once the products are here).
+      if (products) keepFilters.current.price = false;
+      return;
+    }
     setFilters((prev) => ({ ...prev, priceRange: [minPrice, maxPrice] }));
   }, [minPrice, maxPrice]);
+
+  // The page's search box uses the shop's smart search (name, description, colour, size,
+  // price…); a product whose name contains the text is always kept, as before.
+  const { data: allCategories } = useCategories();
+  const taxonomy = useMemo(() => ({ categories: allCategories, subcategories: allSubcategories }), [allCategories, allSubcategories]);
+  const searchFilter = useMemo(() => createProductFilter(search, categoryProducts, taxonomy), [search, categoryProducts, taxonomy]);
 
   const filtered = useMemo(() => {
     let result = categoryProducts;
@@ -159,7 +178,7 @@ export default function CategoryPage({ title, subtitle, categoryIds, heroImage, 
       const ids: number[] = Array.isArray(p.subcategoryIds) ? p.subcategoryIds : [];
       return ids.includes(activeSubId) || p.subcategoryId === activeSubId;
     });
-    if (search) result = result.filter((p) => p.name.toLowerCase().includes(search.toLowerCase()));
+    if (searchFilter) result = result.filter(searchFilter);
     if (filters.colors.length > 0) {
       result = result.filter((p) => {
         const cv = (p as any).colorVariants as ColorVariant[] | undefined;
@@ -186,7 +205,7 @@ export default function CategoryPage({ title, subtitle, categoryIds, heroImage, 
     if (filters.sort === "rising") result = [...result].sort((a, b) => parseFloat(a.price.toString()) - parseFloat(b.price.toString()));
     else if (filters.sort === "decreasing") result = [...result].sort((a, b) => parseFloat(b.price.toString()) - parseFloat(a.price.toString()));
     return result;
-  }, [categoryProducts, search, filters, activeSubId]);
+  }, [categoryProducts, searchFilter, filters, activeSubId]);
 
   const activeCount =
     (filters.sort ? 1 : 0) +

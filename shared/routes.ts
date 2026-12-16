@@ -25,6 +25,10 @@ const productSelectSchema = z.object({
   nameEn: z.string().nullable(),
   autoViews: z.object({ v: z.number(), bySource: z.record(z.string(), z.array(z.string())) }).nullable(),
   descriptionEn: z.string().nullable(),
+  // With the shop in English the server sends the English texts in name/description and
+  // the originals here; kept so the search finds Arabic words too (see translations.ts).
+  nameAr: z.string().nullable().optional(),
+  descriptionAr: z.string().nullable().optional(),
   price: z.string(),
   costPrice: z.string().nullable(),
   discountPrice: z.string().nullable(),

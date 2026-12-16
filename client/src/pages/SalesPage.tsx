@@ -1,4 +1,7 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useReturnState } from "@/lib/navigationMemory";
+import { createProductFilter } from "@/lib/smartSearch";
 import { SortMenu } from "@/components/SortMenu";
 import { SlidersHorizontal, X, Tag } from "lucide-react";
 import { Navbar } from "@/components/layout/Navbar";
@@ -56,11 +59,13 @@ export default function SalesPage() {
     ? getSetting(siteSettings, "sales_hero_subtitle_ar")
     : getSetting(siteSettings, "sales_hero_subtitle_en");
 
-  const [search, setSearch] = useState("");
-  const [sortBy, setSortBy] = useState<SortValue>("newest");
-  const [selectedCategory, setSelectedCategory] = useState<number | null>(null);
+  // Search, sort, category and filters come back as she left them when she returns with
+  // Back (navigationMemory).
+  const [search, setSearch] = useReturnState("list:search", "");
+  const [sortBy, setSortBy] = useReturnState<SortValue>("list:sort", "newest");
+  const [selectedCategory, setSelectedCategory] = useReturnState<number | null>("list:category", null);
   const [filterOpen, setFilterOpen] = useState(false);
-  const [filters, setFilters] = useState<FilterState>({
+  const [filters, setFilters, filtersRestored] = useReturnState<FilterState>("list:filters", {
     sort: null,
     sizes: [],
     colors: [],
@@ -70,6 +75,7 @@ export default function SalesPage() {
     newArrivals: false,
     onSale: false,
   });
+  const keepPrice = useRef(filtersRestored);
 
   // All products that are on sale
   const saleProducts = useMemo(() => {
@@ -153,8 +159,19 @@ export default function SalesPage() {
   }, [saleProducts]);
 
   useEffect(() => {
+    if (keepPrice.current) {
+      // Back from a product: her price range stays (once the products are here).
+      if (products) keepPrice.current = false;
+      return;
+    }
     setFilters((prev) => ({ ...prev, priceRange: [minPrice, maxPrice] }));
   }, [minPrice, maxPrice]);
+
+  // The search box uses the shop's smart search (name, description, colour, size, price…);
+  // a product whose name contains the text is always kept, as before.
+  const { data: allSubcategories } = useQuery<any[]>({ queryKey: ["/api/subcategories"] });
+  const taxonomy = useMemo(() => ({ categories, subcategories: allSubcategories }), [categories, allSubcategories]);
+  const searchFilter = useMemo(() => createProductFilter(search, saleProducts, taxonomy), [search, saleProducts, taxonomy]);
 
   // Discount % helper
   const discountPct = (p: (typeof saleProducts)[0]) => {
@@ -169,10 +186,7 @@ export default function SalesPage() {
     let result = saleProducts;
     if (selectedCategory)
       result = result.filter((p) => p.categoryId === selectedCategory);
-    if (search)
-      result = result.filter((p) =>
-        p.name.toLowerCase().includes(search.toLowerCase()),
-      );
+    if (searchFilter) result = result.filter(searchFilter);
     if (filters.colors.length > 0) {
       result = result.filter((p) => {
         const cv = (p as any).colorVariants as ColorVariant[] | undefined;
@@ -223,7 +237,7 @@ export default function SalesPage() {
   }, [
     saleProducts,
     selectedCategory,
-    search,
+    searchFilter,
     filters,
     sortBy,
     minPrice,

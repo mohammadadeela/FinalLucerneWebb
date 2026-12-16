@@ -1,5 +1,8 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { recallOnReturn, registerSnapshot } from "@/lib/navigationMemory";
+
+type RailSpot = { x: number; rtl: boolean };
 
 /**
  * Horizontal, swipeable rail with snap points and arrow buttons.
@@ -49,6 +52,31 @@ export function Rail({
   useEffect(() => {
     measure();
   });
+
+  // Back from a product: the row is where she left it, not at its first card.
+  const returnSpot = useRef<RailSpot | undefined>(testId ? recallOnReturn<RailSpot>(`rail:${testId}`, 15000) : undefined);
+  useLayoutEffect(() => {
+    const want = returnSpot.current;
+    const el = ref.current;
+    if (!want || !el) return;
+    if ((window.getComputedStyle(el).direction === "rtl") !== want.rtl) {
+      returnSpot.current = undefined; // the language changed meanwhile
+      return;
+    }
+    // Wait until the row's cards are there (they can arrive a moment later).
+    if (el.scrollWidth - el.clientWidth < Math.abs(want.x) - 4) return;
+    el.scrollLeft = want.x;
+    returnSpot.current = undefined;
+    measure();
+  });
+  useEffect(() => {
+    if (!testId) return;
+    return registerSnapshot(`rail:${testId}`, () => {
+      const el = ref.current;
+      if (!el || Math.abs(el.scrollLeft) < 4) return undefined;
+      return { x: Math.round(el.scrollLeft), rtl: window.getComputedStyle(el).direction === "rtl" } satisfies RailSpot;
+    });
+  }, [testId]);
 
   // Arrow clicks run their own short eased scroll (about a third of a second) instead of the
   // browser's "smooth" scroll, which waits a beat before moving and felt laggy on long rows.

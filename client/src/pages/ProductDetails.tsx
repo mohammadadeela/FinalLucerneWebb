@@ -53,6 +53,7 @@ import { ProductPointsCard } from "@/components/product/ProductPointsCard";
 import { useCategories } from "@/hooks/use-categories";
 import { trackProductEvent } from "@/lib/tracking";
 import { unwrapApiResponse } from "@/lib/queryClient";
+import { returnScrollY } from "@/lib/navigationMemory";
 
 function normalizeArabicDigits(str: string): string {
 return str
@@ -1862,7 +1863,8 @@ setSelectedSize("");
 setQuantity(1);
 setSelectedColorIdx(0);
 setSelectedImageIdx(0);
-window.scrollTo({ top: 0, behavior: "instant" });
+// Coming back to this product with Back keeps the spot she left (see navigationMemory).
+if (returnScrollY() === undefined) window.scrollTo({ top: 0, behavior: "instant" });
 }, [id]);
 
 useEffect(() => {

@@ -30,6 +30,7 @@ import ChatBot from "@/components/ui/ChatBot";
 import DismissTarget, { useFloatingWidgets, closeInstagramForSession } from "@/components/ui/DismissTarget";
 import { useDraggableWidget } from "@/hooks/use-draggable-widget";
 import { ButterflyIntro } from "@/components/intro/ButterflyIntro";
+import { returnScrollY, restoreWindowScroll } from "@/lib/navigationMemory";
 
 import Home from "@/pages/Home";
 import AdminDashboard from "@/pages/admin/Dashboard";
@@ -168,6 +169,12 @@ function ScrollToTop() {
   }, []);
 
   useLayoutEffect(() => {
+    // Back (or Forward) to a shop page: return to the spot she left, instead of the top.
+    // Every other way of opening a page still starts from the top, as before.
+    if (!location.startsWith("/admin")) {
+      const y = returnScrollY();
+      if (y !== undefined) return restoreWindowScroll(y);
+    }
     const resetScroll = () => {
       window.scrollTo({ top: 0, left: 0, behavior: "instant" });
       // Mobile browsers can scroll the body independently of the viewport.
@@ -185,7 +192,9 @@ function ScrollToTop() {
 function PageScaleController() {
   const [location] = useLocation();
 
-  useEffect(() => {
+  // Before the page is painted (and before ScrollToTop below), so the page already has
+  // its final size when the scroll position is set.
+  useLayoutEffect(() => {
     const shouldScale =
       location === "/" ||
       location.startsWith("/product/") ||
@@ -366,8 +375,8 @@ function App() {
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
         <TooltipProvider>
-          <ScrollToTop />
           <PageScaleController />
+          <ScrollToTop />
           <ThemeController />
           <SessionWatcher />
           <AbandonedCartReminder />

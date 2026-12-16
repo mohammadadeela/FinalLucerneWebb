@@ -11,6 +11,9 @@ import { FilterPanel, type FilterState, type ColorOption } from "@/components/Fi
 import { ListToolbar } from "@/components/ListToolbar";
 import type { ColorVariant } from "@shared/schema";
 import { COLOR_FAMILIES, groupColorsByFamily, productMatchesColorFamily, getColorFamily, normalizeArabic, type GroupedColor } from "@/lib/colorFamilies";
+import { useQuery } from "@tanstack/react-query";
+import { useReturnState } from "@/lib/navigationMemory";
+import { createProductFilter } from "@/lib/smartSearch";
 
 const PAGE_SIZE = 24;
 
@@ -30,10 +33,12 @@ export default function Shop() {
     return family ? family.key : urlColor;
   }, [urlColor]);
 
-  const [selectedCategory, setSelectedCategory] = useState<number | null>(null);
-  const [search, setSearch] = useState("");
+  // Category, search, filters and how many products were showing come back as she left them
+  // when she returns with Back (navigationMemory).
+  const [selectedCategory, setSelectedCategory] = useReturnState<number | null>("list:category", null);
+  const [search, setSearch] = useReturnState("list:search", "");
   const [filterOpen, setFilterOpen] = useState(false);
-  const [filters, setFilters] = useState<FilterState>({
+  const [filters, setFilters, filtersRestored] = useReturnState<FilterState>("list:filters", () => ({
     sort: null,
     sizes: urlSize ? [urlSize] : [],
     colors: normalizedUrlColor ? [normalizedUrlColor] : [],
@@ -42,16 +47,19 @@ export default function Shop() {
     inStockOnly: false,
     newArrivals: false,
     onSale: false,
-  });
+  }));
 
-  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const [visibleCount, setVisibleCount, countRestored] = useReturnState("list:count", PAGE_SIZE);
   const sentinelRef = useRef<HTMLDivElement>(null);
+  const keep = useRef({ color: filtersRestored, size: filtersRestored, price: filtersRestored, count: countRestored });
 
   useEffect(() => {
+    if (keep.current.color) { keep.current.color = false; return; }
     if (urlColor) setFilters((prev) => ({ ...prev, colors: [urlColor] }));
   }, [urlColor]);
 
   useEffect(() => {
+    if (keep.current.size) { keep.current.size = false; return; }
     if (urlSize) setFilters((prev) => ({ ...prev, sizes: [urlSize] }));
   }, [urlSize]);
 
@@ -106,14 +114,25 @@ export default function Shop() {
   }, [products]);
 
   useEffect(() => {
+    if (keep.current.price) {
+      // Back from a product: her price range stays (once the products are here).
+      if (products) keep.current.price = false;
+      return;
+    }
     setFilters((prev) => ({ ...prev, priceRange: [minPrice, maxPrice] }));
   }, [minPrice, maxPrice]);
+
+  // The search box uses the shop's smart search (name, description, colour, size, price…);
+  // a product whose name contains the text is always kept, as before.
+  const { data: allSubcategories } = useQuery<any[]>({ queryKey: ["/api/subcategories"] });
+  const taxonomy = useMemo(() => ({ categories, subcategories: allSubcategories }), [categories, allSubcategories]);
+  const searchFilter = useMemo(() => createProductFilter(search, products, taxonomy), [search, products, taxonomy]);
 
   const filteredProducts = useMemo(() => {
     if (!products) return [];
     let result = products.filter((p) => {
       if (selectedCategory && p.categoryId !== selectedCategory) return false;
-      if (search && !p.name.toLowerCase().includes(search.toLowerCase())) return false;
+      if (searchFilter && !searchFilter(p)) return false;
       if (filters.colors.length > 0) {
         const cv = (p as any).colorVariants as ColorVariant[] | undefined;
         const cols = cv && cv.length > 0 ? cv.map((v) => v.name) : (p.colors || []);
@@ -136,9 +155,14 @@ export default function Shop() {
     if (filters.sort === "rising") result = [...result].sort((a, b) => parseFloat(a.price.toString()) - parseFloat(b.price.toString()));
     else if (filters.sort === "decreasing") result = [...result].sort((a, b) => parseFloat(b.price.toString()) - parseFloat(a.price.toString()));
     return result;
-  }, [products, selectedCategory, search, filters]);
+  }, [products, selectedCategory, searchFilter, filters]);
 
   useEffect(() => {
+    if (keep.current.count) {
+      // Back from a product: as many products as she had scrolled through stay shown.
+      if (products) keep.current.count = false;
+      return;
+    }
     setVisibleCount(PAGE_SIZE);
   }, [filteredProducts]);
 

@@ -20,7 +20,9 @@ import {
   Shirt,
   Gem,
 } from "lucide-react";
-import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo, useDeferredValue } from "react";
+import { searchProducts, warmSearchIndex, highlightWords } from "@/lib/smartSearch";
+import { useVisit, recallOnReturn, registerSnapshot } from "@/lib/navigationMemory";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { motion, AnimatePresence } from "framer-motion";
@@ -214,18 +216,34 @@ function ClickIcon({
 function HighlightMatch({ text, query }: { text?: string; query: string }) {
   if (!text || !query.trim()) return <>{text}</>;
   const lower = text.toLowerCase();
-  const q = query.trim().toLowerCase();
-  const idx = lower.indexOf(q);
-  if (idx === -1) return <>{text}</>;
-  return (
-    <>
-      {text.slice(0, idx)}
-      <span className="font-bold text-foreground">
-        {text.slice(idx, idx + q.length)}
-      </span>
-      {text.slice(idx + q.length)}
-    </>
-  );
+  // Every searched word that appears in the text is bold (the whole search first).
+  const words = [query.trim().toLowerCase(), ...highlightWords(query)];
+  const marks: [number, number][] = [];
+  for (const word of words) {
+    let from = 0;
+    while (word && from < lower.length) {
+      const idx = lower.indexOf(word, from);
+      if (idx === -1) break;
+      const end = idx + word.length;
+      if (!marks.some(([a, b]) => idx < b && end > a)) marks.push([idx, end]);
+      from = end;
+    }
+  }
+  if (!marks.length) return <>{text}</>;
+  marks.sort((a, b) => a[0] - b[0]);
+  const parts: React.ReactNode[] = [];
+  let at = 0;
+  marks.forEach(([a, b], i) => {
+    if (a > at) parts.push(text.slice(at, a));
+    parts.push(
+      <span key={i} className="font-bold text-foreground">
+        {text.slice(a, b)}
+      </span>,
+    );
+    at = b;
+  });
+  if (at < text.length) parts.push(text.slice(at));
+  return <>{parts}</>;
 }
 
 export function Navbar() {
@@ -433,8 +451,10 @@ export function Navbar() {
     return false;
   };
 
-  const searchResults = useMemo(() => {
-    const q = searchQuery.trim();
+  // The search as it worked before: the whole text inside the name, description, brand, a
+  // colour or a category, or a price. Everything it finds is still found by the new search.
+  const legacySearch = (searchText: string): any[] => {
+    const q = searchText.trim();
     if (q.length < 1) return [];
     const lower = q.toLowerCase();
     const normQ = normalizeArabic(q);
@@ -522,8 +542,38 @@ export function Navbar() {
       if (!aExact && bExact) return 1;
       return 0;
     });
-    return matched.slice(0, 18);
-  }, [searchQuery, allProducts, allCategories, allSubcategories]);
+    return matched;
+  };
+
+  // The smart search (src/lib/smartSearch.ts): name, description, colours, sizes, prices,
+  // product number, both languages, any word order, typos. Searched a moment after each key,
+  // so typing stays smooth on a big catalogue.
+  const deferredQuery = useDeferredValue(searchQuery);
+  const searchTaxonomy = useMemo(
+    () => ({ categories: allCategories, subcategories: allSubcategories }),
+    [allCategories, allSubcategories],
+  );
+  const { searchResults, searchExact } = useMemo(() => {
+    const q = deferredQuery.trim();
+    if (!q) return { searchResults: [] as any[], searchExact: true };
+    const smart = searchProducts(allProducts || [], q, searchTaxonomy);
+    const legacy = legacySearch(q);
+    // Nothing has every word: the closest products, marked as such.
+    if (!smart.exact && !legacy.length) return { searchResults: smart.results, searchExact: false };
+    const found = smart.exact ? smart.results : [];
+    const ids = new Set(found.map((p: any) => p.id));
+    return { searchResults: [...found, ...legacy.filter((p: any) => !ids.has(p.id))], searchExact: true };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deferredQuery, allProducts, searchTaxonomy]);
+
+  // Results come 24 at a time ("show more" adds the next 24).
+  const SEARCH_PAGE = 24;
+  const [searchShown, setSearchShown] = useState<{ q: string; n: number }>({ q: "", n: SEARCH_PAGE });
+  const searchVisibleCount = searchShown.q === deferredQuery ? searchShown.n : SEARCH_PAGE;
+  const visibleSearchResults = useMemo(
+    () => searchResults.slice(0, searchVisibleCount),
+    [searchResults, searchVisibleCount],
+  );
 
   const resolveColorCode = (variant: any): string => {
     if (variant.colorCode) return variant.colorCode;
@@ -568,13 +618,70 @@ export function Navbar() {
     setSearchOpen(false);
   };
 
+  const searchBodyRef = useRef<HTMLDivElement>(null);
+  // Set while her search comes back after Back from a product she opened from it.
+  const restoringSearch = useRef<{ q: string; top: number; shown?: number } | null>(null);
+
   useEffect(() => {
     if (searchOpen) {
-      setTimeout(() => searchInputRef.current?.focus(), 80);
+      // Coming back to her results: no keyboard popping up over them.
+      if (!restoringSearch.current) setTimeout(() => searchInputRef.current?.focus(), 80);
+      // Get the products ready for searching while she starts typing.
+      const warm = window.setTimeout(() => warmSearchIndex(allProducts, searchTaxonomy), 0);
+      return () => window.clearTimeout(warm);
     } else {
+      restoringSearch.current = null;
       setSearchQuery("");
     }
   }, [searchOpen]);
+
+  // Leaving the page with the search open (she opened a product from it): keep the search,
+  // the results shown and how far down she was, for when she comes back.
+  const searchSnap = useRef({ open: false, q: "", n: SEARCH_PAGE });
+  searchSnap.current = { open: searchOpen, q: searchQuery, n: searchVisibleCount };
+  useEffect(
+    () =>
+      registerSnapshot("navbar:search", () => {
+        const { open, q, n } = searchSnap.current;
+        if (!open || !q.trim()) return undefined;
+        return { q, top: Math.round(searchBodyRef.current?.scrollTop || 0), shown: n };
+      }),
+    [],
+  );
+
+  // Back from that product: the search opens again as she left it.
+  const visit = useVisit();
+  const handledVisit = useRef(-1);
+  useEffect(() => {
+    if (handledVisit.current === visit.id) return;
+    handledVisit.current = visit.id;
+    const saved = recallOnReturn<{ q: string; top: number; shown?: number }>("navbar:search");
+    if (!saved?.q) return;
+    restoringSearch.current = saved;
+    setSearchQuery(saved.q);
+    if (saved.shown) setSearchShown({ q: saved.q, n: saved.shown });
+    setSearchOpen(true);
+  }, [visit.id]);
+
+  // …and the results list scrolled back to where she was, once the results are drawn.
+  useEffect(() => {
+    const saved = restoringSearch.current;
+    if (!saved || !searchOpen) return;
+    let tries = 0;
+    let frame = 0;
+    const apply = () => {
+      const el = searchBodyRef.current;
+      if (el && (el.scrollHeight - el.clientHeight >= saved.top - 2 || tries > 40)) {
+        el.scrollTop = saved.top;
+        restoringSearch.current = null;
+        return;
+      }
+      tries += 1;
+      frame = window.requestAnimationFrame(apply);
+    };
+    frame = window.requestAnimationFrame(apply);
+    return () => window.cancelAnimationFrame(frame);
+  }, [searchOpen, visibleSearchResults]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -1270,8 +1377,8 @@ export function Navbar() {
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder={
                     isAr
-                      ? "ابحثي بالاسم، اللون، السعر..."
-                      : "Search by name, color, brand..."
+                      ? "ابحثي بالاسم، اللون، المقاس، الوصف..."
+                      : "Search by name, colour, size, details..."
                   }
                   className="flex-1 bg-transparent text-base sm:text-lg outline-none placeholder:text-muted-foreground"
                   data-testid="input-search"
@@ -1302,6 +1409,7 @@ export function Navbar() {
 
               {/* Scrollable body — click on empty area closes search */}
               <div
+                ref={searchBodyRef}
                 className="flex-1 overflow-y-auto"
                 onClick={(e) => {
                   if (e.target === e.currentTarget) setSearchOpen(false);
@@ -1377,7 +1485,7 @@ export function Navbar() {
                   )}
 
                   {/* No results */}
-                  {searchQuery.trim() && searchResults.length === 0 && (
+                  {searchQuery.trim() && deferredQuery.trim() && searchResults.length === 0 && (
                     <div className="text-center py-16">
                       <Search className="w-10 h-10 text-muted-foreground/30 mx-auto mb-3" />
                       <p className="text-muted-foreground font-medium">
@@ -1394,15 +1502,19 @@ export function Navbar() {
                   )}
 
                   {/* Results grid */}
-                  {searchResults.length > 0 && (
+                  {searchQuery.trim() && searchResults.length > 0 && (
                     <>
                       <p className="text-xs text-muted-foreground -mb-2">
-                        {isAr
-                          ? `${searchResults.length} نتيجة`
-                          : `${searchResults.length} result${searchResults.length !== 1 ? "s" : ""}`}
+                        {searchExact
+                          ? isAr
+                            ? `${searchResults.length} نتيجة`
+                            : `${searchResults.length} result${searchResults.length !== 1 ? "s" : ""}`
+                          : isAr
+                            ? "لا توجد نتيجة مطابقة تماماً، هذه أقرب النتائج"
+                            : "No exact match, here are the closest results"}
                       </p>
                       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
-                        {searchResults.map((p: any) => {
+                        {visibleSearchResults.map((p: any) => {
                           const variants: any[] = p.colorVariants || [];
                           const legacyColors: string[] = p.colors || [];
                           const swatches =
@@ -1533,6 +1645,22 @@ export function Navbar() {
                           );
                         })}
                       </div>
+                      {searchResults.length > visibleSearchResults.length && (
+                        <div className="flex justify-center pt-1 pb-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSearchShown({ q: deferredQuery, n: searchVisibleCount + SEARCH_PAGE })
+                            }
+                            className="h-10 rounded-full border border-foreground/15 px-6 text-[13px] font-medium text-foreground transition-colors hover:bg-muted"
+                            data-testid="button-search-more"
+                          >
+                            {isAr
+                              ? `عرض المزيد (${searchResults.length - visibleSearchResults.length})`
+                              : `Show more (${searchResults.length - visibleSearchResults.length})`}
+                          </button>
+                        </div>
+                      )}
                     </>
                   )}
                 </div>
