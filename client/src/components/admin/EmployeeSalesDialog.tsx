@@ -1,4 +1,5 @@
 import { itemName, productLabel } from "@/lib/productNames";
+import { typedProductNumber } from "@/lib/productNumber";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { format, startOfDay, endOfDay, startOfWeek, startOfMonth, endOfMonth, subDays, subMonths } from "date-fns";
@@ -194,7 +195,8 @@ export function EmployeeSalesDialog({ user, onClose }: Props) {
       if (method !== "all" && (r.kind !== "sale" || r.method !== method)) return false;
       if (q) {
         const inId = String(r.order.id).includes(q);
-        const inItems = r.items.some((it: any) => String(it.name || "").toLowerCase().includes(q) || itemName(it.name, it.productId).toLowerCase().includes(q) || String(it.barcode || "").toLowerCase().includes(q));
+        const typedId = typedProductNumber(q);
+        const inItems = r.items.some((it: any) => String(it.name || "").toLowerCase().includes(q) || itemName(it.name, it.productId).toLowerCase().includes(q) || String(it.barcode || "").toLowerCase().includes(q) || (typedId !== null && Number(it.productId) === typedId));
         const inNote = String(r.note || "").toLowerCase().includes(q);
         if (!inId && !inItems && !inNote) return false;
       }

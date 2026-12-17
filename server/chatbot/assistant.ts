@@ -19,7 +19,7 @@
 import { quoteCartOffers, readCartOfferSettings } from "@shared/cartOffers";
 import { exchangeWindowDays, parseIdList } from "@shared/exchangePolicy";
 import {
-  buildIndex, catalogMap, completeLook, describeProduct, findVariant, nameOf, norm, normSize, planSearch, runSearch, toBrief, toCard,
+  buildIndex, catalogMap, completeLook, describeProduct, findVariant, nameOf, norm, normSize, planSearch, quotedProductNumbers, runSearch, toBrief, toCard,
   type CatalogIndex, type CatalogItem, type CatalogVariant, type Hit, type ProductCard, type SearchArgs, type SearchPlan, type SearchResult,
 } from "./catalog";
 import type { CartLine, LucyData, ShopSnapshot } from "./data";
@@ -647,18 +647,33 @@ class Turn {
       if (cat) section.page = `She is browsing the ${lang === "en" ? cat.en : cat.ar} page.`;
     } else if (/^\/sales/.test(page)) section.page = "She is browsing the Sales page.";
 
+    const text = norm(request.message);
+    // A number on its own is an order number only when orders were just being talked about
+    // (otherwise it is a size, a price, a product number...).
+    const recent = request.history.slice(-2).map((t) => norm(t.text)).join(" ");
+
+    // A product number she quotes ("#245", "رقم المنتج 245", a product link): that exact piece,
+    // looked up already. When she named one, the general search below is skipped — her
+    // number would otherwise be read as a price or a size.
+    const quoted = quotedProductNumbers(index, request.message, ORDER_WORDS.test(text) || ORDER_WORDS.test(recent));
+
     // What her words most likely ask for, looked up already.
     const preload: string[] = [];
-    const plan = firstLook(index, request.message, request.context);
+    const plan = quoted.explicit ? null : firstLook(index, request.message, request.context);
     if (plan) {
       const result = this.search({}, plan, false);
       this.preloaded = this.lastHits;
       preload.push(`Preloaded search_products(${JSON.stringify(describePlan(index, plan, lang))}) →\n${JSON.stringify(result)}\n(To show any of these as cards, end your reply with @@show and their ids.)`);
     }
-    const text = norm(request.message);
-    // A number on its own is an order number only when orders were just being talked about
-    // (otherwise it is a size, a price, a product number...).
-    const recent = request.history.slice(-2).map((t) => norm(t.text)).join(" ");
+    for (const id of quoted.ids) {
+      const details = this.product(id);
+      if ((details as any).error) continue;
+      const hit = this.known.get(id);
+      if (hit) this.preloaded = [...this.preloaded, hit];
+      preload.push(
+        `Preloaded get_product(${id}) — ${quoted.explicit ? `she quoted product number ${id}, this is that piece` : `her message is only the number ${id}; if she means a product number (not a size or a price), this is that piece`} →\n${JSON.stringify(details)}\n(To show it as a card, end your reply with @@show ${id}.)`,
+      );
+    }
     const bareNumber = /^[#\s]*\d{1,9}\s*$/.test(text) && ORDER_WORDS.test(recent);
     if (request.user && (ORDER_WORDS.test(text) || EXCHANGE_WORDS.test(text) || bareNumber)) {
       const orderNumber = /\d{1,9}/.exec(text)?.[0];
@@ -833,6 +848,23 @@ export async function lucyWithoutAI(request: LucyRequest, data: LucyData): Promi
   try {
     const shop = await data.shop();
     const lang = replyLanguage(request.message, request.siteLang);
+    // A product number she quoted: that exact piece.
+    const recent = request.history.slice(-2).map((t) => norm(t.text)).join(" ");
+    const quoted = quotedProductNumbers(shop.index, request.message, ORDER_WORDS.test(norm(request.message)) || ORDER_WORDS.test(recent));
+    if (quoted.explicit && quoted.ids.length) {
+      const items = quoted.ids.map((id) => shop.index.byId.get(id)).filter((i): i is CatalogItem => !!i);
+      const soldOut = items.filter((i) => !i.inStock);
+      const one = items.length === 1;
+      let reply = lang === "en"
+        ? one ? `Here is product number ${items[0].id}.` : "Here are those products."
+        : one ? `هذا المنتج رقم ${items[0].id}.` : "هذه المنتجات اللي طلبتيها.";
+      if (soldOut.length) {
+        reply += lang === "en"
+          ? ` ${one ? "It is" : `Number ${soldOut.map((i) => i.id).join(", ")} is`} sold out right now.`
+          : ` ${one ? "للأسف خلص حالياً" : `رقم ${soldOut.map((i) => i.id).join("، ")} خلص حالياً`}.`;
+      }
+      return { reply, products: items.map((item) => toCard({ item, variant: null }, lang)), buttons: [], actions: [], suggestions: [], context: {} };
+    }
     const plan = firstLook(shop.index, request.message, request.context);
     if (!plan) return null;
     const result = runSearch(shop.index, plan);

@@ -1,6 +1,7 @@
 // Shared building blocks of the two AI Studio pages: the product and colour picker, the
 // settings controls, the job list and the library cards.
 import { itemName, productLabel } from "@/lib/productNames";
+import { isProductNumber } from "@/lib/productNumber";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AlertCircle, Check, Clock, Film, Loader2, Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -161,7 +162,8 @@ export function ProductPicker({
       return (
         String(product.name || "").toLowerCase().includes(needle) || String((product as any).nameEn || "").toLowerCase().includes(needle) ||
         String(product.barcode || "").toLowerCase().includes(needle) ||
-        String(product.id) === needle
+        String(product.id) === needle ||
+        isProductNumber(product, search)
       );
     });
   }, [rows, search, categoryId, videoFilter]);
@@ -222,7 +224,7 @@ export function ProductPicker({
           <Input
             value={search}
             onChange={(e) => { setSearch(e.target.value); setShown(40); }}
-            placeholder={tr("بحث بالاسم أو الباركود", "Search by name or barcode")}
+            placeholder={tr("بحث بالاسم أو الباركود أو رقم المنتج", "Search by name, barcode or product no.")}
             className="h-10 ps-9"
             data-testid="input-studio-search"
           />

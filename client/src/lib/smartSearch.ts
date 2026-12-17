@@ -528,10 +528,16 @@ function parseQuery(query: string): Parsed {
     return true;
   };
 
-  // The product number: "#245", "رقم 245", "كود 245", "code 245".
-  take(new RegExp(`(?:^|\\s)(?:#|رقم|كود|code|item|id|no)\\s*#?\\s*(\\d{1,7})(?=\\s|$)`), (m) => {
-    productId = m[1];
-  });
+  // The product number: "#245", "#0245", "رقم 245", "رقم المنتج 245", "المنتج رقم 245",
+  // "كود 245", "product 245", "product no. 245", "code 245".
+  take(
+    new RegExp(
+      `(?:^|\\s)(?:#|(?:رقم|كود)(?:\\s+(?:ال)?(?:منتج|قطعه|قطعة|موديل))?|(?:ال)?(?:منتج|قطعه|قطعة|موديل)\\s+(?:رقم|كود)|(?:product|item)(?:\\s*(?:no\\.?|number|num|id|code))?|code|id|no\\.?|number)\\s*[:#]?\\s*#?\\s*(\\d{1,7})(?=\\s|$)`,
+    ),
+    (m) => {
+      productId = String(parseInt(m[1], 10));
+    },
+  );
 
   // Sizes: "مقاس 38", "size 38 or 39", "مقاس xl".
   take(
@@ -722,7 +728,8 @@ function tokenScore(q: QTok, d: Doc, fuzzy: boolean, bare: boolean): number {
   };
   if (q.numeric) {
     const value = parseFloat(q.raw);
-    if (d.id === q.raw) consider(bare ? 60 : 9);
+    // The product number, also typed with leading zeros ("0245" as the admin list shows it).
+    if (d.id === q.raw || (/^\d+$/.test(q.raw) && d.id === String(parseInt(q.raw, 10)))) consider(bare ? 60 : 9);
     if (!q.measure && d.sizes.has(q.raw)) consider(W.size * (bare ? 1.2 : 1));
     if (!q.measure && (bare || value >= 50)) {
       const v = priceNearScore(value, d.price);

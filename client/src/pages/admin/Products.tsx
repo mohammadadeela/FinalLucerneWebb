@@ -1,4 +1,5 @@
 import { prepareProductPhotoDownload, type PhotoExportMode } from "@/lib/productPhotoDownload";
+import { isProductNumber } from "@/lib/productNumber";
 import { downloadProductMedia, productVideoRefs } from "@/lib/productMediaDownload";
 import { ProductVideoDialog } from "@/components/admin/ProductVideoDialog";
 import { Switch } from "@/components/ui/switch";
@@ -2109,7 +2110,8 @@ export default function Products() {
       (p.colors || []).some((c) => c.toLowerCase().includes(q)) ||
       productBarcode.includes(q) ||
       productNum.includes(q) ||
-      String(p.id).includes(q)
+      String(p.id).includes(q) ||
+      isProductNumber(p, search)
     );
   });
 
@@ -2226,7 +2228,8 @@ export default function Products() {
         (p.colors || []).some((c) => c.toLowerCase().includes(q)) ||
         productBarcode.includes(q) ||
         productNum.includes(q) ||
-        String(p.id).includes(q)
+        String(p.id).includes(q) ||
+        isProductNumber(p, search)
       );
     });
   }, [allLowStockProducts, lowStockCategoryFilter, lowStockSubcategoryFilter, search]);
@@ -2287,7 +2290,8 @@ export default function Products() {
       return (
         ((p as any).barcode ?? "").toLowerCase().includes(q) ||
         `#${String(p.id).padStart(4, "0")}`.includes(q) ||
-        String(p.id).includes(q)
+        String(p.id).includes(q) ||
+        isProductNumber(p, barcodeSearch)
       );
     });
   }, [products, barcodeSearch, barcodeCategoryFilter, barcodeSubcategoryFilter]);
@@ -4454,8 +4458,8 @@ export default function Products() {
               }}
               placeholder={
                 language === "ar"
-                  ? `${t.admin.searchProducts}... أو امسح الباركود`
-                  : `${t.admin.searchProducts}... or scan barcode`
+                  ? `${t.admin.searchProducts}... أو رقم المنتج أو امسح الباركود`
+                  : `${t.admin.searchProducts}... product no. or scan barcode`
               }
               className="bg-transparent px-2.5 py-2 text-sm outline-none min-w-0 flex-1 placeholder:text-muted-foreground/60"
               data-testid="input-admin-search-products"

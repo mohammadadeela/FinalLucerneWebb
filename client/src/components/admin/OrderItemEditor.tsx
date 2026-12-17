@@ -1,4 +1,5 @@
 import { itemName, productLabel } from "@/lib/productNames";
+import { isProductNumber, productNumberFirst } from "@/lib/productNumber";
 import { useEffect, useMemo, useState } from "react";
 import { useProducts } from "@/hooks/use-products";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -70,12 +71,14 @@ export function OrderItemEditor({
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return products as any[];
-    return (products as any[]).filter((p) => {
+    const found = (products as any[]).filter((p) => {
       const name = `${p.name || ""} ${(p as any).nameEn || ""}`.toLowerCase();
       const barcode = (p.barcode || "").toLowerCase();
       const id = String(p.id ?? "");
-      return name.includes(q) || barcode.includes(q) || id.includes(q);
+      return name.includes(q) || barcode.includes(q) || id.includes(q) || isProductNumber(p, search);
     });
+    // A typed product number puts that exact piece first.
+    return productNumberFirst(found, search);
   }, [products, search]);
 
   const colorVariants = ((selectedProduct as any)?.colorVariants || []) as ColorVariant[];
@@ -148,7 +151,7 @@ export function OrderItemEditor({
                   autoFocus
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder={ar ? "ابحث بالاسم أو الباركود..." : "Search by name or barcode..."}
+                  placeholder={ar ? "ابحث بالاسم أو الباركود أو رقم المنتج..." : "Search by name, barcode or product no..."}
                   className="ps-9"
                   data-testid="input-order-item-search"
                 />

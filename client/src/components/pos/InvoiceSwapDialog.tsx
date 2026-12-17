@@ -7,6 +7,7 @@ import { useToast } from "@/hooks/use-toast";
 import { isNetworkError } from "@/lib/connection";
 import { optimizeCloudinaryUrl, sortSizes } from "@/lib/utils";
 import { translateColorName } from "@/lib/colorFamilies";
+import { isProductNumber, productNumberFirst, typedProductNumber } from "@/lib/productNumber";
 
 /**
  * Swap a piece directly on a delivery invoice (admin only).
@@ -271,17 +272,18 @@ export default function InvoiceSwapDialog({
     if (!picking) return [];
     const tokens = fold(search).split(/\s+/).filter(Boolean);
     const lineCategory = lineProduct?.categoryId ?? null;
-    return products
+    const found = products
       .filter((p) => hasAnyStock(p))
       .filter((p) => {
         if (tokens.length === 0) return true;
+        // The product number ("245", "#245", "رقم المنتج 245") finds that exact piece.
+        if (isProductNumber(p, search)) return true;
         const haystack = fold(
           [
             p.name,
             (p as any).nameEn,
             (p as any).nameAr,
             (p as any).barcode,
-            `#${p.id}`,
             ...variantsOf(p).flatMap((cv) => [cv.name, cv.barcode]),
           ]
             .filter(Boolean)
@@ -290,8 +292,9 @@ export default function InvoiceSwapDialog({
         return tokens.every((token) => haystack.includes(token));
       })
       // Same section as the piece being swapped first — that is where the swap usually stays.
-      .sort((a, b) => Number(b.categoryId === lineCategory) - Number(a.categoryId === lineCategory))
-      .slice(0, 40);
+      .sort((a, b) => Number(b.categoryId === lineCategory) - Number(a.categoryId === lineCategory));
+    // A typed product number puts that piece at the very top.
+    return productNumberFirst(found, search).slice(0, 40);
   }, [picking, search, products, lineProduct]);
 
   const describe = (name: string, s: string, c: string) => [name, s, c].filter(Boolean).join(" · ");
@@ -504,10 +507,13 @@ export default function InvoiceSwapDialog({
                       if (e.key !== "Enter" || !search.trim()) return;
                       e.preventDefault();
                       const hit = findByBarcode(search);
+                      const typedId = typedProductNumber(search);
+                      const byNumber = typedId !== null ? results.find((p) => Number(p.id) === typedId) : undefined;
                       if (hit) pickProduct(hit.product, hit.color);
+                      else if (byNumber) pickProduct(byNumber);
                       else if (results.length === 1) pickProduct(results[0]);
                     }}
-                    placeholder={t("ابحث بالاسم أو الباركود، أو امسح الباركود", "Search by name or barcode, or scan it")}
+                    placeholder={t("ابحث بالاسم أو الباركود أو رقم المنتج", "Search by name, barcode or product no.")}
                     className="h-10 w-full rounded-lg border border-border bg-background ps-9 pe-3 text-sm outline-none focus:border-blue-400"
                     data-testid="input-swap-search"
                   />
@@ -529,7 +535,11 @@ export default function InvoiceSwapDialog({
                         <Thumb src={p.mainImage || variantsOf(p)[0]?.mainImage || ""} alt="" className="h-11 w-9 shrink-0 !rounded-md" />
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-xs font-semibold">{pName(p)}</p>
-                          <p className="text-[11px] text-muted-foreground ltr-num">{money(listPriceOf(p))}</p>
+                          <p className="text-[11px] text-muted-foreground">
+                            <span className="ltr-num">{money(listPriceOf(p))}</span>
+                            <span className="mx-1.5 opacity-40">·</span>
+                            <span className="ltr-num">#{p.id}</span>
+                          </p>
                         </div>
                         {Number(p.id) === lineProductId && (
                           <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[9px] font-bold text-amber-800 dark:bg-amber-950 dark:text-amber-200">

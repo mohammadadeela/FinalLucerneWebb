@@ -88,6 +88,7 @@ import { applyPendingToProducts, enqueueSale, loadProductsSnapshot, newClientRef
 import ConnectionBanner from "@/components/ConnectionBanner";
 import OfflineSyncPanel from "@/components/pos/OfflineSyncPanel";
 import InvoiceSwapDialog from "@/components/pos/InvoiceSwapDialog";
+import { isProductNumber, productNumberFirst, typedProductNumber } from "@/lib/productNumber";
 import { registerPosServiceWorker } from "@/lib/pos-sw";
 import { describePrintFailure } from "@/lib/print-errors";
 import { useSiteSettings } from "@/hooks/use-site-settings";
@@ -2972,8 +2973,11 @@ export default function POS() {
           p.name.toLowerCase().includes(q) ||
           ((p as any).nameEn || "").toLowerCase().includes(q) ||
           (p as any).nameAr?.toLowerCase().includes(q) ||
-          ((p as any).barcode ?? "").toLowerCase().includes(q),
+          ((p as any).barcode ?? "").toLowerCase().includes(q) ||
+          // The product number ("245", "#245", "رقم المنتج 245") — that piece comes first.
+          isProductNumber(p, debouncedSearch),
       );
+      list = productNumberFirst(list, debouncedSearch);
     }
     return list;
   }, [products, categoryFilter, subcategoryFilter, debouncedSearch, isProductInStock]);
@@ -3268,7 +3272,7 @@ export default function POS() {
 
   /* ── Barcode lookup — shared by manual field entry & global scanner capture ── */
   const processBarcode = useCallback(
-    (rawCode: string) => {
+    (rawCode: string, allowProductNumber = false) => {
       const code = rawCode.trim().toLowerCase();
       if (!code) return;
       // Search cached products list by barcode — instant, no network round-trip.
@@ -3287,7 +3291,11 @@ export default function POS() {
         }
         return false;
       });
-      if (!found) {
+      // Typed by hand (not scanned): no barcode matched, so try it as the product number
+      // ("245", "#245", "رقم المنتج 245"). A barcode always wins over a product number.
+      const typedId = !found && allowProductNumber ? typedProductNumber(rawCode) : null;
+      const byNumber = typedId !== null ? products.find((p) => Number(p.id) === typedId) : undefined;
+      if (!found && !byNumber) {
         toast({
           title: ar ? "لم يُعثر على المنتج" : "Product not found",
           description: rawCode.trim(),
@@ -3295,18 +3303,18 @@ export default function POS() {
         });
         return;
       }
-      openPicker(found, matchedColor);
+      openPicker((found || byNumber)!, matchedColor);
     },
     [products, ar, toast, openPicker],
   );
 
   /* ── Barcode lookup for exchange replacement product ──────────────── */
   const processExchangeNewBarcode = useCallback(
-    (rawCode: string) => {
+    (rawCode: string, allowProductNumber = false) => {
       const code = rawCode.trim().toLowerCase();
       if (!code) return;
       let matchedColor = "";
-      const found = products.find((p) => {
+      const byBarcode = products.find((p) => {
         if (((p as any).barcode ?? "").toLowerCase() === code) return true;
         const variants = (p.colorVariants as ColorVariant[] | undefined) || [];
         const colorMatch = variants.find(
@@ -3318,6 +3326,9 @@ export default function POS() {
         }
         return false;
       });
+      // Typed by hand: no barcode matched, so try it as the product number.
+      const typedId = !byBarcode && allowProductNumber ? typedProductNumber(rawCode) : null;
+      const found = byBarcode || (typedId !== null ? products.find((p) => Number(p.id) === typedId) : undefined);
       if (!found) {
         toast({
           title: ar ? "لم يُعثر على المنتج" : "Product not found",
@@ -3465,7 +3476,7 @@ export default function POS() {
       e.preventDefault();
       const value = barcodeInput;
       setBarcodeInput("");
-      processBarcode(value);
+      processBarcode(value, true);
     },
     [barcodeInput, processBarcode],
   );
@@ -5564,7 +5575,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                   value={barcodeInput}
                   onChange={(e) => setBarcodeInput(e.target.value)}
                   onKeyDown={handleBarcodeEnter}
-                  placeholder={ar ? "باركود..." : "Barcode..."}
+                  placeholder={ar ? "باركود أو رقم المنتج..." : "Barcode or product no..."}
                   className="bg-transparent px-2 py-3.5 text-base font-mono outline-none w-full placeholder:text-muted-foreground/60"
                   data-testid="input-barcode-pos"
                 />
@@ -5577,7 +5588,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                 <input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder={ar ? "ابحث عن منتج..." : "Search products..."}
+                  placeholder={ar ? "ابحث بالاسم أو رقم المنتج..." : "Search by name or product no..."}
                   className="bg-transparent px-2 py-3.5 text-base outline-none w-full placeholder:text-muted-foreground/60"
                   data-testid="input-search-pos"
                 />
@@ -7976,7 +7987,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                           getExchangeProjectedAvailableStock(product, size, undefined) > 0,
                         );
                       };
-                      const newResults = hasReplacementFilter || exchangeReplacementResultsOpen
+                      const newResultsRaw = hasReplacementFilter || exchangeReplacementResultsOpen
                         ? (products as Product[])
                             .filter(hasProjectedExchangeStock)
                             .filter((p) =>
@@ -7994,6 +8005,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                             })
                             .filter((p) => {
                               if (!query) return true;
+                              if (isProductNumber(p, query)) return true;
                               if (p.name.toLowerCase().includes(query)) return true;
                               if (((p as any).nameEn || "").toLowerCase().includes(query)) return true;
                               if (((p as any).nameAr || "").toLowerCase().includes(query)) return true;
@@ -8004,6 +8016,8 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                               );
                             })
                         : [];
+                      // A typed product number puts that piece first.
+                      const newResults = productNumberFirst(newResultsRaw, query);
                       const newUnitPrice = exchangeNewProduct
                         ? parseFloat(
                             (exchangeNewProduct.discountPrice as string | null) ||
@@ -8255,10 +8269,10 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                                   onKeyDown={(e) => {
                                     if (e.key === "Enter" && exchangeNewSearch.trim()) {
                                       e.preventDefault();
-                                      processExchangeNewBarcode(exchangeNewSearch);
+                                      processExchangeNewBarcode(exchangeNewSearch, true);
                                     }
                                   }}
-                                  placeholder={ar ? "ابحث بالاسم أو الباركود..." : "Search by name or barcode..."}
+                                  placeholder={ar ? "ابحث بالاسم أو الباركود أو رقم المنتج..." : "Search by name, barcode or product no..."}
                                   className="text-sm ps-9 h-10"
                                   data-testid="input-exchange-new-search"
                                 />

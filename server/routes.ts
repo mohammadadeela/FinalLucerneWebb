@@ -5897,10 +5897,17 @@ Sitemap: ${SITE_URL}/sitemap.xml
 
       let whereClause = "";
       const queryParams: any[] = [limit, offset];
-      if (search && textCols.length > 0) {
+      // A number (also "#245") finds the row with that id — e.g. a product by its product number.
+      const idSearch = /^#?\s*0*(\d{1,9})$/.exec(search.trim());
+      const hasIdCol = colResult.rows.some((c: any) => c.column_name === "id");
+      if (search && (textCols.length > 0 || (idSearch && hasIdCol))) {
         const conditions = textCols.map((col: string) => `${col}::text ILIKE $3`);
-        whereClause = `WHERE ${conditions.join(" OR ")}`;
         queryParams.push(`%${search}%`);
+        if (idSearch && hasIdCol) {
+          conditions.push(`"id"::text = $4`);
+          queryParams.push(idSearch[1]);
+        }
+        whereClause = `WHERE ${conditions.join(" OR ")}`;
       }
 
       const dataResult = await pool.query(
@@ -5908,10 +5915,11 @@ Sitemap: ${SITE_URL}/sitemap.xml
         queryParams
       );
 
-      const countQuery = search && textCols.length > 0
-        ? `SELECT COUNT(*) FROM "${name}" ${whereClause}`
+      // Same filter for the count, its parameters numbered from $1 (no LIMIT/OFFSET here).
+      const countQuery = whereClause
+        ? `SELECT COUNT(*) FROM "${name}" ${whereClause.replace(/\$3\b/g, "$1").replace(/\$4\b/g, "$2")}`
         : `SELECT COUNT(*) FROM "${name}"`;
-      const countParams = search && textCols.length > 0 ? [`%${search}%`] : [];
+      const countParams = whereClause ? queryParams.slice(2) : [];
       const countResult = await pool.query(countQuery, countParams);
 
       res.json({

@@ -761,6 +761,53 @@ export function productUrl(item: CatalogItem, variant?: CatalogVariant | null): 
 
 export interface ProductCard { id: number; name: string; price: number; salePrice: number | null; image: string; url: string }
 
+/**
+ * Product numbers a customer quotes in a message. The product number is the product's id —
+ * the number shown (and copied) on every product page.
+ *
+ * Explicit forms: "#245", "رقم المنتج 245", "المنتج رقم 245", "كود القطعة 245", "موديل 245",
+ * "product 245", "product no. 245", "item #245", or a pasted product link (/product/245).
+ * A plain "رقم 245" / "#245" is a product number only when orders are not being talked about
+ * (then it is an order number). A message that is only a number is not explicit: it may be a
+ * size or a price, so it is returned with explicit = false for the AI to weigh.
+ * Only numbers that are real products are returned (at most 3).
+ */
+export function quotedProductNumbers(
+  index: CatalogIndex,
+  message: string,
+  orderTalk: boolean,
+): { ids: number[]; explicit: boolean } {
+  const text = asciiDigits(String(message ?? ""))
+    .toLowerCase()
+    .replace(/[ً-ٰٟـ]/g, "")
+    .replace(/[أإآٱ]/g, "ا")
+    .replace(/ة/g, "ه")
+    .slice(0, 600);
+  const found: number[] = [];
+  const collect = (re: RegExp) => {
+    for (const m of Array.from(text.matchAll(re))) {
+      const id = parseInt(m[1], 10);
+      if (Number.isInteger(id) && id > 0 && index.byId.has(id) && !found.includes(id)) found.push(id);
+    }
+  };
+  const PIECE = "(?:ال)?(?:منتج|قطعه|موديل|صنف)";
+  collect(/\/product\/(\d{1,7})(?!\d)/g);
+  collect(new RegExp(`(?:رقم|كود)\\s*${PIECE}\\s*[:#]?\\s*(\\d{1,7})(?!\\d)`, "g"));
+  collect(new RegExp(`${PIECE}\\s*(?:رقم|كود)?\\s*[:#]?\\s*(\\d{1,7})(?![\\d.])(?!\\s*(?:شيكل|شيقل|₪|nis|ils))`, "g"));
+  collect(/(?:^|[^a-z])(?:product|item|model)\s*(?:no\.?|number|num|code|id)?\s*[:#.]?\s*(\d{1,7})(?!\d)/g);
+  if (!orderTalk) {
+    collect(/#\s*(\d{1,7})(?!\d)/g);
+    collect(/(?:^|[^\p{L}])(?:رقم|كود|code|no\.|number)\s*[:#]?\s*(\d{1,7})(?!\d)/gu);
+  }
+  if (found.length) return { ids: found.slice(0, 3), explicit: true };
+  const lone = /^\s*(\d{1,7})\s*$/.exec(text);
+  if (lone && !orderTalk) {
+    const id = parseInt(lone[1], 10);
+    if (index.byId.has(id)) return { ids: [id], explicit: false };
+  }
+  return { ids: [], explicit: false };
+}
+
 export function toCard(hit: Hit, lang: "ar" | "en"): ProductCard {
   const { item, variant } = hit;
   return { id: item.id, name: nameOf(item, lang), price: item.price, salePrice: item.salePrice, image: (variant?.image || item.image), url: productUrl(item, variant) };
