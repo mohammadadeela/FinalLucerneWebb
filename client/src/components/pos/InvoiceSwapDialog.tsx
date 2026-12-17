@@ -1,0 +1,743 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowDown, ArrowLeftRight, Check, Minus, Package, Plus, RefreshCw, Search, X } from "lucide-react";
+import type { ColorVariant, Product } from "@shared/schema";
+import { pName } from "@/i18n";
+import { itemName } from "@/lib/productNames";
+import { useToast } from "@/hooks/use-toast";
+import { isNetworkError } from "@/lib/connection";
+import { optimizeCloudinaryUrl, sortSizes } from "@/lib/utils";
+import { translateColorName } from "@/lib/colorFamilies";
+
+/**
+ * Swap a piece directly on a delivery invoice (admin only).
+ *
+ * The delivery customer asked for another size, colour or model, so instead of
+ * the in-store exchange flow the invoice itself is changed: the current piece
+ * goes back to stock, the new one comes out, and the invoice total moves by
+ * the price difference. One screen, top to bottom: the piece on the invoice →
+ * the piece that replaces it → what happens to the price → confirm.
+ */
+interface InvoiceSwapDialogProps {
+  order: any;
+  itemIndex: number;
+  products: Product[];
+  ar: boolean;
+  /** The POS on-screen keyboard is showing — sit above it. */
+  keyboardOpen?: boolean;
+  onClose: () => void;
+  onSwapped: (order: any) => void;
+}
+
+const money = (n: number) => `₪${n.toFixed(2)}`;
+
+/** Forgiving text match: case, Arabic letter forms and diacritics don't matter. */
+const fold = (s: unknown) =>
+  String(s ?? "")
+    .toLowerCase()
+    .replace(/[\u064B-\u0652\u0640]/g, "")
+    .replace(/[أإآ]/g, "ا")
+    .replace(/ة/g, "ه")
+    .replace(/ى/g, "ي")
+    .trim();
+
+const variantsOf = (p: Product | null | undefined) => ((p?.colorVariants as ColorVariant[] | undefined) || []);
+
+function sizesOf(p: Product, color: string): string[] {
+  const variants = variantsOf(p);
+  if (variants.length > 0) {
+    const cv = variants.find((v) => v.name === color);
+    if (!cv) return [];
+    return sortSizes(Array.from(new Set([...(cv.sizes || []), ...Object.keys(cv.sizeInventory || {})])));
+  }
+  const inv = (p.sizeInventory as Record<string, number> | null) || {};
+  return sortSizes(Array.from(new Set([...((p.sizes as string[] | null) || []), ...Object.keys(inv)])));
+}
+
+function stockOf(p: Product, color: string, size: string): number {
+  const variants = variantsOf(p);
+  if (variants.length > 0) {
+    const cv = variants.find((v) => v.name === color);
+    if (!cv) return 0;
+    const inv = cv.sizeInventory || {};
+    if (size) return Math.max(0, Number(inv[size]) || 0);
+    return Object.values(inv).reduce((s: number, q) => s + (Number(q) || 0), 0);
+  }
+  const inv = (p.sizeInventory as Record<string, number> | null) || {};
+  if (size) return Math.max(0, Number(inv[size]) || 0);
+  return Math.max(0, Number(p.stockQuantity) || 0);
+}
+
+function colorStock(p: Product, color: string): number {
+  const sizes = sizesOf(p, color);
+  if (sizes.length === 0) return stockOf(p, color, "");
+  return sizes.reduce((s, size) => s + stockOf(p, color, size), 0);
+}
+
+function hasAnyStock(p: Product): boolean {
+  const variants = variantsOf(p);
+  if (variants.length > 0) return variants.some((cv) => colorStock(p, cv.name) > 0);
+  return colorStock(p, "") > 0;
+}
+
+const imageOf = (p: Product | null | undefined, color: string) =>
+  variantsOf(p).find((cv) => cv.name === color)?.mainImage || p?.mainImage || "";
+
+const listPriceOf = (p: Product) => parseFloat((p.discountPrice as string | null) || p.price) || 0;
+
+function Thumb({ src, alt, className }: { src: string; alt: string; className: string }) {
+  return (
+    <div className={`overflow-hidden rounded-lg border border-border bg-muted ${className}`}>
+      {src ? (
+        <img
+          src={optimizeCloudinaryUrl(src, 180) || src}
+          alt={alt}
+          className="h-full w-full object-cover"
+          loading="lazy"
+          onError={(event) => {
+            event.currentTarget.src = "/placeholder-product.svg";
+          }}
+        />
+      ) : (
+        <div className="flex h-full w-full items-center justify-center text-muted-foreground/40">
+          <Package className="h-5 w-5" />
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function InvoiceSwapDialog({
+  order,
+  itemIndex,
+  products,
+  ar,
+  keyboardOpen,
+  onClose,
+  onSwapped,
+}: InvoiceSwapDialogProps) {
+  const { toast } = useToast();
+  const t = (a: string, e: string) => (ar ? a : e);
+  const colorLabel = (name: string) => (name ? translateColorName(name, ar ? "ar" : "en") : "");
+
+  // The line being swapped is frozen when the dialog opens, so a list refresh
+  // behind it can't change what the admin is looking at.
+  const [line] = useState<any>(() => ({ ...((order?.items || [])[itemIndex] || {}) }));
+  const lineProductId = Number(line.productId ?? line.product_id ?? 0);
+  const lineSize = line.size ? String(line.size) : "";
+  const lineColor = line.color ? String(line.color) : "";
+  const lineQty = Math.max(1, Number(line.quantity) || 1);
+  const oldPrice = parseFloat(line.price || 0) || 0;
+  const lineProduct = useMemo(
+    () => products.find((p) => Number(p.id) === lineProductId) || null,
+    [products, lineProductId],
+  );
+
+  const [qty, setQty] = useState(1);
+  // Most swaps are "same model, another size", so the dialog opens on the
+  // same model and colour with its sizes ready to tap.
+  const [selectedId, setSelectedId] = useState<number | null>(lineProduct ? lineProductId : null);
+  const [color, setColor] = useState(lineProduct ? lineColor : "");
+  const [size, setSize] = useState("");
+  const [picking, setPicking] = useState(!lineProduct);
+  const [search, setSearch] = useState("");
+  const [keepOldPrice, setKeepOldPrice] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  // When the on-screen keyboard opens for the search box, the dialog moves up above it
+  // and stays there until a model is picked. Tapping a result closes the keyboard first;
+  // if the dialog jumped back to the centre at that moment the tap would land on nothing.
+  const [raised, setRaised] = useState(false);
+  useEffect(() => {
+    if (keyboardOpen) setRaised(true);
+  }, [keyboardOpen]);
+  useEffect(() => {
+    if (!picking) setRaised(false);
+  }, [picking]);
+
+  // Always read the product from the live list so stock numbers stay current.
+  const selected = useMemo(
+    () => (selectedId == null ? null : products.find((p) => Number(p.id) === selectedId) || null),
+    [products, selectedId],
+  );
+
+  const pickProduct = (p: Product, preferredColor?: string) => {
+    const variants = variantsOf(p);
+    const sameModel = Number(p.id) === lineProductId;
+    const nextColor =
+      variants.length === 0
+        ? ""
+        : preferredColor && variants.some((cv) => cv.name === preferredColor)
+          ? preferredColor
+          : sameModel && variants.some((cv) => cv.name === lineColor)
+            ? lineColor
+            : (variants.find((cv) => colorStock(p, cv.name) > 0) || variants[0]).name;
+    setSelectedId(Number(p.id));
+    setColor(nextColor);
+    setSize("");
+    setKeepOldPrice(false);
+    setPicking(false);
+    setSearch("");
+  };
+
+  const findByBarcode = (raw: string): { product: Product; color?: string } | null => {
+    const code = raw.trim().toLowerCase();
+    if (!code) return null;
+    for (const p of products) {
+      if (String((p as any).barcode ?? "").toLowerCase() === code) return { product: p };
+      const cv = variantsOf(p).find((v) => String(v.barcode ?? "").toLowerCase() === code);
+      if (cv) return { product: p, color: cv.name };
+    }
+    return null;
+  };
+
+  // A scanned barcode picks the replacement model straight away. A scanner types
+  // very fast and ends with Enter, so it is told apart from a person typing by the
+  // gap between keys (same rule as the POS itself, which stands down while this is open).
+  const onScanRef = useRef<(code: string) => void>(() => {});
+  onScanRef.current = (code: string) => {
+    const hit = findByBarcode(code);
+    if (!hit) {
+      toast({ title: t("لم يُعثر على المنتج", "Product not found"), description: code.trim(), variant: "destructive" });
+      return;
+    }
+    pickProduct(hit.product, hit.color);
+  };
+  useEffect(() => {
+    const SCAN_GAP_MS = 45;
+    const MIN_SCAN_LENGTH = 3;
+    let buffer = "";
+    let lastTime = 0;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) {
+        buffer = "";
+        return;
+      }
+      const now = Date.now();
+      const gap = now - lastTime;
+      lastTime = now;
+      if (e.key === "Enter") {
+        if (buffer.length >= MIN_SCAN_LENGTH) {
+          e.preventDefault();
+          e.stopPropagation();
+          const scanned = buffer;
+          buffer = "";
+          onScanRef.current(scanned);
+        } else {
+          buffer = "";
+        }
+        return;
+      }
+      if (e.key.length !== 1) return;
+      buffer = gap <= SCAN_GAP_MS ? buffer + e.key : e.key;
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !saving) onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose, saving]);
+
+  const isCurrentPiece = (p: Product, c: string, s: string) =>
+    Number(p.id) === lineProductId && c === lineColor && s === lineSize;
+
+  const variants = variantsOf(selected);
+  const sizes = selected ? sizesOf(selected, color) : [];
+  const needsColor = variants.length > 0;
+  const needsSize = sizes.length > 0;
+  const available = selected && (!needsColor || color) && (!needsSize || size) ? stockOf(selected, color, size) : 0;
+  const sameModel = !!selected && Number(selected.id) === lineProductId;
+  const ready =
+    !picking &&
+    !!selected &&
+    (!needsColor || !!color) &&
+    (!needsSize || !!size) &&
+    !isCurrentPiece(selected, color, size) &&
+    available >= qty;
+
+  // Another size/colour of the same model keeps the price it was sold at.
+  const listPrice = selected ? listPriceOf(selected) : 0;
+  const canChoosePrice = !!selected && !sameModel && Math.abs(listPrice - oldPrice) > 0.005;
+  const newPrice = !selected ? 0 : sameModel || keepOldPrice ? oldPrice : listPrice;
+  const diff = (newPrice - oldPrice) * qty;
+  const oldTotal = parseFloat(order?.total_amount ?? order?.totalAmount ?? 0) || 0;
+  const newTotal = Math.max(0, oldTotal + diff);
+
+  const results = useMemo(() => {
+    if (!picking) return [];
+    const tokens = fold(search).split(/\s+/).filter(Boolean);
+    const lineCategory = lineProduct?.categoryId ?? null;
+    return products
+      .filter((p) => hasAnyStock(p))
+      .filter((p) => {
+        if (tokens.length === 0) return true;
+        const haystack = fold(
+          [
+            p.name,
+            (p as any).nameEn,
+            (p as any).nameAr,
+            (p as any).barcode,
+            `#${p.id}`,
+            ...variantsOf(p).flatMap((cv) => [cv.name, cv.barcode]),
+          ]
+            .filter(Boolean)
+            .join(" "),
+        );
+        return tokens.every((token) => haystack.includes(token));
+      })
+      // Same section as the piece being swapped first — that is where the swap usually stays.
+      .sort((a, b) => Number(b.categoryId === lineCategory) - Number(a.categoryId === lineCategory))
+      .slice(0, 40);
+  }, [picking, search, products, lineProduct]);
+
+  const describe = (name: string, s: string, c: string) => [name, s, c].filter(Boolean).join(" · ");
+
+  const confirm = async () => {
+    if (!selected || !ready || saving) return;
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/pos/orders/${order.id}/swap-item`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          itemIndex,
+          expected: { productId: lineProductId, size: lineSize || null, color: lineColor || null },
+          quantity: qty,
+          replacement: { productId: Number(selected.id), size: size || null, color: color || null },
+          keepOldPrice: canChoosePrice ? keepOldPrice : false,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const code = String(data?.message || "");
+        const messages: Record<string, string> = {
+          swap_out_of_stock: t(
+            `القطعة البديلة غير متوفرة بالمخزون (المتوفر: ${Number(data?.available) || 0})`,
+            `The replacement is out of stock (available: ${Number(data?.available) || 0})`,
+          ),
+          swap_item_changed: t("الفاتورة تغيّرت — أغلق النافذة وافتح الفاتورة من جديد", "The invoice changed — close this and open the invoice again"),
+          swap_item_returned: t("هذه القطعة رجعت للمحل سابقاً ولا يمكن تبديلها من هنا", "This piece was already returned to the shop and can't be swapped here"),
+          swap_not_delivery: t("التبديل من الفاتورة متاح لفواتير التوصيل فقط", "Swapping on the invoice is for delivery invoices only"),
+          swap_admin_only: t("التبديل من الفاتورة للأدمن فقط", "Only an admin can swap on the invoice"),
+          swap_same_item: t("هذه نفس القطعة الموجودة في الفاتورة", "That is the same piece already on the invoice"),
+          swap_order_not_found: t("الفاتورة غير موجودة", "Invoice not found"),
+          swap_product_not_found: t("المنتج البديل غير موجود", "The replacement product no longer exists"),
+          swap_color_required: t("اختر لون القطعة البديلة", "Choose the replacement colour"),
+          swap_size_required: t("اختر مقاس القطعة البديلة", "Choose the replacement size"),
+        };
+        throw new Error(messages[code] || t("تعذّر التبديل — حاول مرة ثانية", "Could not swap — try again"));
+      }
+      toast({
+        title: t("تم تبديل القطعة", "Piece swapped"),
+        description: `${describe(itemName(line.name, lineProductId), lineSize, colorLabel(lineColor))}  ${ar ? "←" : "→"}  ${describe(pName(selected), size, colorLabel(color))}`,
+      });
+      onSwapped(data);
+    } catch (err: any) {
+      toast({
+        title: t("لم يتم التبديل", "Swap not done"),
+        description: isNetworkError(err)
+          ? t("لا يوجد اتصال — التبديل يحتاج إنترنت", "No connection — swapping needs the internet")
+          : err?.message || "",
+        variant: "destructive",
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const stepBadge = (n: number, tone: "amber" | "blue") => (
+    <span
+      className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold leading-none ${
+        tone === "amber"
+          ? "bg-amber-200 text-amber-900 dark:bg-amber-900 dark:text-amber-100"
+          : "bg-blue-600 text-white"
+      }`}
+    >
+      {n}
+    </span>
+  );
+
+  return (
+    <div
+      className={`fixed inset-0 z-[70] flex ${raised ? "items-start pt-4" : "items-center"} justify-center bg-black/60 p-3 sm:p-4 transition-[padding-top] duration-200`}
+      onClick={() => {
+        if (!saving) onClose();
+      }}
+      data-testid="pos-swap-backdrop"
+    >
+      <div
+        className={`flex w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-2xl ${raised ? "max-h-[52vh]" : "max-h-[92vh]"} transition-[max-height] duration-200`}
+        onClick={(e) => e.stopPropagation()}
+        dir={ar ? "rtl" : "ltr"}
+        data-testid="pos-swap-dialog"
+      >
+        {/* Header */}
+        <div className="relative shrink-0 border-b border-border bg-muted/30 px-5 py-3.5">
+          <h3 className="flex items-center gap-2 pe-10 text-base font-bold">
+            <ArrowLeftRight className="h-4 w-4" />
+            {t("تبديل قطعة", "Swap a piece")}
+            <span className="text-sm font-semibold text-muted-foreground">
+              {t("فاتورة", "Invoice")} <span className="ltr-num">#{order.id}</span>
+            </span>
+          </h3>
+          <p className="mt-0.5 pe-10 text-[11px] text-muted-foreground">
+            {t(
+              "القطعة الحالية ترجع للمخزون، والبديلة تنخصم منه وتدخل الفاتورة مكانها",
+              "The current piece goes back to stock; the new one comes out and takes its place on the invoice",
+            )}
+          </p>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={saving}
+            className="absolute end-4 top-3 flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            aria-label={t("إغلاق", "Close")}
+            data-testid="button-swap-close"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <div className="flex-1 space-y-2 overflow-y-auto p-4">
+          {/* 1 — the piece on the invoice (tucked away while searching above the keyboard) */}
+          <div className={`rounded-xl border border-amber-200 bg-amber-50/60 p-3 dark:border-amber-900 dark:bg-amber-950/15 ${raised ? "hidden" : ""}`}>
+            <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-amber-900 dark:text-amber-100">
+              {stepBadge(1, "amber")}
+              {t("القطعة الحالية في الفاتورة", "The piece on the invoice")}
+            </div>
+            <div className="flex items-center gap-3">
+              <Thumb src={imageOf(lineProduct, lineColor)} alt="" className="h-16 w-14 shrink-0" />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-semibold leading-tight" data-testid="text-swap-current-name">
+                  {itemName(line.name, lineProductId) || t(`منتج #${lineProductId}`, `Product #${lineProductId}`)}
+                </p>
+                {(lineSize || lineColor) && (
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                    {lineSize && <span className="rounded bg-background px-1.5 py-0.5 text-[11px] font-semibold">{lineSize}</span>}
+                    {lineColor && <span className="text-[11px] text-muted-foreground">{colorLabel(lineColor)}</span>}
+                  </div>
+                )}
+                <p className="mt-1 text-xs text-muted-foreground ltr-num">{money(oldPrice)}</p>
+              </div>
+              {lineQty > 1 && (
+                <div className="shrink-0 text-center">
+                  <p className="mb-1 text-[10px] text-muted-foreground">{t("عدد القطع للتبديل", "Pieces to swap")}</p>
+                  <div className="flex items-center justify-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setQty((q) => Math.max(1, q - 1))}
+                      disabled={qty <= 1}
+                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-background hover:bg-muted disabled:opacity-40"
+                      data-testid="button-swap-qty-minus"
+                    >
+                      <Minus className="h-3.5 w-3.5" />
+                    </button>
+                    <span className="w-12 text-center text-sm font-bold ltr-num" data-testid="text-swap-qty">
+                      {qty} / {lineQty}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setQty((q) => Math.min(lineQty, q + 1))}
+                      disabled={qty >= lineQty}
+                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-background hover:bg-muted disabled:opacity-40"
+                      data-testid="button-swap-qty-plus"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className={`justify-center text-muted-foreground ${raised ? "hidden" : "flex"}`}>
+            <ArrowDown className="h-4 w-4" />
+          </div>
+
+          {/* 2 — the piece that replaces it */}
+          <div className="rounded-xl border-2 border-blue-200 bg-blue-50/40 p-3 dark:border-blue-900 dark:bg-blue-950/10">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-blue-900 dark:text-blue-100">
+                {stepBadge(2, "blue")}
+                {t("القطعة البديلة", "The replacement")}
+              </div>
+              {!picking && (
+                <button
+                  type="button"
+                  onClick={() => setPicking(true)}
+                  className="flex h-8 items-center gap-1.5 rounded-full border border-blue-200 bg-background px-3 text-[11px] font-semibold text-blue-700 transition-colors hover:bg-blue-100 dark:border-blue-800 dark:text-blue-200 dark:hover:bg-blue-950"
+                  data-testid="button-swap-other-model"
+                >
+                  <Search className="h-3.5 w-3.5" />
+                  {t("موديل آخر", "Another model")}
+                </button>
+              )}
+              {picking && selected && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPicking(false);
+                    setSearch("");
+                  }}
+                  className="flex h-8 items-center gap-1 rounded-full border border-border bg-background px-3 text-[11px] font-semibold text-muted-foreground hover:bg-muted"
+                  data-testid="button-swap-cancel-pick"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  {t("رجوع", "Back")}
+                </button>
+              )}
+            </div>
+
+            {picking ? (
+              <div>
+                <div className="relative">
+                  <Search className="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                  <input
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key !== "Enter" || !search.trim()) return;
+                      e.preventDefault();
+                      const hit = findByBarcode(search);
+                      if (hit) pickProduct(hit.product, hit.color);
+                      else if (results.length === 1) pickProduct(results[0]);
+                    }}
+                    placeholder={t("ابحث بالاسم أو الباركود، أو امسح الباركود", "Search by name or barcode, or scan it")}
+                    className="h-10 w-full rounded-lg border border-border bg-background ps-9 pe-3 text-sm outline-none focus:border-blue-400"
+                    data-testid="input-swap-search"
+                  />
+                </div>
+                <div className={`mt-2 overflow-y-auto rounded-lg border border-border bg-background ${raised ? "max-h-44" : "max-h-64"}`}>
+                  {results.length === 0 ? (
+                    <p className="px-3 py-6 text-center text-xs text-muted-foreground">
+                      {t("لا توجد منتجات مطابقة ومتوفرة", "No matching products in stock")}
+                    </p>
+                  ) : (
+                    results.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => pickProduct(p)}
+                        className="flex w-full items-center gap-2.5 border-b border-border/50 px-3 py-2 text-start last:border-0 hover:bg-muted"
+                        data-testid={`swap-result-${p.id}`}
+                      >
+                        <Thumb src={p.mainImage || variantsOf(p)[0]?.mainImage || ""} alt="" className="h-11 w-9 shrink-0 !rounded-md" />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-xs font-semibold">{pName(p)}</p>
+                          <p className="text-[11px] text-muted-foreground ltr-num">{money(listPriceOf(p))}</p>
+                        </div>
+                        {Number(p.id) === lineProductId && (
+                          <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[9px] font-bold text-amber-800 dark:bg-amber-950 dark:text-amber-200">
+                            {t("نفس الموديل", "Same model")}
+                          </span>
+                        )}
+                      </button>
+                    ))
+                  )}
+                </div>
+              </div>
+            ) : selected ? (
+              <div className="space-y-3">
+                <div className="flex items-center gap-3">
+                  <Thumb src={imageOf(selected, color)} alt="" className="h-16 w-14 shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold leading-tight" data-testid="text-swap-new-name">
+                      {pName(selected)}
+                    </p>
+                    <p className="mt-1 text-xs text-muted-foreground ltr-num">{money(newPrice)}</p>
+                  </div>
+                  {sameModel && (
+                    <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-950 dark:text-amber-200">
+                      {t("نفس الموديل", "Same model")}
+                    </span>
+                  )}
+                </div>
+
+                {needsColor && (
+                  <div>
+                    <p className="mb-1.5 text-[11px] font-semibold text-muted-foreground">{t("اللون", "Colour")}</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {variants.map((cv) => {
+                        const active = color === cv.name;
+                        const empty = colorStock(selected, cv.name) <= 0;
+                        return (
+                          <button
+                            key={cv.name}
+                            type="button"
+                            onClick={() => {
+                              setColor(cv.name);
+                              setSize("");
+                            }}
+                            className={`flex h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors ${
+                              active
+                                ? "border-foreground bg-foreground text-background"
+                                : `border-border bg-background hover:border-foreground/40 ${empty ? "opacity-50" : ""}`
+                            }`}
+                            data-testid={`swap-color-${cv.name}`}
+                          >
+                            <span
+                              className="h-3.5 w-3.5 shrink-0 rounded-full border border-black/10"
+                              style={{ backgroundColor: cv.colorCode || "#ccc" }}
+                            />
+                            {colorLabel(cv.name)}
+                            {empty && !active && <span className="text-[9px]">{t("نفذ", "sold out")}</span>}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {needsSize && (
+                  <div>
+                    <p className="mb-1.5 text-[11px] font-semibold text-muted-foreground">{t("المقاس", "Size")}</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {sizes.map((s) => {
+                        const current = isCurrentPiece(selected, color, s);
+                        const inStock = stockOf(selected, color, s);
+                        const disabled = current || inStock < qty;
+                        const active = size === s;
+                        return (
+                          <button
+                            key={s}
+                            type="button"
+                            disabled={disabled}
+                            onClick={() => setSize(s)}
+                            className={`min-w-[56px] rounded-lg border px-2.5 py-1.5 text-center transition-colors ${
+                              active
+                                ? "border-foreground bg-foreground text-background"
+                                : current
+                                  ? "cursor-not-allowed border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
+                                  : disabled
+                                    ? "cursor-not-allowed border-border bg-muted/30 text-muted-foreground opacity-45"
+                                    : "border-border bg-background hover:border-foreground/40"
+                            }`}
+                            data-testid={`swap-size-${s}`}
+                          >
+                            <span className={`block text-sm font-bold ${disabled && !current ? "line-through" : ""}`}>{s}</span>
+                            <span className={`block text-[9px] ${active ? "text-background/70" : ""}`}>
+                              {current ? t("الحالية", "current") : inStock > 0 ? t(`متوفر ${inStock}`, `${inStock} left`) : t("نفذ", "sold out")}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {!needsSize && (!needsColor || !!color) && (
+                  <p className="text-[11px] text-muted-foreground" data-testid="text-swap-stock">
+                    {isCurrentPiece(selected, color, "")
+                      ? t("هذه نفس القطعة الموجودة في الفاتورة — اختر لوناً أو موديلاً آخر", "This is the piece already on the invoice — choose another colour or model")
+                      : available >= qty
+                        ? t(`متوفر بالمخزون: ${available}`, `In stock: ${available}`)
+                        : t("غير متوفر بالمخزون", "Out of stock")}
+                  </p>
+                )}
+              </div>
+            ) : null}
+          </div>
+
+          {/* 3 — what happens to the price */}
+          {ready && selected && (
+            <div className="rounded-xl border border-border bg-muted/30 p-3" data-testid="swap-price-summary">
+              {canChoosePrice && (
+                <div className="mb-2.5 grid grid-cols-2 gap-1.5">
+                  {[
+                    { keep: false, label: t("احتساب فرق السعر", "Charge the difference"), sub: money(listPrice) },
+                    { keep: true, label: t("بدون فرق", "No difference"), sub: t(`يبقى ${money(oldPrice)}`, `stays ${money(oldPrice)}`) },
+                  ].map((opt) => {
+                    const active = keepOldPrice === opt.keep;
+                    return (
+                      <button
+                        key={String(opt.keep)}
+                        type="button"
+                        onClick={() => setKeepOldPrice(opt.keep)}
+                        className={`rounded-lg border px-2 py-2 text-center transition-colors ${
+                          active ? "border-foreground bg-foreground text-background" : "border-border bg-background hover:border-foreground/40"
+                        }`}
+                        data-testid={opt.keep ? "button-swap-keep-price" : "button-swap-charge-diff"}
+                      >
+                        <span className="block text-xs font-bold">{opt.label}</span>
+                        <span className={`block text-[10px] ltr-num ${active ? "text-background/70" : "text-muted-foreground"}`}>{opt.sub}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              <div className="flex items-center justify-between gap-3">
+                <span
+                  className={`rounded-full px-2.5 py-1 text-xs font-bold ${
+                    diff > 0.005
+                      ? "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200"
+                      : diff < -0.005
+                        ? "bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200"
+                        : "bg-muted text-muted-foreground"
+                  }`}
+                  data-testid="text-swap-diff"
+                >
+                  {diff > 0.005 ? (
+                    <>
+                      {t("الزبون يدفع فرق", "Customer pays")} <span className="ltr-num">{money(diff)}</span>
+                    </>
+                  ) : diff < -0.005 ? (
+                    <>
+                      {t("يرجع للزبون", "Back to the customer")} <span className="ltr-num">{money(Math.abs(diff))}</span>
+                    </>
+                  ) : (
+                    t("لا يوجد فرق بالسعر", "No price difference")
+                  )}
+                </span>
+                <div className="text-end">
+                  <p className="text-[10px] text-muted-foreground">{t("إجمالي الفاتورة بعد التبديل", "Invoice total after the swap")}</p>
+                  <p className="text-base font-bold ltr-num" data-testid="text-swap-new-total">
+                    {Math.abs(diff) > 0.005 && (
+                      <span className="me-1.5 text-xs font-medium text-muted-foreground line-through">{money(oldTotal)}</span>
+                    )}
+                    {money(newTotal)}
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="flex shrink-0 gap-2 border-t border-border bg-background px-4 py-3">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={saving}
+            className="h-11 flex-1 rounded-lg border border-border text-sm font-medium transition-colors hover:bg-muted disabled:opacity-50"
+            data-testid="button-swap-cancel"
+          >
+            {t("إلغاء", "Cancel")}
+          </button>
+          <button
+            type="button"
+            onClick={confirm}
+            disabled={!ready || saving}
+            className="flex h-11 flex-[2] items-center justify-center gap-2 rounded-lg bg-blue-600 text-sm font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-45"
+            data-testid="button-swap-confirm"
+          >
+            {saving ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+            {ready
+              ? t("تأكيد التبديل", "Confirm swap")
+              : picking
+                ? t("اختر الموديل البديل", "Choose the replacement model")
+                : needsColor && !color
+                  ? t("اختر اللون", "Choose a colour")
+                  : needsSize && !size
+                    ? t("اختر المقاس", "Choose a size")
+                    : t("اختر القطعة البديلة", "Choose the replacement")}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

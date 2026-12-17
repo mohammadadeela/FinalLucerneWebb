@@ -5233,6 +5233,57 @@ Sitemap: ${SITE_URL}/sitemap.xml
     }
   });
 
+  // ── Delivery invoices: swap a piece directly on the invoice (admin only) ──
+  // A delivery customer often asks for another size, colour or model. Instead of
+  // the in-store exchange flow (which makes a second "exchange invoice"), the
+  // admin changes the piece on the invoice itself: old piece back into stock,
+  // new piece out, totals moved by the price difference, and the swap logged.
+  app.post("/api/pos/orders/:id/swap-item", async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
+    if ((req.user as any).role !== "admin") return res.status(403).json({ message: "swap_admin_only" });
+    try {
+      const id = parseInt(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ message: "Invalid invoice id" });
+      const variant = z.object({
+        productId: z.number().int().positive(),
+        size: z.string().max(60).nullable().optional(),
+        color: z.string().max(120).nullable().optional(),
+      });
+      const body = z.object({
+        itemIndex: z.number().int().min(0),
+        expected: variant,
+        quantity: z.number().int().min(1),
+        replacement: variant,
+        keepOldPrice: z.boolean().optional(),
+      }).parse(req.body);
+
+      await storage.swapPosOrderItem(id, body, getPosSeller(req.user as any));
+      // Same enriched shape the invoice list uses (transfer flag, inferred exchange history).
+      const order = await storage.getPosOrderById(id);
+      res.json(order);
+    } catch (err: any) {
+      if (err instanceof z.ZodError) return res.status(400).json({ message: "swap_invalid_request" });
+      const msg: string = err?.message || "";
+      if (msg.startsWith("STOCK_ERROR:")) {
+        return res.status(409).json({ message: "swap_out_of_stock", available: Number(msg.slice("STOCK_ERROR:".length)) || 0 });
+      }
+      const known: Record<string, [number, string]> = {
+        SWAP_ORDER_NOT_FOUND: [404, "swap_order_not_found"],
+        SWAP_NOT_DELIVERY: [409, "swap_not_delivery"],
+        SWAP_ITEM_CHANGED: [409, "swap_item_changed"],
+        SWAP_BAD_QUANTITY: [400, "swap_bad_quantity"],
+        SWAP_ITEM_RETURNED: [409, "swap_item_returned"],
+        SWAP_SAME_ITEM: [400, "swap_same_item"],
+        SWAP_PRODUCT_NOT_FOUND: [404, "swap_product_not_found"],
+        SWAP_COLOR_REQUIRED: [400, "swap_color_required"],
+        SWAP_SIZE_REQUIRED: [400, "swap_size_required"],
+      };
+      if (known[msg]) return res.status(known[msg][0]).json({ message: known[msg][1] });
+      console.error("[pos] swap item failed:", err);
+      res.status(500).json({ message: msg || "swap_failed" });
+    }
+  });
+
   app.delete("/api/pos/orders", async (req, res) => {
     if (!req.isAuthenticated() || (req.user as any).role !== 'admin') {
       return res.status(401).json({ message: "Unauthorized" });

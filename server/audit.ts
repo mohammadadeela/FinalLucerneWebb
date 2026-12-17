@@ -37,6 +37,7 @@ const ROUTE_ACTIONS: { re: RegExp; method?: string; action: string; entity?: str
   { re: /^\/api\/pos\/orders$/, method: "POST", action: "pos.sale", entity: "invoice" },
   { re: /^\/api\/pos\/orders$/, method: "DELETE", action: "pos.delete_invoices", entity: "invoice" },
   { re: /^\/api\/pos\/orders\/transfer-status$/, action: "pos.transfer", entity: "invoice" },
+  { re: /^\/api\/pos\/orders\/\d+\/swap-item$/, action: "pos.swap_item", entity: "invoice" },
   { re: /^\/api\/pos\/orders\/\d+$/, action: "pos.update_invoice", entity: "invoice" },
   { re: /^\/api\/pos\/return$/, action: "pos.return", entity: "invoice" },
 
@@ -154,6 +155,19 @@ function summarize(action: string, method: string, path: string, body: any, resu
       details.override = body?.override === true;
       entityName = body?.orderId != null ? `#${body.orderId}` : null;
       break;
+    case "pos.swap_item": {
+      // What was swapped for what, read from the swap the server just logged on the invoice.
+      const swaps = Array.isArray(result?.swapHistory) ? result.swapHistory : [];
+      const last = swaps[swaps.length - 1];
+      const label = (v: any) => (v ? [v.name, v.size, v.color].filter(Boolean).join(" · ") : null);
+      details.orderId = idFromPath;
+      details.quantity = body?.quantity ?? null;
+      details.from = label(last?.from);
+      details.to = label(last?.to);
+      details.priceDifference = last?.priceDifference ?? null;
+      entityName = idFromPath != null ? `#${idFromPath}` : null;
+      break;
+    }
     case "pos.delete_invoices":
       details.ids = Array.isArray(body?.ids) ? body.ids.slice(0, 50) : null;
       details.count = Array.isArray(body?.ids) ? body.ids.length : null;

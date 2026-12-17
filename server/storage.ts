@@ -432,6 +432,17 @@ export interface IStorage {
   getPosOrderByOfflineNumber(offlineNumber: string): Promise<PosOrder | undefined>;
   updatePosOrderExchangeHistory(id: number, history: any[]): Promise<PosOrder | undefined>;
   updatePosOrderReturnHistory(id: number, history: any[]): Promise<PosOrder | undefined>;
+  swapPosOrderItem(
+    orderId: number,
+    input: {
+      itemIndex: number;
+      expected: { productId: number; size?: string | null; color?: string | null };
+      quantity: number;
+      replacement: { productId: number; size?: string | null; color?: string | null };
+      keepOldPrice?: boolean;
+    },
+    actor: { id: number; name: string; role: string },
+  ): Promise<PosOrder>;
   updatePosOrderPaymentMethod(
     id: number,
     method: "cash" | "card" | "split",
@@ -1664,6 +1675,259 @@ export class DatabaseStorage implements IStorage {
       .where(eq(posOrders.id, id))
       .returning();
     return updated;
+  }
+
+  /**
+   * Admin-only, delivery invoices only: swaps a piece directly on the invoice
+   * for another size, colour or model. Everything happens in one transaction:
+   * the old piece goes back into stock, the new one comes out of it (refused
+   * when there is not enough), the invoice lines and totals are updated, and
+   * the swap is logged on the invoice. No separate exchange invoice is made.
+   *
+   * Throws Error codes the route turns into messages: SWAP_ORDER_NOT_FOUND,
+   * SWAP_NOT_DELIVERY, SWAP_ITEM_CHANGED, SWAP_BAD_QUANTITY, SWAP_ITEM_RETURNED,
+   * SWAP_SAME_ITEM, SWAP_PRODUCT_NOT_FOUND, SWAP_COLOR_REQUIRED,
+   * SWAP_SIZE_REQUIRED and STOCK_ERROR:<available>.
+   */
+  async swapPosOrderItem(
+    orderId: number,
+    input: {
+      itemIndex: number;
+      expected: { productId: number; size?: string | null; color?: string | null };
+      quantity: number;
+      replacement: { productId: number; size?: string | null; color?: string | null };
+      keepOldPrice?: boolean;
+    },
+    actor: { id: number; name: string; role: string },
+  ): Promise<PosOrder> {
+    const sameText = (a: unknown, b: unknown) => String(a || "") === String(b || "");
+    const sumInv = (inv: Record<string, number>) =>
+      Object.values(inv || {}).reduce((s: number, q: any) => s + (Number(q) || 0), 0);
+
+    return await db.transaction(async (tx) => {
+      // Lock the invoice so two swaps (or a swap and a payment edit) can't overlap.
+      const [order] = await tx.select().from(posOrders).where(eq(posOrders.id, orderId)).for("update");
+      if (!order) throw new Error("SWAP_ORDER_NOT_FOUND");
+      if ((order.saleChannel || "store") !== "delivery") throw new Error("SWAP_NOT_DELIVERY");
+
+      const items: any[] = (Array.isArray(order.items) ? order.items : []).map((it: any) => ({ ...it }));
+      const line = items[input.itemIndex];
+      const oldProductId = Number(line?.productId ?? line?.product_id);
+      // The invoice may have been changed since the screen loaded it — never swap the wrong line.
+      if (
+        !line ||
+        oldProductId !== Number(input.expected.productId) ||
+        !sameText(line.size, input.expected.size) ||
+        !sameText(line.color, input.expected.color)
+      ) {
+        throw new Error("SWAP_ITEM_CHANGED");
+      }
+      const lineQty = Math.max(0, Number(line.quantity) || 0);
+      const qty = Number(input.quantity);
+      if (!Number.isInteger(qty) || qty < 1 || qty > lineQty) throw new Error("SWAP_BAD_QUANTITY");
+
+      // Pieces already handed back through a normal exchange or return are in the shop, not
+      // with the customer, so they cannot be swapped again from here.
+      const sameAsLine = (it: any) =>
+        Number(it?.productId ?? it?.product_id) === oldProductId &&
+        sameText(it?.size, line.size) &&
+        sameText(it?.color, line.color);
+      let alreadyBack = 0;
+      for (const ev of Array.isArray(order.exchangeHistory) ? order.exchangeHistory : []) {
+        for (const ri of Array.isArray((ev as any)?.returnedItems) ? (ev as any).returnedItems : []) {
+          if (sameAsLine(ri)) alreadyBack += Math.max(0, Number(ri.quantity) || 0);
+        }
+      }
+      for (const ev of Array.isArray(order.returnHistory) ? order.returnHistory : []) {
+        for (const ri of Array.isArray((ev as any)?.items) ? (ev as any).items : []) {
+          if (sameAsLine(ri)) alreadyBack += Math.max(0, Number(ri.quantity) || 0);
+        }
+      }
+      if (qty > Math.max(0, lineQty - alreadyBack)) throw new Error("SWAP_ITEM_RETURNED");
+
+      const newProductId = Number(input.replacement.productId);
+      const newSize = input.replacement.size ? String(input.replacement.size) : "";
+      const newColor = input.replacement.color ? String(input.replacement.color) : "";
+      if (newProductId === oldProductId && sameText(newSize, line.size) && sameText(newColor, line.color)) {
+        throw new Error("SWAP_SAME_ITEM");
+      }
+
+      // Lock the products in id order (same order everywhere, so no deadlocks).
+      type Stock = { row: Product; colorVariants: any[]; sizeInventory: Record<string, number>; stockQuantity: number; touchedSizes: boolean };
+      const stock = new Map<number, Stock>();
+      for (const pid of Array.from(new Set([oldProductId, newProductId])).sort((a, b) => a - b)) {
+        if (!Number.isInteger(pid) || pid <= 0) continue;
+        const [row] = await tx.select().from(products).where(eq(products.id, pid)).for("update");
+        if (!row) continue;
+        stock.set(pid, {
+          row,
+          colorVariants: (((row as any).colorVariants || []) as any[]).map((cv) => ({ ...cv, sizeInventory: { ...(cv?.sizeInventory || {}) } })),
+          sizeInventory: { ...(((row as any).sizeInventory || {}) as Record<string, number>) },
+          stockQuantity: Number(row.stockQuantity) || 0,
+          touchedSizes: false,
+        });
+      }
+
+      const target = stock.get(newProductId);
+      if (!target) throw new Error("SWAP_PRODUCT_NOT_FOUND");
+
+      // The replacement must be a real colour/size of that product.
+      if (target.colorVariants.length > 0) {
+        const cv = target.colorVariants.find((v) => v.name === newColor);
+        if (!cv) throw new Error("SWAP_COLOR_REQUIRED");
+        const sizes = new Set<string>([...(Array.isArray(cv.sizes) ? cv.sizes : []), ...Object.keys(cv.sizeInventory || {})]);
+        if (sizes.size > 0 && !sizes.has(newSize)) throw new Error("SWAP_SIZE_REQUIRED");
+      } else {
+        const sizes = new Set<string>([
+          ...(Array.isArray((target.row as any).sizes) ? ((target.row as any).sizes as string[]) : []),
+          ...Object.keys(target.sizeInventory),
+        ]);
+        if (sizes.size > 0 && !sizes.has(newSize)) throw new Error("SWAP_SIZE_REQUIRED");
+      }
+
+      // 1) The old piece comes back into stock (skipped if the product was deleted since).
+      const source = stock.get(oldProductId);
+      if (source) {
+        const oldSize = line.size ? String(line.size) : "";
+        const oldColor = line.color ? String(line.color) : "";
+        if (source.colorVariants.length > 0 && oldColor) {
+          const cv = source.colorVariants.find((v) => v.name === oldColor);
+          if (cv && oldSize) cv.sizeInventory[oldSize] = Math.max(0, Number(cv.sizeInventory[oldSize]) || 0) + qty;
+        } else if (oldSize && source.sizeInventory[oldSize] !== undefined) {
+          source.sizeInventory[oldSize] = Math.max(0, Number(source.sizeInventory[oldSize]) || 0) + qty;
+          source.touchedSizes = true;
+        } else {
+          source.stockQuantity += qty;
+        }
+      }
+
+      // 2) The new piece goes out of stock — refused when there is not enough of it.
+      if (target.colorVariants.length > 0) {
+        const cv = target.colorVariants.find((v) => v.name === newColor)!;
+        if (newSize) {
+          const avail = Number(cv.sizeInventory[newSize]) || 0;
+          if (avail < qty) throw new Error(`STOCK_ERROR:${avail}`);
+          cv.sizeInventory[newSize] = avail - qty;
+        } else {
+          const avail = sumInv(cv.sizeInventory);
+          if (avail < qty) throw new Error(`STOCK_ERROR:${avail}`);
+        }
+      } else if (newSize) {
+        const avail = Number(target.sizeInventory[newSize]) || 0;
+        if (avail < qty) throw new Error(`STOCK_ERROR:${avail}`);
+        target.sizeInventory[newSize] = avail - qty;
+        target.touchedSizes = true;
+      } else {
+        if (target.stockQuantity < qty) throw new Error(`STOCK_ERROR:${target.stockQuantity}`);
+        target.stockQuantity -= qty;
+      }
+
+      for (const [pid, st] of Array.from(stock.entries())) {
+        if (st.colorVariants.length > 0) {
+          const merged: Record<string, number> = {};
+          st.colorVariants.forEach((cv) => {
+            Object.entries(cv.sizeInventory || {}).forEach(([sz, q]) => {
+              merged[sz] = (merged[sz] || 0) + (Number(q) || 0);
+            });
+          });
+          // Always write the full picture (even at 0) so stale JSON can't resurrect a sold piece.
+          await tx.update(products)
+            .set({ colorVariants: st.colorVariants, sizeInventory: merged, stockQuantity: sumInv(merged) } as any)
+            .where(eq(products.id, pid));
+        } else if (st.touchedSizes) {
+          await tx.update(products)
+            .set({ sizeInventory: st.sizeInventory, stockQuantity: sumInv(st.sizeInventory) } as any)
+            .where(eq(products.id, pid));
+        } else {
+          await tx.update(products).set({ stockQuantity: Math.max(0, st.stockQuantity) }).where(eq(products.id, pid));
+        }
+      }
+
+      // 3) The invoice line. Another size/colour of the same model keeps the price it was sold
+      //    at; a different model takes its own current price unless the admin keeps the old one.
+      const oldPrice = parseFloat(line.price) || 0;
+      const listPrice = parseFloat((target.row.discountPrice as string | null) || target.row.price) || 0;
+      const newPrice = newProductId === oldProductId || input.keepOldPrice ? oldPrice : listPrice;
+      const newLine: any = {
+        productId: newProductId,
+        name: target.row.name,
+        barcode: (target.row as any).barcode || null,
+        quantity: qty,
+        price: newPrice.toFixed(2),
+        ...(newSize ? { size: newSize } : {}),
+        ...(newColor ? { color: newColor } : {}),
+      };
+      if (qty === lineQty) {
+        items.splice(input.itemIndex, 1, newLine);
+      } else {
+        items[input.itemIndex] = { ...line, quantity: lineQty - qty };
+        items.splice(input.itemIndex + 1, 0, newLine);
+      }
+      // If the invoice already has that exact piece at that price, keep it as one line.
+      const twin = items.findIndex(
+        (it) =>
+          it !== newLine &&
+          Number(it?.productId ?? it?.product_id) === newProductId &&
+          sameText(it?.size, newSize) &&
+          sameText(it?.color, newColor) &&
+          Math.abs((parseFloat(it?.price) || 0) - newPrice) < 0.005,
+      );
+      if (twin >= 0) {
+        items[twin] = { ...items[twin], quantity: (Number(items[twin].quantity) || 0) + qty };
+        items.splice(items.indexOf(newLine), 1);
+      }
+
+      // 4) Totals move by the price difference only, so any discount on the invoice stays as it was.
+      const diff = (newPrice - oldPrice) * qty;
+      const oldTotal = parseFloat(order.totalAmount) || 0;
+      const newTotal = Math.max(0, oldTotal + diff);
+      const set: Record<string, unknown> = { items, totalAmount: newTotal.toFixed(2) };
+      if (order.subtotalAmount != null) {
+        set.subtotalAmount = Math.max(0, (parseFloat(order.subtotalAmount) || 0) + diff).toFixed(2);
+      }
+      // Keep the cash/card columns equal to the new total — the cash/card reports read them.
+      const method = order.paymentMethod || "cash";
+      if (method === "card") {
+        set.cardAmount = newTotal.toFixed(2);
+      } else if (method === "split") {
+        let cash = (parseFloat(order.cashAmount ?? "0") || 0) + diff;
+        let card = parseFloat(order.cardAmount ?? "0") || 0;
+        if (cash < 0) { card = Math.max(0, card + cash); cash = 0; }
+        set.cashAmount = cash.toFixed(2);
+        set.cardAmount = card.toFixed(2);
+      } else if (order.cashAmount != null) {
+        set.cashAmount = newTotal.toFixed(2);
+      }
+
+      set.swapHistory = [
+        ...(Array.isArray(order.swapHistory) ? order.swapHistory : []),
+        {
+          swappedAt: new Date().toISOString(),
+          quantity: qty,
+          from: {
+            productId: oldProductId,
+            name: line.name ? String(line.name) : undefined,
+            size: line.size ? String(line.size) : undefined,
+            color: line.color ? String(line.color) : undefined,
+            price: oldPrice.toFixed(2),
+          },
+          to: {
+            productId: newProductId,
+            name: target.row.name,
+            size: newSize || undefined,
+            color: newColor || undefined,
+            price: newPrice.toFixed(2),
+          },
+          priceDifference: diff.toFixed(2),
+          byUserId: actor.id,
+          byName: actor.name,
+          byRole: actor.role,
+        },
+      ];
+
+      const [updated] = await tx.update(posOrders).set(set as any).where(eq(posOrders.id, orderId)).returning();
+      return updated;
+    });
   }
 
   /**

@@ -334,6 +334,20 @@ export const posOrders = pgTable("pos_orders", {
     byName?: string;
     byRole?: string;
   }>>().default([]),
+  // Delivery orders only: a piece swapped directly on the invoice (the customer asked for
+  // another size, colour or model before or after the courier went out). The invoice lines
+  // themselves are changed, so there is no separate exchange invoice. Kept apart from
+  // exchangeHistory, whose returned items are taken off this invoice in the reports.
+  swapHistory: jsonb("swap_history").$type<Array<{
+    swappedAt: string;
+    quantity: number;
+    from: { productId: number; name?: string; size?: string; color?: string; price?: string };
+    to: { productId: number; name?: string; size?: string; color?: string; price?: string };
+    priceDifference: string;
+    byUserId?: number;
+    byName?: string;
+    byRole?: string;
+  }>>().default([]),
   // Offline POS: a unique id generated on the cashier's device for each sale so a
   // retried upload can never create a duplicate invoice (unique when set).
   clientRef: text("client_ref"),

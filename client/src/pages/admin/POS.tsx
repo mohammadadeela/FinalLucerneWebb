@@ -87,6 +87,7 @@ import { ensureOnline, isNetworkError, isTimeoutError, timeoutSignal } from "@/l
 import { applyPendingToProducts, enqueueSale, loadProductsSnapshot, newClientRef, saveProductsSnapshot, useOfflineQueue } from "@/lib/offline-pos";
 import ConnectionBanner from "@/components/ConnectionBanner";
 import OfflineSyncPanel from "@/components/pos/OfflineSyncPanel";
+import InvoiceSwapDialog from "@/components/pos/InvoiceSwapDialog";
 import { registerPosServiceWorker } from "@/lib/pos-sw";
 import { describePrintFailure } from "@/lib/print-errors";
 import { useSiteSettings } from "@/hooks/use-site-settings";
@@ -1642,6 +1643,16 @@ function PosInvoicesColumn({
                         {ar ? "تم التبديل منها" : "Exchanged before"}
                       </span>
                     )}
+                    {Array.isArray(order.swapHistory) && order.swapHistory.length > 0 && (
+                      <span
+                        className="flex items-center gap-0.5 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300"
+                        data-testid={`badge-swapped-${testIdPrefix}-${order.id}`}
+                        title={ar ? "تم تبديل قطعة داخل هذه الفاتورة" : "A piece was swapped on this invoice"}
+                      >
+                        <ArrowLeftRight className="w-2.5 h-2.5" />
+                        {ar ? "تم تبديل قطعة" : "Piece swapped"}
+                      </span>
+                    )}
                     {isTransferred && (
                       <span
                         className="flex items-center gap-0.5 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300"
@@ -1897,6 +1908,13 @@ export default function POS() {
   const [processingExchange, setProcessingExchange] = useState(false);
   const [exchangeOverride, setExchangeOverride] = useState(false);
   const [dressOverrideItems, setDressOverrideItems] = useState<Set<number>>(new Set());
+
+  /* Delivery invoices — swap a piece directly on the invoice (admin only).
+     The dialog reads scanned barcodes itself, so the POS scanner capture
+     below stands down while it is open (swapOpenRef). */
+  const [swapTarget, setSwapTarget] = useState<{ order: any; itemIndex: number } | null>(null);
+  const swapOpenRef = useRef(false);
+  swapOpenRef.current = !!swapTarget;
 
   /* Exchange — replacement products (one exchange can contain many new items) */
   const [exchangeNewSearch, setExchangeNewSearch] = useState("");
@@ -4484,6 +4502,12 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
     let lastTime = 0;
 
     const onKeyDown = (e: KeyboardEvent) => {
+      // The swap-on-invoice dialog handles its own scans (the scan picks the
+      // replacement piece) — never add that scan to the cart behind it.
+      if (swapOpenRef.current) {
+        buffer = "";
+        return;
+      }
       // Leave real keyboard shortcuts (Ctrl/Cmd/Alt combos) alone.
       if (e.ctrlKey || e.metaKey || e.altKey) {
         buffer = "";
@@ -7287,14 +7311,86 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                             {item.quantity || 1}
                           </p>
                         </div>
-                        <div className="flex-shrink-0 text-end">
+                        <div className="flex-shrink-0 flex flex-col items-end">
                           <p className="text-base font-bold ltr-num">
                             ₪{(parseFloat(item.price || 0) * (item.quantity || 1)).toFixed(2)}
                           </p>
+                          {isAdmin &&
+                            (expandedOrder.saleChannel ?? expandedOrder.sale_channel) === "delivery" &&
+                            Number.isInteger(Number(expandedOrder.id)) && (
+                              <button
+                                type="button"
+                                onClick={() => setSwapTarget({ order: expandedOrder, itemIndex: i })}
+                                className="mt-1.5 inline-flex h-8 items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 text-xs font-bold text-blue-700 transition-colors hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-200 dark:hover:bg-blue-950"
+                                title={ar ? "تبديل هذه القطعة بمقاس أو لون أو موديل آخر" : "Swap this piece for another size, colour or model"}
+                                data-testid={`button-swap-item-${i}`}
+                              >
+                                <ArrowLeftRight className="w-3.5 h-3.5" />
+                                {ar ? "تبديل" : "Swap"}
+                              </button>
+                            )}
                         </div>
                       </div>
                     );
                   })}
+                </div>
+              )}
+              {Array.isArray(expandedOrder.swapHistory) && expandedOrder.swapHistory.length > 0 && (
+                <div className="m-4 mt-3 rounded-xl border border-blue-200 bg-blue-50/50 dark:bg-blue-950/15 p-2.5" data-testid="invoice-swap-history-detail">
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <div className="flex items-center gap-1.5 text-blue-900 dark:text-blue-100">
+                      <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" />
+                      <p className="text-[11px] font-bold">
+                        {ar ? "تبديل داخل هذه الفاتورة" : "Swapped on this invoice"}
+                      </p>
+                    </div>
+                    {expandedOrder.swapHistory.length > 1 && (
+                      <span className="rounded-full bg-blue-100 dark:bg-blue-900/40 px-2 py-0.5 text-[9px] font-bold text-blue-800 dark:text-blue-100">
+                        {expandedOrder.swapHistory.length} {ar ? "عمليات" : "swaps"}
+                      </span>
+                    )}
+                  </div>
+                  <div className="space-y-2">
+                    {expandedOrder.swapHistory.map((event: any, eventIndex: number) => {
+                      const swapDiff = parseFloat(event?.priceDifference || 0) || 0;
+                      const fromItem: ExchangeDisplayItem = getExchangeDisplayItem({ ...(event?.from || {}), quantity: event?.quantity });
+                      const toItem: ExchangeDisplayItem = getExchangeDisplayItem({ ...(event?.to || {}), quantity: event?.quantity });
+                      return (
+                        <div key={eventIndex} className="rounded-xl border border-blue-200 bg-background p-2">
+                          <div className="flex items-center justify-between gap-2 mb-2">
+                            <span className="text-[9px] text-muted-foreground min-w-0 truncate">
+                              {event?.swappedAt && (
+                                <span className="ltr-num">{format(new Date(event.swappedAt), "yyyy-MM-dd · hh:mm a")}</span>
+                              )}
+                              {event?.byName && <> · {event.byName}</>}
+                            </span>
+                            <span
+                              className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-bold ${
+                                swapDiff > 0.005
+                                  ? "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200"
+                                  : swapDiff < -0.005
+                                    ? "bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200"
+                                    : "bg-muted text-muted-foreground"
+                              }`}
+                            >
+                              {swapDiff > 0.005 ? (
+                                <>{ar ? "فرق على الزبون" : "Customer paid"} <span className="ltr-num">₪{swapDiff.toFixed(2)}</span></>
+                              ) : swapDiff < -0.005 ? (
+                                <>{ar ? "رجع للزبون" : "Back to customer"} <span className="ltr-num">₪{Math.abs(swapDiff).toFixed(2)}</span></>
+                              ) : ar ? "بدون فرق سعر" : "No price difference"}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-[minmax(0,1fr)_24px_minmax(0,1fr)] gap-1.5 items-center">
+                            <ExchangeHistoryProductCard item={fromItem} tone="returned" ar={ar} />
+                            <div className="flex items-center justify-center text-blue-600 dark:text-blue-300">
+                              <ArrowLeftRight className="w-4 h-4" />
+                            </div>
+                            <ExchangeHistoryProductCard item={toItem} tone="new" ar={ar} />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
             </div>
@@ -7344,6 +7440,39 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
             </div>
           </div>
         </div>
+      )}
+
+      {/* ── Delivery invoice: swap a piece on the invoice itself ──────── */}
+      {swapTarget && (
+        <InvoiceSwapDialog
+          key={`${swapTarget.order.id}-${swapTarget.itemIndex}`}
+          order={swapTarget.order}
+          itemIndex={swapTarget.itemIndex}
+          products={products as unknown as Product[]}
+          ar={ar}
+          keyboardOpen={!!oskTarget}
+          onClose={() => setSwapTarget(null)}
+          onSwapped={(updated: any) => {
+            setSwapTarget(null);
+            // Show the changed invoice straight away (both key styles the lists read).
+            setExpandedOrder((prev: any) =>
+              prev && prev.id === updated.id
+                ? {
+                    ...prev,
+                    ...updated,
+                    total_amount: updated.totalAmount,
+                    subtotal_amount: updated.subtotalAmount,
+                    cash_amount: updated.cashAmount,
+                    card_amount: updated.cardAmount,
+                  }
+                : prev,
+            );
+            qc.invalidateQueries({ queryKey: ["/api/products"] });
+            qc.invalidateQueries({ queryKey: ["/api/pos/orders"] });
+            qc.invalidateQueries({ queryKey: ["/api/stats"] });
+            qc.invalidateQueries({ queryKey: ["/api/admin/low-stock"] });
+          }}
+        />
       )}
 
       {/* ── Exchange modal ──────────────────────────────────────────── */}

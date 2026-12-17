@@ -407,6 +407,9 @@ async function ensureProductSchemaAndLegacyData() {
   await withRetry(() => db.execute(sql`ALTER TABLE pos_orders ADD COLUMN IF NOT EXISTS exchange_history jsonb DEFAULT '[]'::jsonb`));
   await withRetry(() => db.execute(sql`UPDATE pos_orders SET exchange_history = '[]'::jsonb WHERE exchange_history IS NULL`));
 
+  // Delivery invoices: pieces swapped directly on the invoice (see swapHistory in the schema).
+  await withRetry(() => db.execute(sql`ALTER TABLE pos_orders ADD COLUMN IF NOT EXISTS swap_history jsonb DEFAULT '[]'::jsonb`));
+
   // POS seller tracking: which admin/employee account rang up each invoice.
   await withRetry(() => db.execute(sql`
     ALTER TABLE pos_orders

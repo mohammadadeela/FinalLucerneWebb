@@ -84,6 +84,7 @@ const ACTIONS: Record<string, { ar: string; en: string; group: Group; icon: any;
   "pos.sale": { ar: "بيع على الكاشير", en: "POS sale", group: "sales", icon: Banknote, tone: "green" },
   "pos.return": { ar: "ترجيع", en: "Return", group: "returns", icon: Undo2, tone: "red", danger: true },
   "pos.exchange": { ar: "تبديل", en: "Exchange", group: "returns", icon: ArrowLeftRight, tone: "blue" },
+  "pos.swap_item": { ar: "تبديل قطعة في فاتورة توصيل", en: "Swapped a piece on a delivery invoice", group: "returns", icon: ArrowLeftRight, tone: "blue" },
   "pos.delete_invoices": { ar: "حذف فواتير كاشير", en: "Deleted POS invoices", group: "sales", icon: Trash2, tone: "red", danger: true },
   "pos.update_invoice": { ar: "تعديل فاتورة كاشير", en: "Edited POS invoice", group: "sales", icon: Banknote, tone: "amber" },
   "pos.transfer": { ar: "تحويل فواتير", en: "Invoice transfer", group: "sales", icon: Banknote, tone: "slate" },
