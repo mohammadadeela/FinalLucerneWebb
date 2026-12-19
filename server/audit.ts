@@ -163,7 +163,9 @@ function summarize(action: string, method: string, path: string, body: any, resu
       details.orderId = idFromPath;
       details.quantity = body?.quantity ?? null;
       details.from = label(last?.from);
-      details.to = label(last?.to);
+      details.to = Array.isArray(last?.toItems) && last.toItems.length
+        ? last.toItems.map((v: any) => `${Number(v?.quantity) > 1 ? `${v.quantity}× ` : ""}${label(v)}`).join(" + ")
+        : label(last?.to);
       details.priceDifference = last?.priceDifference ?? null;
       entityName = idFromPath != null ? `#${idFromPath}` : null;
       break;

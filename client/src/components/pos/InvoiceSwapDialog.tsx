@@ -12,11 +12,12 @@ import { isProductNumber, productNumberFirst, typedProductNumber } from "@/lib/p
 /**
  * Swap a piece directly on a delivery invoice (admin only).
  *
- * The delivery customer asked for another size, colour or model, so instead of
- * the in-store exchange flow the invoice itself is changed: the current piece
- * goes back to stock, the new one comes out, and the invoice total moves by
- * the price difference. One screen, top to bottom: the piece on the invoice →
- * the piece that replaces it → what happens to the price → confirm.
+ * The delivery customer asked for another size, colour or model — or wants two
+ * or three pieces for the one she bought — so instead of the in-store exchange
+ * flow the invoice itself is changed: the current piece goes back to stock, the
+ * new pieces come out, and the invoice total moves by the price difference.
+ * One screen, top to bottom: the piece on the invoice → the new piece(s) →
+ * what happens to the price → confirm.
  */
 interface InvoiceSwapDialogProps {
   order: any;
@@ -30,6 +31,11 @@ interface InvoiceSwapDialogProps {
 }
 
 const money = (n: number) => `₪${n.toFixed(2)}`;
+
+/** A new piece already added to the swap. */
+type Piece = { key: string; productId: number; color: string; size: string; quantity: number };
+const sameVariant = (a: { productId: number; color: string; size: string }, b: { productId: number; color: string; size: string }) =>
+  a.productId === b.productId && a.color === b.color && a.size === b.size;
 
 /** Forgiving text match: case, Arabic letter forms and diacritics don't matter. */
 const fold = (s: unknown) =>
@@ -141,8 +147,11 @@ export default function InvoiceSwapDialog({
   const [size, setSize] = useState("");
   const [picking, setPicking] = useState(!lineProduct);
   const [search, setSearch] = useState("");
-  const [keepOldPrice, setKeepOldPrice] = useState(false);
+  const [keepTotal, setKeepTotal] = useState(false);
   const [saving, setSaving] = useState(false);
+  // New pieces already added (one piece can be swapped for two or three). The picker
+  // below them is the piece being chosen now; it joins the list on confirm too.
+  const [pieces, setPieces] = useState<Piece[]>([]);
 
   // When the on-screen keyboard opens for the search box, the dialog moves up above it
   // and stays there until a model is picked. Tapping a result closes the keyboard first;
@@ -175,7 +184,6 @@ export default function InvoiceSwapDialog({
     setSelectedId(Number(p.id));
     setColor(nextColor);
     setSize("");
-    setKeepOldPrice(false);
     setPicking(false);
     setSearch("");
   };
@@ -246,27 +254,85 @@ export default function InvoiceSwapDialog({
   const isCurrentPiece = (p: Product, c: string, s: string) =>
     Number(p.id) === lineProductId && c === lineColor && s === lineSize;
 
+  const productOf = (id: number) => products.find((p) => Number(p.id) === id) || null;
+  // How many of a piece the list already takes, so the stock shown is what is really left.
+  const usedInList = (v: { productId: number; color: string; size: string }, exceptKey?: string) =>
+    pieces.reduce((sum, pc) => (pc.key !== exceptKey && sameVariant(pc, v) ? sum + pc.quantity : sum), 0);
+  const leftOf = (p: Product, c: string, s: string, exceptKey?: string) =>
+    stockOf(p, c, s) - usedInList({ productId: Number(p.id), color: c, size: s }, exceptKey);
+
   const variants = variantsOf(selected);
   const sizes = selected ? sizesOf(selected, color) : [];
   const needsColor = variants.length > 0;
   const needsSize = sizes.length > 0;
-  const available = selected && (!needsColor || color) && (!needsSize || size) ? stockOf(selected, color, size) : 0;
+  const available = selected && (!needsColor || color) && (!needsSize || size) ? leftOf(selected, color, size) : 0;
   const sameModel = !!selected && Number(selected.id) === lineProductId;
-  const ready =
+  // The piece being chosen now is complete and in stock.
+  const draftReady =
     !picking &&
     !!selected &&
     (!needsColor || !!color) &&
     (!needsSize || !!size) &&
     !isCurrentPiece(selected, color, size) &&
-    available >= qty;
+    available >= 1;
+  // Something was started in the picker but not finished (a model with no size yet).
+  const draftStarted = !picking && !!selected && !draftReady;
 
-  // Another size/colour of the same model keeps the price it was sold at.
-  const listPrice = selected ? listPriceOf(selected) : 0;
-  const canChoosePrice = !!selected && !sameModel && Math.abs(listPrice - oldPrice) > 0.005;
-  const newPrice = !selected ? 0 : sameModel || keepOldPrice ? oldPrice : listPrice;
-  const diff = (newPrice - oldPrice) * qty;
+  // Every new piece: the list, plus the one in the picker when it is complete.
+  const allPieces: Piece[] = useMemo(() => {
+    const list = pieces.map((pc) => ({ ...pc }));
+    if (draftReady && selected) {
+      const draft = { key: "draft", productId: Number(selected.id), color, size, quantity: 1 };
+      const twin = list.find((pc) => sameVariant(pc, draft));
+      if (twin) twin.quantity += 1;
+      else list.push(draft);
+    }
+    return list;
+  }, [pieces, draftReady, selected, color, size]);
+
+  // Another size/colour of the same model keeps the price it was sold at; another model its own price.
+  const unitPriceOf = (pc: { productId: number }) => {
+    if (pc.productId === lineProductId) return oldPrice;
+    const p = productOf(pc.productId);
+    return p ? listPriceOf(p) : 0;
+  };
+  const piecesCount = allPieces.reduce((sum, pc) => sum + pc.quantity, 0);
+  const newValue = allPieces.reduce((sum, pc) => sum + unitPriceOf(pc) * pc.quantity, 0);
+  const returnedValue = oldPrice * qty;
+  const rawDiff = newValue - returnedValue;
+  const canChoosePrice = allPieces.length > 0 && Math.abs(rawDiff) > 0.005;
+  const diff = canChoosePrice && keepTotal ? 0 : rawDiff;
   const oldTotal = parseFloat(order?.total_amount ?? order?.totalAmount ?? 0) || 0;
   const newTotal = Math.max(0, oldTotal + diff);
+  const ready = allPieces.length > 0 && !draftStarted;
+
+  const addDraftToList = () => {
+    if (!draftReady || !selected) return;
+    const draft = { productId: Number(selected.id), color, size };
+    setPieces((prev) => {
+      const twin = prev.find((pc) => sameVariant(pc, draft));
+      if (twin) return prev.map((pc) => (pc === twin ? { ...pc, quantity: pc.quantity + 1 } : pc));
+      return [...prev, { key: `${draft.productId}|${draft.color}|${draft.size}|${Date.now()}`, ...draft, quantity: 1 }];
+    });
+    // Ready for the next piece: open the search (the same model is listed first).
+    setSelectedId(null);
+    setColor("");
+    setSize("");
+    setPicking(true);
+    setSearch("");
+  };
+  const changePieceQty = (key: string, delta: number) =>
+    setPieces((prev) =>
+      prev.map((pc) => {
+        if (pc.key !== key) return pc;
+        const p = productOf(pc.productId);
+        const max = p ? leftOf(p, pc.color, pc.size, pc.key) : pc.quantity;
+        return { ...pc, quantity: Math.max(1, Math.min(max, pc.quantity + delta)) };
+      }),
+    );
+  const removePiece = (key: string) => {
+    setPieces((prev) => prev.filter((pc) => pc.key !== key));
+  };
 
   const results = useMemo(() => {
     if (!picking) return [];
@@ -291,16 +357,20 @@ export default function InvoiceSwapDialog({
         );
         return tokens.every((token) => haystack.includes(token));
       })
-      // Same section as the piece being swapped first — that is where the swap usually stays.
-      .sort((a, b) => Number(b.categoryId === lineCategory) - Number(a.categoryId === lineCategory));
+      // The same model first, then its section — that is where the swap usually stays.
+      .sort(
+        (a, b) =>
+          Number(Number(b.id) === lineProductId) - Number(Number(a.id) === lineProductId) ||
+          Number(b.categoryId === lineCategory) - Number(a.categoryId === lineCategory),
+      );
     // A typed product number puts that piece at the very top.
     return productNumberFirst(found, search).slice(0, 40);
-  }, [picking, search, products, lineProduct]);
+  }, [picking, search, products, lineProduct, lineProductId]);
 
   const describe = (name: string, s: string, c: string) => [name, s, c].filter(Boolean).join(" · ");
 
   const confirm = async () => {
-    if (!selected || !ready || saving) return;
+    if (!ready || saving) return;
     setSaving(true);
     try {
       const res = await fetch(`/api/pos/orders/${order.id}/swap-item`, {
@@ -311,8 +381,13 @@ export default function InvoiceSwapDialog({
           itemIndex,
           expected: { productId: lineProductId, size: lineSize || null, color: lineColor || null },
           quantity: qty,
-          replacement: { productId: Number(selected.id), size: size || null, color: color || null },
-          keepOldPrice: canChoosePrice ? keepOldPrice : false,
+          replacements: allPieces.map((pc) => ({
+            productId: pc.productId,
+            size: pc.size || null,
+            color: pc.color || null,
+            quantity: pc.quantity,
+          })),
+          keepTotal: canChoosePrice ? keepTotal : false,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -320,8 +395,8 @@ export default function InvoiceSwapDialog({
         const code = String(data?.message || "");
         const messages: Record<string, string> = {
           swap_out_of_stock: t(
-            `القطعة البديلة غير متوفرة بالمخزون (المتوفر: ${Number(data?.available) || 0})`,
-            `The replacement is out of stock (available: ${Number(data?.available) || 0})`,
+            `${data?.piece ? `${data.piece}: ` : ""}الكمية غير متوفرة بالمخزون (المتوفر: ${Number(data?.available) || 0})`,
+            `${data?.piece ? `${data.piece}: ` : ""}not enough in stock (available: ${Number(data?.available) || 0})`,
           ),
           swap_item_changed: t("الفاتورة تغيّرت — أغلق النافذة وافتح الفاتورة من جديد", "The invoice changed — close this and open the invoice again"),
           swap_item_returned: t("هذه القطعة رجعت للمحل سابقاً ولا يمكن تبديلها من هنا", "This piece was already returned to the shop and can't be swapped here"),
@@ -335,9 +410,15 @@ export default function InvoiceSwapDialog({
         };
         throw new Error(messages[code] || t("تعذّر التبديل — حاول مرة ثانية", "Could not swap — try again"));
       }
+      const newPiecesText = allPieces
+        .map((pc) => {
+          const p = productOf(pc.productId);
+          return `${pc.quantity > 1 ? `${pc.quantity}× ` : ""}${describe(p ? pName(p) : `#${pc.productId}`, pc.size, colorLabel(pc.color))}`;
+        })
+        .join(" + ");
       toast({
-        title: t("تم تبديل القطعة", "Piece swapped"),
-        description: `${describe(itemName(line.name, lineProductId), lineSize, colorLabel(lineColor))}  ${ar ? "←" : "→"}  ${describe(pName(selected), size, colorLabel(color))}`,
+        title: t("تم التبديل", "Swapped"),
+        description: `${qty > 1 ? `${qty}× ` : ""}${describe(itemName(line.name, lineProductId), lineSize, colorLabel(lineColor))}  ${ar ? "←" : "→"}  ${newPiecesText}`,
       });
       onSwapped(data);
     } catch (err: any) {
@@ -390,8 +471,8 @@ export default function InvoiceSwapDialog({
           </h3>
           <p className="mt-0.5 pe-10 text-[11px] text-muted-foreground">
             {t(
-              "القطعة الحالية ترجع للمخزون، والبديلة تنخصم منه وتدخل الفاتورة مكانها",
-              "The current piece goes back to stock; the new one comes out and takes its place on the invoice",
+              "القطعة الحالية ترجع للمخزون، والبديلة (قطعة أو أكثر) تنخصم منه وتدخل الفاتورة مكانها",
+              "The current piece goes back to stock; the new piece(s) come out and take its place on the invoice",
             )}
           </p>
           <button
@@ -462,39 +543,108 @@ export default function InvoiceSwapDialog({
             <ArrowDown className="h-4 w-4" />
           </div>
 
-          {/* 2 — the piece that replaces it */}
+          {/* 2 — the new piece(s) */}
           <div className="rounded-xl border-2 border-blue-200 bg-blue-50/40 p-3 dark:border-blue-900 dark:bg-blue-950/10">
             <div className="mb-2 flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-xs font-bold text-blue-900 dark:text-blue-100">
                 {stepBadge(2, "blue")}
-                {t("القطعة البديلة", "The replacement")}
+                {piecesCount > 1 ? t("القطع البديلة", "The new pieces") : t("القطعة البديلة", "The replacement")}
+                {piecesCount > 1 && (
+                  <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white ltr-num" data-testid="text-swap-pieces-count">
+                    {piecesCount}
+                  </span>
+                )}
               </div>
-              {!picking && (
-                <button
-                  type="button"
-                  onClick={() => setPicking(true)}
-                  className="flex h-8 items-center gap-1.5 rounded-full border border-blue-200 bg-background px-3 text-[11px] font-semibold text-blue-700 transition-colors hover:bg-blue-100 dark:border-blue-800 dark:text-blue-200 dark:hover:bg-blue-950"
-                  data-testid="button-swap-other-model"
-                >
-                  <Search className="h-3.5 w-3.5" />
-                  {t("موديل آخر", "Another model")}
-                </button>
-              )}
-              {picking && selected && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPicking(false);
-                    setSearch("");
-                  }}
-                  className="flex h-8 items-center gap-1 rounded-full border border-border bg-background px-3 text-[11px] font-semibold text-muted-foreground hover:bg-muted"
-                  data-testid="button-swap-cancel-pick"
-                >
-                  <X className="h-3.5 w-3.5" />
-                  {t("رجوع", "Back")}
-                </button>
-              )}
+              <div className="flex items-center gap-1.5">
+                {!picking && selected && (
+                  <button
+                    type="button"
+                    onClick={() => setPicking(true)}
+                    className="flex h-8 items-center gap-1.5 rounded-full border border-blue-200 bg-background px-3 text-[11px] font-semibold text-blue-700 transition-colors hover:bg-blue-100 dark:border-blue-800 dark:text-blue-200 dark:hover:bg-blue-950"
+                    data-testid="button-swap-other-model"
+                  >
+                    <Search className="h-3.5 w-3.5" />
+                    {t("موديل آخر", "Another model")}
+                  </button>
+                )}
+                {((picking && (selected || pieces.length > 0)) || (!picking && selected && pieces.length > 0)) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearch("");
+                      if (picking && selected) {
+                        setPicking(false);
+                        return;
+                      }
+                      // Drop the piece being chosen; the list stays as it is.
+                      setPicking(false);
+                      setSelectedId(null);
+                      setColor("");
+                      setSize("");
+                    }}
+                    className="flex h-8 items-center gap-1 rounded-full border border-border bg-background px-3 text-[11px] font-semibold text-muted-foreground hover:bg-muted"
+                    data-testid="button-swap-cancel-pick"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                    {picking && selected ? t("رجوع", "Back") : t("إلغاء هذه القطعة", "Drop this piece")}
+                  </button>
+                )}
+              </div>
             </div>
+
+            {/* The pieces already added */}
+            {pieces.length > 0 && (
+              <div className="mb-2 space-y-1.5" data-testid="swap-pieces-list">
+                {pieces.map((pc) => {
+                  const p = productOf(pc.productId);
+                  const max = p ? leftOf(p, pc.color, pc.size, pc.key) : pc.quantity;
+                  return (
+                    <div key={pc.key} className="flex items-center gap-2.5 rounded-lg border border-blue-200 bg-background p-2 dark:border-blue-900" data-testid={`swap-piece-${pc.productId}-${pc.size}`}>
+                      <Thumb src={imageOf(p, pc.color)} alt="" className="h-12 w-10 shrink-0 !rounded-md" />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-xs font-semibold">{p ? pName(p) : `#${pc.productId}`}</p>
+                        <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                          {pc.size && <span className="rounded bg-muted px-1.5 py-0.5 font-semibold text-foreground">{pc.size}</span>}
+                          {pc.color && <span>{colorLabel(pc.color)}</span>}
+                          <span className="ltr-num">{money(unitPriceOf(pc))}</span>
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => changePieceQty(pc.key, -1)}
+                          disabled={pc.quantity <= 1}
+                          className="flex h-7 w-7 items-center justify-center rounded-md border border-border hover:bg-muted disabled:opacity-40"
+                          aria-label={t("أقل", "Less")}
+                        >
+                          <Minus className="h-3 w-3" />
+                        </button>
+                        <span className="w-6 text-center text-sm font-bold ltr-num">{pc.quantity}</span>
+                        <button
+                          type="button"
+                          onClick={() => changePieceQty(pc.key, 1)}
+                          disabled={pc.quantity >= max}
+                          className="flex h-7 w-7 items-center justify-center rounded-md border border-border hover:bg-muted disabled:opacity-40"
+                          aria-label={t("أكثر", "More")}
+                          data-testid={`button-swap-piece-plus-${pc.productId}-${pc.size}`}
+                        >
+                          <Plus className="h-3 w-3" />
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => removePiece(pc.key)}
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40"
+                        aria-label={t("إزالة", "Remove")}
+                        data-testid={`button-swap-piece-remove-${pc.productId}-${pc.size}`}
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
 
             {picking ? (
               <div>
@@ -552,14 +702,14 @@ export default function InvoiceSwapDialog({
                 </div>
               </div>
             ) : selected ? (
-              <div className="space-y-3">
+              <div className={`space-y-3 ${pieces.length > 0 ? "rounded-lg border border-dashed border-blue-300 bg-background/70 p-2.5 dark:border-blue-800" : ""}`}>
                 <div className="flex items-center gap-3">
                   <Thumb src={imageOf(selected, color)} alt="" className="h-16 w-14 shrink-0" />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-semibold leading-tight" data-testid="text-swap-new-name">
                       {pName(selected)}
                     </p>
-                    <p className="mt-1 text-xs text-muted-foreground ltr-num">{money(newPrice)}</p>
+                    <p className="mt-1 text-xs text-muted-foreground ltr-num">{money(unitPriceOf({ productId: Number(selected.id) }))}</p>
                   </div>
                   {sameModel && (
                     <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-950 dark:text-amber-200">
@@ -609,8 +759,8 @@ export default function InvoiceSwapDialog({
                     <div className="flex flex-wrap gap-1.5">
                       {sizes.map((s) => {
                         const current = isCurrentPiece(selected, color, s);
-                        const inStock = stockOf(selected, color, s);
-                        const disabled = current || inStock < qty;
+                        const left = leftOf(selected, color, s);
+                        const disabled = current || left < 1;
                         const active = size === s;
                         return (
                           <button
@@ -631,7 +781,7 @@ export default function InvoiceSwapDialog({
                           >
                             <span className={`block text-sm font-bold ${disabled && !current ? "line-through" : ""}`}>{s}</span>
                             <span className={`block text-[9px] ${active ? "text-background/70" : ""}`}>
-                              {current ? t("الحالية", "current") : inStock > 0 ? t(`متوفر ${inStock}`, `${inStock} left`) : t("نفذ", "sold out")}
+                              {current ? t("الحالية", "current") : left > 0 ? t(`متوفر ${left}`, `${left} left`) : t("نفذ", "sold out")}
                             </span>
                           </button>
                         );
@@ -644,30 +794,66 @@ export default function InvoiceSwapDialog({
                   <p className="text-[11px] text-muted-foreground" data-testid="text-swap-stock">
                     {isCurrentPiece(selected, color, "")
                       ? t("هذه نفس القطعة الموجودة في الفاتورة — اختر لوناً أو موديلاً آخر", "This is the piece already on the invoice — choose another colour or model")
-                      : available >= qty
+                      : available >= 1
                         ? t(`متوفر بالمخزون: ${available}`, `In stock: ${available}`)
                         : t("غير متوفر بالمخزون", "Out of stock")}
                   </p>
                 )}
               </div>
             ) : null}
+
+            {/* One piece for two or three: add the chosen piece and pick the next one */}
+            {!picking && (selected || pieces.length > 0) && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (selected) addDraftToList();
+                  else {
+                    setPicking(true);
+                    setSearch("");
+                  }
+                }}
+                disabled={!!selected && !draftReady}
+                className="mt-2.5 flex h-10 w-full items-center justify-center gap-1.5 rounded-lg border-2 border-dashed border-blue-300 bg-background text-xs font-bold text-blue-700 transition-colors hover:border-blue-500 hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-45 dark:border-blue-800 dark:text-blue-200 dark:hover:bg-blue-950"
+                data-testid="button-swap-add-piece"
+              >
+                <Plus className="h-4 w-4" />
+                {t("إضافة قطعة أخرى", "Add another piece")}
+              </button>
+            )}
           </div>
 
           {/* 3 — what happens to the price */}
-          {ready && selected && (
+          {ready && (
             <div className="rounded-xl border border-border bg-muted/30 p-3" data-testid="swap-price-summary">
+              {piecesCount > 1 || qty > 1 ? (
+                <div className="mb-2.5 grid grid-cols-2 gap-1.5 text-center">
+                  <div className="rounded-lg bg-amber-50 px-2 py-1.5 dark:bg-amber-950/20">
+                    <p className="text-[10px] text-muted-foreground">
+                      {t("المرتجع", "Returned")} <span className="ltr-num">({qty})</span>
+                    </p>
+                    <p className="text-sm font-bold ltr-num">{money(returnedValue)}</p>
+                  </div>
+                  <div className="rounded-lg bg-blue-50 px-2 py-1.5 dark:bg-blue-950/20">
+                    <p className="text-[10px] text-muted-foreground">
+                      {t("القطع الجديدة", "New pieces")} <span className="ltr-num">({piecesCount})</span>
+                    </p>
+                    <p className="text-sm font-bold ltr-num" data-testid="text-swap-new-value">{money(newValue)}</p>
+                  </div>
+                </div>
+              ) : null}
               {canChoosePrice && (
                 <div className="mb-2.5 grid grid-cols-2 gap-1.5">
                   {[
-                    { keep: false, label: t("احتساب فرق السعر", "Charge the difference"), sub: money(listPrice) },
-                    { keep: true, label: t("بدون فرق", "No difference"), sub: t(`يبقى ${money(oldPrice)}`, `stays ${money(oldPrice)}`) },
+                    { keep: false, label: t("احتساب فرق السعر", "Charge the difference"), sub: money(newValue) },
+                    { keep: true, label: t("بدون فرق", "No difference"), sub: t("الإجمالي يبقى كما هو", "total stays the same") },
                   ].map((opt) => {
-                    const active = keepOldPrice === opt.keep;
+                    const active = keepTotal === opt.keep;
                     return (
                       <button
                         key={String(opt.keep)}
                         type="button"
-                        onClick={() => setKeepOldPrice(opt.keep)}
+                        onClick={() => setKeepTotal(opt.keep)}
                         className={`rounded-lg border px-2 py-2 text-center transition-colors ${
                           active ? "border-foreground bg-foreground text-background" : "border-border bg-background hover:border-foreground/40"
                         }`}
@@ -737,7 +923,9 @@ export default function InvoiceSwapDialog({
           >
             {saving ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
             {ready
-              ? t("تأكيد التبديل", "Confirm swap")
+              ? piecesCount > 1
+                ? t(`تأكيد التبديل (${piecesCount} قطع)`, `Confirm swap (${piecesCount} pieces)`)
+                : t("تأكيد التبديل", "Confirm swap")
               : picking
                 ? t("اختر الموديل البديل", "Choose the replacement model")
                 : needsColor && !color

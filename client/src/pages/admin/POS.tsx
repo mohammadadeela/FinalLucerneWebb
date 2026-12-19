@@ -7365,7 +7365,12 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                     {expandedOrder.swapHistory.map((event: any, eventIndex: number) => {
                       const swapDiff = parseFloat(event?.priceDifference || 0) || 0;
                       const fromItem: ExchangeDisplayItem = getExchangeDisplayItem({ ...(event?.from || {}), quantity: event?.quantity });
-                      const toItem: ExchangeDisplayItem = getExchangeDisplayItem({ ...(event?.to || {}), quantity: event?.quantity });
+                      // One piece can be swapped for several — older entries only carry "to".
+                      const toItems: ExchangeDisplayItem[] = (
+                        Array.isArray(event?.toItems) && event.toItems.length
+                          ? event.toItems
+                          : [{ ...(event?.to || {}), quantity: event?.quantity }]
+                      ).map((it: any) => getExchangeDisplayItem(it));
                       return (
                         <div key={eventIndex} className="rounded-xl border border-blue-200 bg-background p-2">
                           <div className="flex items-center justify-between gap-2 mb-2">
@@ -7396,7 +7401,11 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                             <div className="flex items-center justify-center text-blue-600 dark:text-blue-300">
                               <ArrowLeftRight className="w-4 h-4" />
                             </div>
-                            <ExchangeHistoryProductCard item={toItem} tone="new" ar={ar} />
+                            <div className="space-y-1.5 min-w-0">
+                              {toItems.map((toItem, toIndex) => (
+                                <ExchangeHistoryProductCard key={toIndex} item={toItem} tone="new" ar={ar} />
+                              ))}
+                            </div>
                           </div>
                         </div>
                       );

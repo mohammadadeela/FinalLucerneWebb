@@ -342,7 +342,10 @@ export const posOrders = pgTable("pos_orders", {
     swappedAt: string;
     quantity: number;
     from: { productId: number; name?: string; size?: string; color?: string; price?: string };
+    // First new piece (older entries only have this one).
     to: { productId: number; name?: string; size?: string; color?: string; price?: string };
+    // Every new piece — one piece can be swapped for two or three.
+    toItems?: Array<{ productId: number; name?: string; size?: string; color?: string; price?: string; quantity: number }>;
     priceDifference: string;
     byUserId?: number;
     byName?: string;

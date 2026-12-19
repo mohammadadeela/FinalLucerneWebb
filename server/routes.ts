@@ -5249,15 +5249,32 @@ Sitemap: ${SITE_URL}/sitemap.xml
         size: z.string().max(60).nullable().optional(),
         color: z.string().max(120).nullable().optional(),
       });
+      // One piece (or several of the same line) for one or more new pieces.
+      const piece = variant.extend({ quantity: z.number().int().min(1).max(50).optional() });
       const body = z.object({
         itemIndex: z.number().int().min(0),
         expected: variant,
         quantity: z.number().int().min(1),
-        replacement: variant,
+        replacements: z.array(piece).min(1).max(10).optional(),
+        keepTotal: z.boolean().optional(),
+        // Older screens sent one piece and "keepOldPrice".
+        replacement: variant.optional(),
         keepOldPrice: z.boolean().optional(),
       }).parse(req.body);
+      const replacements = body.replacements ?? (body.replacement ? [{ ...body.replacement, quantity: body.quantity }] : []);
+      if (replacements.length === 0) return res.status(400).json({ message: "swap_invalid_request" });
 
-      await storage.swapPosOrderItem(id, body, getPosSeller(req.user as any));
+      await storage.swapPosOrderItem(
+        id,
+        {
+          itemIndex: body.itemIndex,
+          expected: body.expected,
+          quantity: body.quantity,
+          replacements,
+          keepTotal: body.keepTotal ?? body.keepOldPrice ?? false,
+        },
+        getPosSeller(req.user as any),
+      );
       // Same enriched shape the invoice list uses (transfer flag, inferred exchange history).
       const order = await storage.getPosOrderById(id);
       res.json(order);
@@ -5265,7 +5282,8 @@ Sitemap: ${SITE_URL}/sitemap.xml
       if (err instanceof z.ZodError) return res.status(400).json({ message: "swap_invalid_request" });
       const msg: string = err?.message || "";
       if (msg.startsWith("STOCK_ERROR:")) {
-        return res.status(409).json({ message: "swap_out_of_stock", available: Number(msg.slice("STOCK_ERROR:".length)) || 0 });
+        const [available, piece] = msg.slice("STOCK_ERROR:".length).split("|");
+        return res.status(409).json({ message: "swap_out_of_stock", available: Number(available) || 0, piece: piece || "" });
       }
       const known: Record<string, [number, string]> = {
         SWAP_ORDER_NOT_FOUND: [404, "swap_order_not_found"],
@@ -5274,6 +5292,7 @@ Sitemap: ${SITE_URL}/sitemap.xml
         SWAP_BAD_QUANTITY: [400, "swap_bad_quantity"],
         SWAP_ITEM_RETURNED: [409, "swap_item_returned"],
         SWAP_SAME_ITEM: [400, "swap_same_item"],
+        SWAP_NO_REPLACEMENT: [400, "swap_invalid_request"],
         SWAP_PRODUCT_NOT_FOUND: [404, "swap_product_not_found"],
         SWAP_COLOR_REQUIRED: [400, "swap_color_required"],
         SWAP_SIZE_REQUIRED: [400, "swap_size_required"],
