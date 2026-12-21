@@ -49,6 +49,9 @@ export interface ProductSaleRow {
   returned: number;
   kept: number;
   amount: number;
+  /** When pieces of this line came back (the latest exchange or return), so a later sale of
+   *  the same size can be read as the piece selling again. null when nothing came back. */
+  backAt: string | null;
 }
 
 export async function buildProductSales(productId: number) {
@@ -94,11 +97,17 @@ export async function buildProductSales(productId: number) {
     // What came back off this invoice, per size + colour: pieces taken back in an exchange
     // and pieces returned for money.
     const exchangedBack = new Map<string, number>();
+    const backAt = new Map<string, string>();
+    const noteBack = (k: string, at: unknown) => {
+      const d = parseTs(at);
+      if (d && (!backAt.has(k) || d.toISOString() > backAt.get(k)!)) backAt.set(k, d.toISOString());
+    };
     for (const ev of o.history) {
       for (const ri of Array.isArray(ev?.returnedItems) ? ev.returnedItems : []) {
         if (Number(ri?.productId ?? ri?.product_id) !== productId) continue;
         const k = vkey(ri.size, ri.color);
         exchangedBack.set(k, (exchangedBack.get(k) || 0) + Math.max(0, Number(ri.quantity) || 0));
+        noteBack(k, ev?.exchangedAt);
       }
     }
     const returnedBack = new Map<string, number>();
@@ -107,6 +116,7 @@ export async function buildProductSales(productId: number) {
         if (Number(ri?.productId ?? ri?.product_id) !== productId) continue;
         const k = vkey(ri.size, ri.color);
         returnedBack.set(k, (returnedBack.get(k) || 0) + Math.max(0, Number(ri.quantity) || 0));
+        noteBack(k, ev?.returnedAt);
       }
     }
     const swappedInKeys = new Set<string>();
@@ -139,6 +149,7 @@ export async function buildProductSales(productId: number) {
         returned: ret,
         kept,
         amount: r2(paidUnit * kept),
+        backAt: ex + ret > 0 ? backAt.get(k) ?? o.createdAt.toISOString() : null,
       });
     });
 
@@ -160,6 +171,7 @@ export async function buildProductSales(productId: number) {
         returned: 0,
         kept: 0,
         amount: 0,
+        backAt: parseTs(s.swappedAt)?.toISOString() ?? base.createdAt,
       });
     });
   }
@@ -200,6 +212,7 @@ export async function buildProductSales(productId: number) {
       returned: 0,
       kept: qty,
       amount: r2(price * factor * qty),
+      backAt: null,
     });
   });
 

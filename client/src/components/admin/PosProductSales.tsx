@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { ar as arLocale, enUS } from "date-fns/locale";
-import { ArrowLeftRight, ChevronDown, ChevronLeft, ChevronRight, Globe, Loader2, PackageOpen, ReceiptText, Store, Truck, Undo2, X } from "lucide-react";
+import { ArrowLeftRight, ChevronDown, ChevronLeft, ChevronRight, Globe, Loader2, PackageOpen, ReceiptText, RotateCcw, Store, Truck, Undo2, X } from "lucide-react";
 import type { ColorVariant, Product } from "@shared/schema";
 import { sortSizes } from "@/lib/utils";
 
@@ -49,6 +49,8 @@ interface SaleRow {
   returned: number;
   kept: number;
   amount: number;
+  /** when pieces of this line came back (exchange, return or swap); null when none did */
+  backAt?: string | null;
 }
 
 interface SalesAnswer {
@@ -255,6 +257,53 @@ function SalesWindow({
     };
   }, [group]);
 
+  /* ── A piece that came back and then sold again ──
+     Per size of this colour, in date order: a piece that comes back (brought back for an exchange,
+     returned, or swapped on its invoice) waits; the next sale of that size takes it. Both lines are
+     then marked, so the list shows it came back on one invoice and sold again on another. */
+  const resale = useMemo(() => {
+    const from = new Map<string, number[]>();
+    const to = new Map<string, number[]>();
+    const bySizeCount = new Map<string, number>();
+    const add = (m: Map<string, number[]>, k: string, id: number) => {
+      const list = m.get(k) ?? [];
+      if (!list.includes(id)) list.push(id);
+      m.set(k, list);
+    };
+    type Ev = { at: string; back: boolean; row: SaleRow; n: number };
+    const bySize = new Map<string, Ev[]>();
+    for (const r of group?.rows ?? []) {
+      const k = r.size || "";
+      const list = bySize.get(k) ?? [];
+      bySize.set(k, list);
+      const back = r.swappedOut ? r.qty : r.counted ? r.exchanged + r.returned : 0;
+      if (back > 0) list.push({ at: r.backAt || r.createdAt, back: true, row: r, n: back });
+      if (isFinal(r)) list.push({ at: r.createdAt, back: false, row: r, n: r.kept });
+    }
+    bySize.forEach((list, k) => {
+      list.sort((a, b) => a.at.localeCompare(b.at) || (a.back === b.back ? 0 : a.back ? -1 : 1));
+      const pool: { row: SaleRow; n: number }[] = [];
+      for (const ev of list) {
+        if (ev.back) {
+          pool.push({ row: ev.row, n: ev.n });
+          continue;
+        }
+        let need = ev.n;
+        while (need > 0 && pool.length) {
+          const p = pool[0];
+          const take = Math.min(need, p.n);
+          p.n -= take;
+          need -= take;
+          add(from, ev.row.key, p.row.orderId);
+          add(to, p.row.key, ev.row.orderId);
+          bySizeCount.set(k, (bySizeCount.get(k) || 0) + take);
+          if (p.n === 0) pool.shift();
+        }
+      }
+    });
+    return { from, to, bySize: bySizeCount };
+  }, [group]);
+
   const rows = useMemo(
     () =>
       (group?.rows ?? []).filter(
@@ -390,6 +439,22 @@ function SalesWindow({
                                 <Tag tone="amber">
                                   <ArrowLeftRight className="h-3 w-3" />
                                   {ar ? `انبدلت ${r.exchanged}` : `${r.exchanged} exchanged back`}
+                                </Tag>
+                              )}
+                              {resale.from.has(r.key) && (
+                                <Tag tone="emerald">
+                                  <RotateCcw className="h-3 w-3" />
+                                  {ar
+                                    ? `انباعت من جديد بعد ما رجعت من ${resale.from.get(r.key)!.map((id) => `#${id}`).join("، ")}`
+                                    : `Sold again after it came back from ${resale.from.get(r.key)!.map((id) => `#${id}`).join(", ")}`}
+                                </Tag>
+                              )}
+                              {resale.to.has(r.key) && (
+                                <Tag tone="emerald">
+                                  <RotateCcw className="h-3 w-3" />
+                                  {ar
+                                    ? `رجعت وانباعت من جديد على ${resale.to.get(r.key)!.map((id) => `#${id}`).join("، ")}`
+                                    : `Came back, sold again on ${resale.to.get(r.key)!.map((id) => `#${id}`).join(", ")}`}
                                 </Tag>
                               )}
                             </div>
@@ -598,6 +663,11 @@ function SalesWindow({
                             {ar ? `انباعت ورجعت ${b.returned}` : `${b.returned} sold, returned`}
                           </span>
                         )}
+                        {(resale.bySize.get(b.size || "") || 0) > 0 && (
+                          <span className={`text-[10.5px] font-semibold ${size === b.size ? "text-emerald-200" : "text-emerald-700 dark:text-emerald-400"}`}>
+                            {ar ? `انباعت من جديد ${resale.bySize.get(b.size || "")}` : `${resale.bySize.get(b.size || "")} sold again`}
+                          </span>
+                        )}
                         {b.exchanged > 0 && (
                           <span className={`text-[10px] font-semibold ${size === b.size ? "text-violet-200" : "text-violet-600 dark:text-violet-400"}`}>
                             {ar ? `بدل ${b.exchanged}` : `${b.exchanged} exch.`}
@@ -695,8 +765,9 @@ function Chip({ active, onClick, children }: { active: boolean; onClick: () => v
   );
 }
 
-function Tag({ tone, children }: { tone: "red" | "amber" | "violet" | "sky" | "muted"; children: ReactNode }) {
+function Tag({ tone, children }: { tone: "red" | "amber" | "violet" | "sky" | "emerald" | "muted"; children: ReactNode }) {
   const tones = {
+    emerald: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-300",
     red: "bg-red-50 text-red-700 dark:bg-red-950/30 dark:text-red-300",
     amber: "bg-amber-50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-300",
     violet: "bg-violet-50 text-violet-700 dark:bg-violet-950/30 dark:text-violet-300",
