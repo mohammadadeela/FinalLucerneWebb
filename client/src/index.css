@@ -211,6 +211,29 @@ html.admin-theme {
   transform-origin: center;
 }
 
+/* A calm hint for a wide button: still most of the time, a small side-to-side nudge every few
+   seconds (no tilt), so it draws the eye without looking frantic. */
+@keyframes nudge-soft {
+  0%, 14%, 100% { transform: translateX(0); }
+  3%  { transform: translateX(-2px); }
+  6%  { transform: translateX(2px); }
+  9%  { transform: translateX(-1px); }
+  12% { transform: translateX(1px); }
+}
+.animate-nudge-soft {
+  animation: nudge-soft 5s ease-in-out 1.5s infinite;
+}
+.animate-nudge-soft:hover,
+.animate-nudge-soft:focus-visible {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-nudge-soft,
+  .animate-shake-hint {
+    animation: none;
+  }
+}
+
 .pt-navbar {
   padding-top: calc(var(--navbar-h) + var(--news-bar-offset, 0px));
 }
