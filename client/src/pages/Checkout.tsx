@@ -13,7 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/i18n";
-import { UserCheck, Coins, CreditCard, Banknote, MapPin, Truck, CheckCircle2, Tag, X, Loader2, ArrowRight, Gift, Wallet, ChevronLeft, ChevronRight, ChevronDown, Plus, Store, LogIn, Lock } from "lucide-react";
+import { BadgePercent, UserCheck, Coins, CreditCard, Banknote, MapPin, Truck, CheckCircle2, Tag, X, Loader2, ArrowRight, Gift, Wallet, ChevronLeft, ChevronRight, ChevronDown, Plus, Store, LogIn, Lock } from "lucide-react";
 import { PhoneCountrySelect } from "@/components/ui/PhoneCountrySelect";
 import type { ColorVariant } from "@shared/schema";
 import { translateColorName } from "@/lib/colorFamilies";
@@ -528,6 +528,20 @@ export default function Checkout() {
     ? Math.max(0, Math.min(requestedCredit, maxCreditAllowed))
     : 0;
   const total = subtotal - discountAmount - bundleDiscount - creditApplied + shippingAfterOffer;
+  const offerSavings = items.reduce((acc, item) => {
+    const regular = Number(item.product.price);
+    const paid = item.product.discountPrice ? Number(item.product.discountPrice) : regular;
+    return acc + Math.max(0, regular - paid) * item.quantity;
+  }, 0);
+  const deliverySavings = deliveryMethod === "pickup" ? 0 : Math.max(0, shippingCost - shippingAfterOffer);
+  const savingParts = [
+    { key: "offers", amount: offerSavings, ar: "العروض", en: "Offers" },
+    { key: "code", amount: discountAmount, ar: "كود الخصم", en: "Discount code" },
+    { key: "bundle", amount: bundleDiscount, ar: "خصم الكمية", en: "Bundle" },
+    { key: "delivery", amount: deliverySavings, ar: "التوصيل", en: "Delivery" },
+    { key: "points", amount: creditApplied, ar: "النقاط", en: "Points" },
+  ].filter((part) => part.amount > 0.004);
+  const totalSaved = savingParts.reduce((acc, part) => acc + part.amount, 0);
 
   const applyDiscount = async () => {
     const code = discountInput.trim().toUpperCase();
@@ -1499,6 +1513,8 @@ export default function Checkout() {
                 {orderGroups.map((members, idx) => {
                   const item = members[0];
                   const price = parseFloat(item.product.discountPrice?.toString() || item.product.price.toString());
+                  const regular = parseFloat(item.product.price.toString());
+                  const onOffer = regular > price + 0.004;
                   const groupQty = members.reduce((n, m) => n + m.quantity, 0);
                   return (
                     <div key={idx} className="flex items-center justify-between gap-3 text-sm">
@@ -1539,7 +1555,14 @@ export default function Checkout() {
                           </p>
                         </div>
                       </div>
-                      <span className="shrink-0 font-medium ltr-num">₪{(price * groupQty).toFixed(2)}</span>
+                      {onOffer ? (
+                        <span className="flex shrink-0 flex-col items-end leading-tight" data-testid={`price-checkout-offer-${idx}`}>
+                          <s className="ltr-num text-xs text-muted-foreground">₪{(regular * groupQty).toFixed(2)}</s>
+                          <span className="ltr-num font-semibold text-rose-600 dark:text-rose-400">₪{(price * groupQty).toFixed(2)}</span>
+                        </span>
+                      ) : (
+                        <span className="shrink-0 font-medium ltr-num">₪{(price * groupQty).toFixed(2)}</span>
+                      )}
                     </div>
                   );
                 })}
@@ -1884,6 +1907,33 @@ export default function Checkout() {
                 <span>{t.checkout.total}</span>
                 <span data-testid="text-checkout-total" className="ltr-num">₪{total.toFixed(2)}</span>
               </div>
+
+              {/* Everything the customer saves on this order, in one line, with where it came from */}
+              {totalSaved > 0.004 && (
+                <div
+                  className="mb-4 flex items-center gap-3 rounded-2xl border border-rose-200/80 bg-gradient-to-r from-rose-50 to-pink-50 px-3.5 py-3 dark:border-rose-900/60 dark:from-rose-950/30 dark:to-pink-950/20"
+                  data-testid="box-checkout-total-saved"
+                >
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-rose-500 text-white shadow-sm">
+                    <BadgePercent className="h-4.5 w-4.5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="flex items-baseline justify-between gap-2 text-sm font-bold text-rose-700 dark:text-rose-300">
+                      <span>{language === "ar" ? "إجمالي ما وفّرتيه" : "You save in total"}</span>
+                      <span className="ltr-num text-base" data-testid="text-checkout-total-saved">₪{totalSaved.toFixed(2)}</span>
+                    </p>
+                    {savingParts.length > 1 && (
+                      <p className="mt-1 flex flex-wrap gap-x-2.5 gap-y-0.5 text-[11px] text-rose-700/75 dark:text-rose-300/75">
+                        {savingParts.map((part) => (
+                          <span key={part.key} className="whitespace-nowrap">
+                            {language === "ar" ? part.ar : part.en} <span className="ltr-num font-semibold">₪{part.amount.toFixed(2)}</span>
+                          </span>
+                        ))}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
 
               {loyaltyPointsEnabled && (() => {
                 const productsForPoints = Math.max(0, subtotal - discountAmount - creditApplied);
