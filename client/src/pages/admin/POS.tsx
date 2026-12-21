@@ -70,6 +70,7 @@ import {
   Footprints,
   Layers,
   Loader2,
+  TrendingUp,
 } from "lucide-react";
 import {
   BarChart,
@@ -4989,6 +4990,18 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
       document.querySelector('[data-testid="input-invoice-search"]')?.scrollIntoView({ behavior: "smooth", block: "start" });
     }, 250);
   };
+  // Profit is the admin's: same rule as the sales report, worked out on the server.
+  const { data: posProfit } = useQuery<{ today: number; monthly: Record<string, number> }>({
+    queryKey: ["/api/admin/pos-profit", posOrders.length],
+    queryFn: async () => {
+      const res = await fetch("/api/admin/pos-profit?refresh=1", { credentials: "include" });
+      if (!res.ok) throw new Error("failed");
+      return res.json();
+    },
+    enabled: isAdmin && activeTab === "dashboard",
+    staleTime: 30_000,
+  });
+
   const posMonthlyRows = useMemo(() => {
     const months = new Map<string, { cash: number; card: number; delivery: number; deliveryOrders: number }>();
     for (const o of posOrders as any[]) {
@@ -5459,7 +5472,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
           </div>
 
           {/* Stat cards */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
             {[
               {
                 label: ar ? "مبيعات اليوم" : "Today's Sales",
@@ -5468,6 +5481,14 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                 bg: "bg-green-50 dark:bg-green-950/30",
                 border: "border-green-200 dark:border-green-800",
                 color: "text-green-700 dark:text-green-300",
+              },
+              {
+                label: ar ? "ربح اليوم" : "Today's Profit",
+                value: posProfit ? `₪${posProfit.today.toFixed(2)}` : "…",
+                icon: <TrendingUp className="w-5 h-5" />,
+                bg: "bg-emerald-50 dark:bg-emerald-950/30",
+                border: "border-emerald-300 dark:border-emerald-700",
+                color: "text-emerald-700 dark:text-emerald-300",
               },
               {
                 label: ar ? "فواتير اليوم" : "Today's Orders",
@@ -5573,7 +5594,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
               >
                 <span className="font-semibold text-sm flex items-center gap-2">
                   <CalendarDays className="w-4 h-4" />
-                  {ar ? "كل شهر: نقدي، بطاقة وطلبات التوصيل" : "Each month: cash, card and delivery orders"}
+                  {ar ? "كل شهر: نقدي، بطاقة، طلبات التوصيل والربح" : "Each month: cash, card, delivery orders and profit"}
                   <span className="text-xs font-normal text-muted-foreground">
                     ({posMonthlyRows.length} {ar ? (posMonthlyRows.length === 1 ? "شهر" : "أشهر") : posMonthlyRows.length === 1 ? "month" : "months"})
                   </span>
@@ -5595,6 +5616,9 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                         <span className="inline-flex items-center gap-1"><Truck className="w-3.5 h-3.5" />{ar ? "طلبات التوصيل" : "Delivery orders"}</span>
                       </th>
                       <th className="text-end font-medium py-2 px-4">{ar ? "الإجمالي" : "Total"}</th>
+                      <th className="text-end font-medium py-2 px-4">
+                        <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300"><TrendingUp className="w-3.5 h-3.5" />{ar ? "الربح" : "Profit"}</span>
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
@@ -5612,6 +5636,9 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                           </span>
                         </td>
                         <td className="py-2.5 px-4 text-end font-bold whitespace-nowrap"><span className="ltr-num">₪{m.total.toFixed(2)}</span></td>
+                        <td className="py-2.5 px-4 text-end whitespace-nowrap font-bold text-emerald-700 dark:text-emerald-300" data-testid={`text-pos-month-profit-${m.month}`}>
+                          <span className="ltr-num">{posProfit ? `₪${(posProfit.monthly[m.month] ?? 0).toFixed(2)}` : "…"}</span>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
