@@ -215,15 +215,26 @@ function SalesWindow({
     const sold = counted.filter((r) => !isExchangeOut(r));
     const swapped = counted.filter(isExchangeOut);
     const sum = (list: SaleRow[], f: (r: SaleRow) => number) => list.reduce((acc, r) => acc + f(r), 0);
-    const bySize = new Map<string, { sold: number; exchanged: number }>();
-    for (const r of counted) {
-      if (r.kept <= 0) continue;
+    // Per size: pieces sold, pieces that went out in an exchange, and pieces that were sold but
+    // came back (brought back for an exchange, swapped on their invoice, or returned).
+    type SizeCount = { sold: number; exchanged: number; back: number; returned: number };
+    const bySize = new Map<string, SizeCount>();
+    const at = (r: SaleRow) => {
       const k = r.size || "";
-      const b = bySize.get(k) ?? { sold: 0, exchanged: 0 };
-      if (isExchangeOut(r)) b.exchanged += r.kept;
-      else b.sold += r.kept;
+      const b = bySize.get(k) ?? { sold: 0, exchanged: 0, back: 0, returned: 0 };
       bySize.set(k, b);
+      return b;
+    };
+    for (const r of counted) {
+      if (r.kept > 0) {
+        if (isExchangeOut(r)) at(r).exchanged += r.kept;
+        else at(r).sold += r.kept;
+      }
+      if (r.exchanged > 0) at(r).back += r.exchanged;
+      if (r.returned > 0) at(r).returned += r.returned;
     }
+    const swappedAway = all.filter((r) => r.swappedOut);
+    for (const r of swappedAway) at(r).back += r.qty;
     const pending = all.filter((r) => r.source === "web" && !r.counted);
     const channelPieces = (c: Channel) => sum(counted.filter((r) => r.channel === c), (r) => r.kept);
     return {
@@ -233,7 +244,7 @@ function SalesWindow({
       amount: sum(counted, (r) => r.amount),
       invoices: new Set(counted.filter((r) => r.kept > 0).map((r) => `${r.source}-${r.orderId}`)).size,
       returned: sum(counted, (r) => r.returned),
-      exchangedBack: sum(counted, (r) => r.exchanged),
+      exchangedBack: sum(counted, (r) => r.exchanged) + sum(swappedAway, (r) => r.qty),
       pendingPieces: sum(pending, (r) => r.qty),
       pendingOrders: new Set(pending.map((r) => r.orderId)).size,
       store: channelPieces("store"),
@@ -562,15 +573,29 @@ function SalesWindow({
                         key={b.size || "-"}
                         type="button"
                         onClick={() => setSize(size === b.size ? null : b.size)}
-                        className={`flex min-w-[3.5rem] flex-col items-center rounded-xl border-2 px-2.5 py-1 transition-colors active:scale-95 ${
-                          size === b.size ? "border-foreground bg-foreground text-background" : "border-border hover:border-foreground/40"
-                        } ${b.sold + b.exchanged === 0 && size !== b.size ? "opacity-50" : ""}`}
+                        className={`flex min-w-[3.5rem] flex-col items-center rounded-xl border-2 px-2.5 py-1 leading-tight transition-colors active:scale-95 ${
+                          size === b.size
+                            ? "border-foreground bg-foreground text-background"
+                            : b.sold + b.exchanged === 0
+                              ? "border-dashed border-amber-300 hover:border-amber-500 dark:border-amber-700"
+                              : "border-border hover:border-foreground/40"
+                        }`}
                         data-testid={`pos-sales-size-${b.size || "none"}`}
                       >
                         <span className="text-sm font-bold">{b.size || (ar ? "بدون" : "None")}</span>
-                        {(b.sold > 0 || b.exchanged === 0) && (
+                        {(b.sold > 0 || b.exchanged + b.back + b.returned === 0) && (
                           <span className={`text-[11px] ${size === b.size ? "opacity-80" : "text-muted-foreground"}`}>
                             {ar ? `انباع ${b.sold}` : `${b.sold} sold`}
+                          </span>
+                        )}
+                        {b.back > 0 && (
+                          <span className={`text-[10.5px] font-semibold ${size === b.size ? "text-amber-200" : "text-amber-700 dark:text-amber-400"}`}>
+                            {ar ? `انباعت وانبدلت ${b.back}` : `${b.back} sold, swapped back`}
+                          </span>
+                        )}
+                        {b.returned > 0 && (
+                          <span className={`text-[10.5px] font-semibold ${size === b.size ? "text-rose-200" : "text-rose-600 dark:text-rose-400"}`}>
+                            {ar ? `انباعت ورجعت ${b.returned}` : `${b.returned} sold, returned`}
                           </span>
                         )}
                         {b.exchanged > 0 && (
@@ -595,7 +620,9 @@ function SalesWindow({
                 </div>
                 {finals.length === 0 ? (
                   <p className="rounded-2xl border border-dashed border-border px-3 py-6 text-center text-sm text-muted-foreground">
-                    {ar ? "ولا قطعة انباعت هون" : "Nothing sold here"}
+                    {others.length > 0
+                      ? ar ? "ما ضلّت ولا قطعة مبيوعة هون — تفاصيلها تحت" : "No piece stayed sold here — details below"
+                      : ar ? "ولا قطعة انباعت هون" : "Nothing sold here"}
                   </p>
                 ) : (
                   <div className="space-y-2">{finals.slice(0, shown).map((r) => renderRow(r))}</div>
@@ -617,7 +644,7 @@ function SalesWindow({
                       type="button"
                       onClick={() => setShowOthers((v) => !v)}
                       className="flex w-full items-center justify-between rounded-2xl bg-muted/60 px-3 py-2.5 text-xs font-bold text-muted-foreground transition-colors hover:text-foreground"
-                      aria-expanded={showOthers}
+                      aria-expanded={showOthers || finals.length === 0}
                       data-testid="pos-sales-others-toggle"
                     >
                       <span>
@@ -626,9 +653,9 @@ function SalesWindow({
                           {ar ? "— بالطريق، انبدلت أو رجعت" : "— on the way, swapped or returned"}
                         </span>
                       </span>
-                      <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${showOthers ? "rotate-180" : ""}`} />
+                      <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${showOthers || finals.length === 0 ? "rotate-180" : ""}`} />
                     </button>
-                    {showOthers && <div className="mt-2 space-y-2">{others.map((r) => renderRow(r))}</div>}
+                    {(showOthers || finals.length === 0) && <div className="mt-2 space-y-2">{others.map((r) => renderRow(r))}</div>}
                   </div>
                 )}
               </div>
