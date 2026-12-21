@@ -28,6 +28,7 @@ import { SiInstagram } from "react-icons/si";
 import { X } from "lucide-react";
 import ChatBot from "@/components/ui/ChatBot";
 import DismissTarget, { useFloatingWidgets, closeInstagramForSession } from "@/components/ui/DismissTarget";
+import { useCartDrawer } from "@/store/use-cart-drawer";
 import { useDraggableWidget } from "@/hooks/use-draggable-widget";
 import { ButterflyIntro } from "@/components/intro/ButterflyIntro";
 import { returnScrollY, restoreWindowScroll } from "@/lib/navigationMemory";
@@ -238,6 +239,8 @@ function ThemeController() {
 function InstagramButton() {
   const [location] = useLocation();
   const dismissed = useFloatingWidgets((s) => s.hidden.instagram);
+  // Out of the way while the cart panel is open, so it doesn't sit half under the panel.
+  const cartOpen = useCartDrawer((s) => s.open);
   const [labelOpen, setLabelOpen] = useState(false);
   // Drag it anywhere; on a touch screen drop it on the X at the bottom to hide it.
   const drag = useDraggableWidget("instagram", 56);
@@ -261,7 +264,8 @@ function InstagramButton() {
     <div
       ref={drag.setRef}
       {...drag.handlers}
-      className="fixed z-50 group select-none"
+      className={`fixed z-50 group select-none transition-opacity duration-200 ${cartOpen ? "opacity-0 pointer-events-none" : ""}`}
+      aria-hidden={cartOpen || undefined}
       style={{ left: 24, bottom: 24, touchAction: "none", cursor: "grab" }}
       data-testid="instagram-widget"
     >

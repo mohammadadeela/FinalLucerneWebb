@@ -86,9 +86,14 @@ export default function PurchaseScene({ open, done, method }: { open: boolean; d
       data-testid="purchase-scene" data-phase={phase} data-story={pickup ? "pickup" : method === "card" ? "card" : "delivery"}
       style={{ paddingTop: "env(safe-area-inset-top)", paddingBottom: "env(safe-area-inset-bottom)" }}
     >
-      <motion.div className="absolute top-8 sm:top-10 inset-x-0 flex flex-col items-center gap-2 select-none" aria-hidden initial={reduce ? false : { opacity: 0, y: -6 }} animate={{ opacity: done ? 0 : 1, y: 0 }} transition={{ duration: 0.4 }}>
-        <span className="text-xl sm:text-2xl tracking-[0.3em] uppercase text-neutral-900 leading-none" style={{ fontFamily: SERIF, fontWeight: 600 }}>Lucerne</span>
-        <span className="text-[10px] sm:text-[11px] tracking-[0.45em] uppercase text-neutral-500 leading-none" style={{ fontFamily: SERIF }}>Boutique</span>
+      {/* the name sits with the drawing, as one centred piece, instead of alone at the top edge */}
+      <motion.div className="-mb-4 sm:-mb-2 flex flex-col items-center gap-3 select-none" aria-hidden initial={reduce ? false : { opacity: 0, y: -6 }} animate={{ opacity: done ? 0 : 1, y: 0 }} transition={{ duration: 0.4 }}>
+        <span className="text-[2rem] sm:text-[2.5rem] tracking-[0.24em] pl-[0.24em] uppercase text-neutral-900 leading-none" style={{ fontFamily: SERIF, fontWeight: 600 }}>Lucerne</span>
+        <span className="flex items-center gap-3 text-[11px] sm:text-xs uppercase text-neutral-500 leading-none" style={{ fontFamily: SERIF }}>
+          <span className="h-px w-7 bg-neutral-300" />
+          <span className="tracking-[0.45em] pl-[0.45em]">Boutique</span>
+          <span className="h-px w-7 bg-neutral-300" />
+        </span>
       </motion.div>
 
       {/* the sheet the line draws on */}

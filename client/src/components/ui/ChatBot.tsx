@@ -101,6 +101,8 @@ export default function ChatBot() {
   // Dragged onto the X it is hidden until the page is refreshed.
   const chatHidden = useFloatingWidgets((s) => s.hidden.chat);
   const igVisible = useFloatingWidgets((s) => !s.hidden.instagram);
+  // Out of the way while the cart panel is open, so it doesn't sit half under the panel.
+  const cartOpen = useCartDrawer((s) => s.open);
   const lang: "ar" | "en" = language === "en" ? "en" : "ar";
   const copy = COPY[lang];
   const [path, navigate] = useLocation();
@@ -365,7 +367,8 @@ export default function ChatBot() {
           ref={fab.setRef}
           {...fab.handlers}
           style={{ left: 24, bottom: igVisible ? 96 : 24, width: FAB, height: FAB, touchAction: "none" }}
-          className="fixed z-[60] select-none"
+          className={`fixed z-[60] select-none transition-opacity duration-200 ${cartOpen ? "opacity-0 pointer-events-none" : ""}`}
+          aria-hidden={cartOpen || undefined}
         >
           <button
             type="button"
