@@ -10,10 +10,13 @@ import { sortSizes } from "@/lib/utils";
 /**
  * The sales button on the POS product window (admins only, beside the cost lock).
  *
- * It opens how the product sold, one colour at a time: the colour's photos along the top,
- * then a tile for every size — how many pieces of it sold (the tile fills up with them) and
- * how many are left. Tap a size to see its sales underneath: when, where (shop, delivery,
- * website) and for how much. Tap a sale to open its invoice (POS) or order (website).
+ * Pressing it opens every invoice and sale of the product, one colour at a time: shop and
+ * delivery invoices from the POS and the website orders, newest first, with the size, pieces,
+ * what was paid and what came back. Totals at the top; tap a channel or a size to narrow the
+ * list; tap a line to open its invoice (POS) or order (website).
+ *
+ * A piece that left the shop in an exchange (on an exchange invoice, or swapped onto a delivery
+ * invoice) is not counted as sold: it shows as "exchanged" beside the pieces sold.
  */
 
 type Channel = "store" | "delivery" | "web";
@@ -45,10 +48,29 @@ interface SaleRow {
   amount: number;
 }
 
-const money = (n: number) =>
-  `₪${(Math.round(n * 100) / 100).toLocaleString("en-US", { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
+interface SalesAnswer {
+  productId: number;
+  rows: SaleRow[];
+  summary: {
+    pieces: number;
+    amount: number;
+    invoices: number;
+    exchanged: number;
+    returned: number;
+    pendingPieces: number;
+    pendingOrders: number;
+    store: { pieces: number; amount: number };
+    delivery: { pieces: number; amount: number };
+    web: { pieces: number; amount: number };
+    bySize: { size: string; pieces: number }[];
+    firstSale: string | null;
+    lastSale: string | null;
+  };
+}
 
-const PAGE = 40;
+const money = (n: number) => `₪${(Math.round(n * 100) / 100).toLocaleString("en-US", { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
+
+const PAGE = 60;
 
 export function PosProductSales({
   product,
@@ -70,7 +92,7 @@ export function PosProductSales({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        title={ar ? "كيف انباع هالمنتج" : "How this product sold"}
+        title={ar ? "كل مبيعات هالمنتج" : "Every sale of this product"}
         className="flex h-9 shrink-0 items-center gap-1.5 rounded-xl border-2 border-border px-2.5 text-xs font-bold text-muted-foreground transition-colors hover:border-foreground/40 hover:text-foreground active:scale-95"
         data-testid="pos-product-sales-button"
       >
@@ -99,16 +121,16 @@ export function PosProductSales({
   );
 }
 
+/** A sale, or a piece that went out in an exchange (exchange invoice / swapped onto an invoice). */
+const isExchangeOut = (r: SaleRow) => r.exchangeInvoice || r.swappedIn;
+
 interface ColorGroup {
   key: string;
   name: string;
   image: string;
   code: string | null;
   sizes: string[];
-  stock: Record<string, number>;
   rows: SaleRow[];
-  pieces: number;
-  amount: number;
 }
 
 function SalesWindow({
@@ -124,10 +146,13 @@ function SalesWindow({
   onClose: () => void;
   onOpenInvoice?: (invoiceId: number) => void;
 }) {
-  const { data, isLoading, isError, refetch } = useQuery<{ rows: SaleRow[] }>({
+  const { data, isLoading, isError, refetch } = useQuery<SalesAnswer>({
     queryKey: ["/api/admin/products", product.id, "sales"],
     staleTime: 0,
   });
+  const [channel, setChannel] = useState<"all" | Channel>("all");
+  const [size, setSize] = useState<string | null>(null);
+  const [shown, setShown] = useState(PAGE);
 
   // Escape closes this window only, not the product window under it.
   useEffect(() => {
@@ -141,6 +166,8 @@ function SalesWindow({
     return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose]);
 
+  useEffect(() => setShown(PAGE), [channel, size]);
+
   /* ── one group per colour: the product's colours in their order, then any colour that only
         shows on old invoices. A sale with no colour belongs to the main (first) colour. ── */
   const groups = useMemo<ColorGroup[]>(() => {
@@ -153,72 +180,96 @@ function SalesWindow({
       image: v?.mainImage || product.mainImage || "",
       code: v?.colorCode || null,
       sizes: v ? v.sizes || [] : variants.length ? [] : ((product.sizes as string[]) || []),
-      stock: v ? v.sizeInventory || {} : variants.length ? {} : ((product.sizeInventory as Record<string, number>) || {}),
       rows: [],
-      pieces: 0,
-      amount: 0,
     });
     if (variants.length) for (const v of variants) byKey.set(v.name, make(v.name, v));
     else byKey.set("", make(""));
     for (const r of data?.rows ?? []) {
       const k = variants.length ? (r.color && r.color.trim() ? r.color : main) : "";
       if (!byKey.has(k)) byKey.set(k, make(k));
-      const g = byKey.get(k)!;
-      g.rows.push(r);
-      if (r.counted) {
-        g.pieces += r.kept;
-        g.amount += r.amount;
-      }
+      byKey.get(k)!.rows.push(r);
     }
     return Array.from(byKey.values());
   }, [data, product]);
-
   const [colorKey, setColorKey] = useState<string>(() => {
     const variants = (product.colorVariants as ColorVariant[] | undefined) || [];
     return initialColor && variants.some((v) => v.name === initialColor) ? initialColor : variants[0]?.name ?? "";
   });
   const group = groups.find((g) => g.key === colorKey) ?? groups[0];
-  const [size, setSize] = useState<string | null>(null);
-  const [shown, setShown] = useState(PAGE);
+  const many = groups.length > 1;
   useEffect(() => {
+    setChannel("all");
     setSize(null);
-    setShown(PAGE);
   }, [colorKey]);
-  useEffect(() => setShown(PAGE), [size]);
 
-  /* ── the size tiles of this colour: its sizes, plus any size that only shows on invoices ── */
-  const tiles = useMemo(() => {
-    if (!group) return [];
-    const sold = new Map<string, number>();
-    const seen = new Set<string>();
-    for (const r of group.rows) {
-      if (!r.size) continue;
-      seen.add(r.size);
-      if (r.counted) sold.set(r.size, (sold.get(r.size) || 0) + r.kept);
+  /* ── the picked colour's totals: pieces sold, pieces that went out in exchanges, money ── */
+  const s = useMemo(() => {
+    const all = group?.rows ?? [];
+    const counted = all.filter((r) => r.counted);
+    const sold = counted.filter((r) => !isExchangeOut(r));
+    const swapped = counted.filter(isExchangeOut);
+    const sum = (list: SaleRow[], f: (r: SaleRow) => number) => list.reduce((acc, r) => acc + f(r), 0);
+    const bySize = new Map<string, { sold: number; exchanged: number }>();
+    for (const r of counted) {
+      if (r.kept <= 0) continue;
+      const k = r.size || "";
+      const b = bySize.get(k) ?? { sold: 0, exchanged: 0 };
+      if (isExchangeOut(r)) b.exchanged += r.kept;
+      else b.sold += r.kept;
+      bySize.set(k, b);
     }
-    return sortSizes(Array.from(new Set([...group.sizes, ...seen]))).map((s) => ({
-      size: s,
-      sold: sold.get(s) || 0,
-      left: group.stock[s] ?? null,
-    }));
+    const pending = all.filter((r) => r.source === "web" && !r.counted);
+    const channelPieces = (c: Channel) => sum(sold.filter((r) => r.channel === c), (r) => r.kept);
+    return {
+      pieces: sum(sold, (r) => r.kept),
+      exchangedOut: sum(swapped, (r) => r.kept),
+      amount: sum(counted, (r) => r.amount),
+      invoices: new Set(counted.filter((r) => r.kept > 0).map((r) => `${r.source}-${r.orderId}`)).size,
+      returned: sum(counted, (r) => r.returned),
+      exchangedBack: sum(counted, (r) => r.exchanged),
+      pendingPieces: sum(pending, (r) => r.qty),
+      pendingOrders: new Set(pending.map((r) => r.orderId)).size,
+      store: channelPieces("store"),
+      delivery: channelPieces("delivery"),
+      web: channelPieces("web"),
+      bySize: sortSizes(Array.from(bySize.keys())).concat(bySize.has("") ? [""] : []).map((k) => ({ size: k, ...bySize.get(k)! })),
+      lastSale: counted.length ? counted[0].createdAt : null,
+    };
   }, [group]);
-  const maxSold = Math.max(1, ...tiles.map((t) => t.sold));
-  const best = tiles.length > 1 && tiles.some((t) => t.sold > 0) ? tiles.reduce((a, b) => (b.sold > a.sold ? b : a)).size : null;
 
-  const rows = useMemo(() => (group ? group.rows.filter((r) => size === null || (r.size || "") === size) : []), [group, size]);
-  const picked = useMemo(() => {
+  const rows = useMemo(
+    () =>
+      (group?.rows ?? []).filter(
+        (r) => (channel === "all" || r.channel === channel) && (size === null || (r.size || "") === size),
+      ),
+    [group, channel, size],
+  );
+  const listTotals = useMemo(() => {
     const c = rows.filter((r) => r.counted);
-    const by = (ch: Channel) => c.filter((r) => r.channel === ch).reduce((s, r) => s + r.kept, 0);
-    return { pieces: c.reduce((s, r) => s + r.kept, 0), store: by("store"), delivery: by("delivery"), web: by("web") };
+    return {
+      pieces: c.filter((r) => !isExchangeOut(r)).reduce((acc, r) => acc + r.kept, 0),
+      exchanged: c.filter(isExchangeOut).reduce((acc, r) => acc + r.kept, 0),
+      amount: c.reduce((acc, r) => acc + r.amount, 0),
+    };
   }, [rows]);
 
   const locale = ar ? arLocale : enUS;
-  const thisYear = new Date().getFullYear();
-  const day = (iso: string) => format(new Date(iso), new Date(iso).getFullYear() === thisYear ? "d MMM" : "d MMM yyyy", { locale });
-  const time = (iso: string) => format(new Date(iso), "HH:mm");
+  const when = (iso: string) => format(new Date(iso), "d MMM yyyy · HH:mm", { locale });
+  const channels = (["store", "delivery", "web"] as const).filter((c) => (group?.rows ?? []).some((r) => r.channel === c));
+  const channelLabel = (c: Channel) => (c === "store" ? (ar ? "المحل" : "Shop") : c === "delivery" ? (ar ? "توصيل" : "Delivery") : ar ? "الموقع" : "Website");
+  const ChannelIcon = ({ c, className }: { c: Channel; className?: string }) =>
+    c === "store" ? <Store className={className} /> : c === "delivery" ? <Truck className={className} /> : <Globe className={className} />;
+  const paymentLabel = (r: SaleRow) => {
+    if (r.source === "web") return r.payment.toLowerCase() === "cash on delivery" ? (ar ? "عند الاستلام" : "On delivery") : ar ? "أونلاين" : "Online";
+    return r.payment === "card" ? (ar ? "بطاقة" : "Card") : r.payment === "split" ? (ar ? "مختلط" : "Split") : ar ? "نقدي" : "Cash";
+  };
+  const statusLabel = (st: string) =>
+    ({
+      Pending: ar ? "قيد الانتظار" : "Pending",
+      ReadyForPickup: ar ? "جاهز للاستلام" : "Ready for pickup",
+      OnTheWay: ar ? "في الطريق" : "On the way",
+    })[st] ?? (ar ? "لسا ما وصل" : "Not delivered yet");
   const Back = ar ? ChevronLeft : ChevronRight;
-  const many = groups.length > 1;
-  const pcs = (n: number) => (ar ? (n === 1 ? "قطعة" : n === 2 ? "قطعتين" : "قطع") : n === 1 ? "pc" : "pcs");
 
   const openRow = (r: SaleRow) => {
     if (r.source === "pos") onOpenInvoice?.(r.orderId);
@@ -235,29 +286,28 @@ function SalesWindow({
       dir={ar ? "rtl" : "ltr"}
     >
       <div
-        className="flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-3xl bg-background shadow-2xl sm:max-w-xl sm:rounded-3xl"
+        className="flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-3xl bg-background shadow-2xl sm:max-w-2xl sm:rounded-3xl"
         onClick={(e) => e.stopPropagation()}
         data-testid="pos-product-sales"
       >
-        {/* Header: the colour's photo, the name, and what this colour sold */}
-        <div className="flex items-center gap-3 border-b border-border p-4">
-          <img src={group?.image || product.mainImage} alt="" className="h-16 w-14 shrink-0 rounded-2xl bg-muted object-cover" />
+        {/* Header */}
+        <div className="flex items-center gap-3 border-b border-border p-4 sm:p-5">
+          {group?.image || product.mainImage ? (
+            <img src={group?.image || product.mainImage} alt="" className="h-14 w-12 shrink-0 rounded-xl object-cover" />
+          ) : (
+            <div className="flex h-14 w-12 shrink-0 items-center justify-center rounded-xl bg-muted">
+              <ReceiptText className="h-5 w-5 text-muted-foreground" />
+            </div>
+          )}
           <div className="min-w-0 flex-1">
-            <h3 className="truncate text-base font-bold leading-tight">{(ar && (product as any).nameAr) || product.name}</h3>
-            {data && group && (
-              <p className="mt-1.5 flex items-baseline gap-1.5">
-                <span className="ltr-num text-2xl font-extrabold leading-none" dir="ltr">
-                  {group.pieces}
-                </span>
-                <span className="truncate text-sm font-semibold text-muted-foreground">
-                  {ar ? (group.pieces === 1 ? "قطعة انباعت" : "قطع انباعت") : "sold"}
-                  {many && group.name ? ` · ${group.name}` : ""}
-                </span>
-                {group.amount > 0 && (
-                  <span className="ltr-num ms-auto shrink-0 text-sm font-bold text-muted-foreground" dir="ltr">
-                    {money(group.amount)}
-                  </span>
-                )}
+            <p className="text-xs font-semibold text-muted-foreground">{ar ? "كل مبيعات" : "Every sale of"}</p>
+            <h3 className="truncate text-lg font-bold leading-tight">
+              {(ar && (product as any).nameAr) || product.name}
+              {many && group?.name ? <span className="text-muted-foreground"> · {group.name}</span> : null}
+            </h3>
+            {s?.lastSale && (
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {ar ? "آخر بيعة" : "Last sale"} {when(s.lastSale)}
               </p>
             )}
           </div>
@@ -284,13 +334,21 @@ function SalesWindow({
                 {ar ? "جرّب مرة تانية" : "Try again"}
               </button>
             </div>
+          ) : data.rows.length === 0 ? (
+            <div className="flex flex-col items-center gap-3 py-16 text-center" data-testid="pos-sales-empty">
+              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-muted">
+                <PackageOpen className="h-6 w-6 text-muted-foreground" />
+              </div>
+              <p className="font-semibold">{ar ? "لسا ما انباع من هالمنتج" : "No sales of this product yet"}</p>
+            </div>
           ) : (
-            <div className="space-y-4 p-4">
-              {/* Colours: the photo of each, with what it sold */}
+            <div className="space-y-4 p-4 sm:p-5">
+              {/* Colours: each one on its own */}
               {many && (
-                <div className="no-scrollbar -mx-4 flex gap-2.5 overflow-x-auto px-4 pb-1">
+                <div className="no-scrollbar -mx-4 flex gap-2.5 overflow-x-auto px-4 pb-1 sm:-mx-5 sm:px-5">
                   {groups.map((g) => {
                     const on = g.key === group.key;
+                    const pcs = g.rows.filter((r) => r.counted && !isExchangeOut(r)).reduce((acc, r) => acc + r.kept, 0);
                     return (
                       <button
                         key={g.key || "-"}
@@ -310,11 +368,11 @@ function SalesWindow({
                             <span className="block h-full w-full" style={{ background: g.code || "hsl(var(--muted))" }} />
                           )}
                           <span
-                            className={`ltr-num absolute bottom-1 end-1 min-w-[1.25rem] rounded-full px-1 text-center text-[11px] font-extrabold leading-5 shadow-sm ${
+                            className={`absolute bottom-1 end-1 min-w-[1.25rem] rounded-full px-1 text-center text-[11px] font-extrabold leading-5 shadow-sm ${
                               on ? "bg-foreground text-background" : "bg-background text-foreground"
                             }`}
                           >
-                            {g.pieces}
+                            {pcs}
                           </span>
                         </span>
                         <span className={`w-full truncate text-center text-[11px] leading-tight ${on ? "font-bold" : "text-muted-foreground"}`}>{g.name}</span>
@@ -324,168 +382,216 @@ function SalesWindow({
                 </div>
               )}
 
-              {/* Sizes: each tile fills up with what it sold */}
-              {tiles.length > 0 && (
-                <div className="grid grid-cols-4 gap-2 sm:grid-cols-5">
-                  {tiles.map((t) => {
-                    const on = size === t.size;
-                    const fill = t.sold > 0 ? Math.max(18, Math.round((t.sold / maxSold) * 100)) : 0;
-                    return (
+              {group.rows.length === 0 ? (
+                <div className="flex flex-col items-center gap-2 py-10 text-center">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-muted">
+                    <PackageOpen className="h-5 w-5 text-muted-foreground" />
+                  </div>
+                  <p className="text-sm font-semibold text-muted-foreground">{ar ? "هاللون لسا ما انباع منه" : "No sales of this colour yet"}</p>
+                </div>
+              ) : (
+              <>
+              {/* Totals */}
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <Stat
+                  label={ar ? "قطع انباعت" : "Pieces sold"}
+                  value={String(s.pieces)}
+                  note={s.exchangedOut > 0 ? (ar ? `+ ${s.exchangedOut} طلعت بتبديل` : `+ ${s.exchangedOut} out in exchanges`) : undefined}
+                  strong
+                />
+                <Stat label={ar ? "المبلغ" : "Amount"} value={money(s.amount)} />
+                <Stat label={ar ? "فواتير" : "Invoices"} value={String(s.invoices)} />
+                <Stat
+                  label={ar ? "رجعت / انبدلت" : "Returned / exchanged"}
+                  value={s.returned + s.exchangedBack > 0 ? `${s.returned} / ${s.exchangedBack}` : "—"}
+                />
+              </div>
+
+              {s.pendingOrders > 0 && (
+                <p className="rounded-2xl bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
+                  {ar
+                    ? `${s.pendingOrders} ${s.pendingOrders === 1 ? "طلب" : "طلبات"} من الموقع لسا ما وصلت (${s.pendingPieces} ${s.pendingPieces === 1 ? "قطعة" : "قطع"}) — مش محسوبة بالمجموع`
+                    : `${s.pendingOrders} website ${s.pendingOrders === 1 ? "order" : "orders"} not delivered yet (${s.pendingPieces} pcs) — not in the totals`}
+                </p>
+              )}
+
+              {/* Channel */}
+              {channels.length > 1 && (
+                <div className="flex flex-wrap gap-1.5">
+                  <Chip active={channel === "all"} onClick={() => setChannel("all")}>
+                    {ar ? "الكل" : "All"}
+                    <span className="opacity-60">{s.pieces}</span>
+                  </Chip>
+                  {channels.map((c) => (
+                    <Chip key={c} active={channel === c} onClick={() => setChannel(c)}>
+                      <ChannelIcon c={c} className="h-3.5 w-3.5" />
+                      {channelLabel(c)}
+                      <span className="opacity-60">{s[c]}</span>
+                    </Chip>
+                  ))}
+                </div>
+              )}
+
+              {/* Sizes */}
+              {s.bySize.length > 0 && !(s.bySize.length === 1 && !s.bySize[0].size) && (
+                <div>
+                  <p className="mb-1.5 text-xs font-bold text-muted-foreground">{ar ? "حسب المقاس" : "By size"}</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {s.bySize.map((b) => (
                       <button
-                        key={t.size}
+                        key={b.size || "-"}
                         type="button"
-                        onClick={() => setSize(on ? null : t.size)}
-                        className={`relative flex aspect-square flex-col items-center justify-center overflow-hidden rounded-2xl border-2 transition-all active:scale-95 ${
-                          on ? "border-foreground bg-foreground text-background shadow-lg" : "border-border hover:border-foreground/40"
-                        } ${t.sold === 0 && !on ? "text-muted-foreground" : ""}`}
-                        data-testid={`pos-sales-size-${t.size}`}
+                        onClick={() => setSize(size === b.size ? null : b.size)}
+                        className={`flex min-w-[3.5rem] flex-col items-center rounded-xl border-2 px-2.5 py-1 transition-colors active:scale-95 ${
+                          size === b.size ? "border-foreground bg-foreground text-background" : "border-border hover:border-foreground/40"
+                        } ${b.sold + b.exchanged === 0 && size !== b.size ? "opacity-50" : ""}`}
+                        data-testid={`pos-sales-size-${b.size || "none"}`}
                       >
-                        {!on && (
-                          <span
-                            aria-hidden
-                            className="absolute inset-x-0 bottom-0 bg-pink-100 transition-[height] duration-500 dark:bg-pink-950/40"
-                            style={{ height: `${fill}%` }}
-                          />
-                        )}
-                        {best === t.size && <span aria-hidden className={`absolute end-1.5 top-1.5 h-2 w-2 rounded-full ${on ? "bg-pink-300" : "bg-pink-500"}`} />}
-                        <span className="relative text-xl font-extrabold leading-none">{t.size}</span>
-                        <span className="relative mt-1.5 text-xs font-bold leading-none">
-                          {ar ? `انباع ${t.sold}` : `${t.sold} sold`}
+                        <span className="text-sm font-bold">{b.size || (ar ? "بدون" : "None")}</span>
+                        <span className={`text-[11px] ${size === b.size ? "opacity-80" : "text-muted-foreground"}`}>
+                          {ar ? `انباع ${b.sold}` : `${b.sold} sold`}
                         </span>
-                        {t.left !== null && (
-                          <span
-                            className={`relative mt-1 text-[10px] font-semibold leading-none ${
-                              t.left === 0 ? (on ? "text-red-300" : "text-red-600") : on ? "text-background/70" : "text-muted-foreground"
-                            }`}
-                          >
-                            {t.left === 0 ? (ar ? "خلص" : "sold out") : ar ? `باقي ${t.left}` : `${t.left} left`}
+                        {b.exchanged > 0 && (
+                          <span className={`text-[10px] font-semibold ${size === b.size ? "text-violet-200" : "text-violet-600 dark:text-violet-400"}`}>
+                            {ar ? `بدل ${b.exchanged}` : `${b.exchanged} exch.`}
                           </span>
                         )}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Lines */}
+              <div>
+                <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-muted-foreground">
+                  <span>
+                    {rows.length} {ar ? (rows.length === 1 ? "بيعة" : "بيعات") : rows.length === 1 ? "line" : "lines"}
+                  </span>
+                  {(channel !== "all" || size !== null) && (
+                    <span>
+                      {ar ? `انباع ${listTotals.pieces}` : `${listTotals.pieces} sold`}
+                      {listTotals.exchanged > 0 ? (ar ? ` · بدل ${listTotals.exchanged}` : ` · ${listTotals.exchanged} exch.`) : ""} ·{" "}
+                      <span className="ltr-num">{money(listTotals.amount)}</span>
+                    </span>
+                  )}
+                </div>
+                <div className="space-y-2">
+                  {rows.slice(0, shown).map((r) => {
+                    const clickable = r.source === "web" || !!onOpenInvoice;
+                    return (
+                      <button
+                        key={r.key}
+                        type="button"
+                        disabled={!clickable}
+                        onClick={() => openRow(r)}
+                        className={`w-full rounded-2xl border border-border p-3 text-start transition-colors ${
+                          clickable ? "hover:border-foreground/30 hover:bg-muted/40 active:scale-[0.99]" : ""
+                        } ${!r.counted ? "opacity-70" : ""}`}
+                        data-testid={`pos-sales-row-${r.key}`}
+                      >
+                        <div className="flex items-start gap-3">
+                          <div
+                            className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                              r.channel === "store"
+                                ? "bg-pink-50 text-pink-600 dark:bg-pink-950/30"
+                                : r.channel === "delivery"
+                                  ? "bg-sky-50 text-sky-600 dark:bg-sky-950/30"
+                                  : "bg-violet-50 text-violet-600 dark:bg-violet-950/30"
+                            }`}
+                          >
+                            <ChannelIcon c={r.channel} className="h-4 w-4" />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                              <span className="ltr-num font-bold" dir="ltr">
+                                #{r.orderId}
+                              </span>
+                              {r.offlineNumber && (
+                                <span className="ltr-num text-[11px] text-muted-foreground" dir="ltr">
+                                  {r.offlineNumber}
+                                </span>
+                              )}
+                              <span className="text-xs text-muted-foreground">
+                                {channelLabel(r.channel)} · {paymentLabel(r)}
+                              </span>
+                              {r.exchangeInvoice && (
+                                <Tag tone="violet">
+                                  <ArrowLeftRight className="h-3 w-3" />
+                                  {ar ? "طلعت بتبديل" : "Out in an exchange"}
+                                </Tag>
+                              )}
+                              {r.swappedIn && !r.exchangeInvoice && (
+                                <Tag tone="violet">
+                                  <ArrowLeftRight className="h-3 w-3" />
+                                  {ar ? "طلعت بتبديل على الفاتورة" : "Swapped onto the invoice"}
+                                </Tag>
+                              )}
+                              {r.source === "web" && !r.counted && r.status && <Tag tone="amber">{statusLabel(r.status)}</Tag>}
+                            </div>
+                            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                              <span>{when(r.createdAt)}</span>
+                              {(r.customer || r.city) && <span>· {[r.customer, r.city].filter(Boolean).join("، ")}</span>}
+                              {r.seller && <span>· {ar ? "البايع" : "By"} {r.seller}</span>}
+                            </div>
+                            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                              {r.size && (
+                                <span className="rounded-lg bg-foreground px-2 py-0.5 text-xs font-bold text-background">
+                                  {ar ? "مقاس" : "Size"} {r.size}
+                                </span>
+                              )}
+                              {r.color && !many && <span className="rounded-lg bg-muted px-2 py-0.5 text-xs font-semibold">{r.color}</span>}
+                              {r.swappedOut ? (
+                                <Tag tone="muted">
+                                  <ArrowLeftRight className="h-3 w-3" />
+                                  {ar ? `${r.qty} انبدلت بقطعة تانية على الفاتورة` : `${r.qty} swapped for another piece`}
+                                </Tag>
+                              ) : (
+                                <span className="ltr-num text-xs font-semibold" dir="ltr">
+                                  {r.qty} × {money(r.paidUnit)}
+                                  {Math.abs(r.paidUnit - r.unitPrice) > 0.009 && (
+                                    <span className="ms-1 font-normal text-muted-foreground line-through">{money(r.unitPrice)}</span>
+                                  )}
+                                </span>
+                              )}
+                              {r.returned > 0 && (
+                                <Tag tone="red">
+                                  <Undo2 className="h-3 w-3" />
+                                  {ar ? `رجعت ${r.returned}` : `${r.returned} returned`}
+                                </Tag>
+                              )}
+                              {r.exchanged > 0 && (
+                                <Tag tone="amber">
+                                  <ArrowLeftRight className="h-3 w-3" />
+                                  {ar ? `انبدلت ${r.exchanged}` : `${r.exchanged} exchanged back`}
+                                </Tag>
+                              )}
+                            </div>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1 self-center">
+                            {!r.swappedOut && (
+                              <span className={`ltr-num text-base font-bold ${r.counted ? "" : "text-muted-foreground"}`} dir="ltr">
+                                {money(r.amount)}
+                              </span>
+                            )}
+                            {clickable && <Back className="h-4 w-4 text-muted-foreground" />}
+                          </div>
+                        </div>
                       </button>
                     );
                   })}
                 </div>
-              )}
-
-              {/* The sales of the picked size (or of the whole colour), and where they happened */}
-              {group.rows.length === 0 ? (
-                <div className="flex flex-col items-center gap-2 py-8 text-center">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-muted">
-                    <PackageOpen className="h-5 w-5 text-muted-foreground" />
-                  </div>
-                  <p className="text-sm font-semibold text-muted-foreground">
-                    {ar ? (many ? "هاللون لسا ما انباع منه" : "لسا ما انباع من هالمنتج") : "No sales yet"}
-                  </p>
-                </div>
-              ) : (
-                <div>
-                  <div className="mb-2 flex items-center gap-2">
-                    <span className="text-sm font-extrabold">
-                      {size !== null ? (ar ? `نمرة ${size}` : `Size ${size}`) : tiles.length ? (ar ? "كل النمر" : "All sizes") : ar ? "البيعات" : "Sales"}
-                    </span>
-                    <span className="text-xs font-bold text-muted-foreground">
-                      <span className="ltr-num">{picked.pieces}</span> {pcs(picked.pieces)}
-                    </span>
-                    <span className="ms-auto flex items-center gap-1">
-                      {picked.store > 0 && <Split icon={<Store className="h-3.5 w-3.5" />} n={picked.store} tone="pink" />}
-                      {picked.delivery > 0 && <Split icon={<Truck className="h-3.5 w-3.5" />} n={picked.delivery} tone="sky" />}
-                      {picked.web > 0 && <Split icon={<Globe className="h-3.5 w-3.5" />} n={picked.web} tone="violet" />}
-                    </span>
-                  </div>
-
-                  {rows.length === 0 ? (
-                    <p className="rounded-2xl bg-muted/50 py-6 text-center text-sm font-semibold text-muted-foreground">
-                      {ar ? "هالنمرة لسا ما انباع منها" : "This size hasn't sold yet"}
-                    </p>
-                  ) : (
-                    <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border">
-                      {rows.slice(0, shown).map((r) => {
-                        const clickable = r.source === "web" || !!onOpenInvoice;
-                        const tone =
-                          r.channel === "store"
-                            ? "bg-pink-50 text-pink-600 dark:bg-pink-950/30"
-                            : r.channel === "delivery"
-                              ? "bg-sky-50 text-sky-600 dark:bg-sky-950/30"
-                              : "bg-violet-50 text-violet-600 dark:bg-violet-950/30";
-                        return (
-                          <button
-                            key={r.key}
-                            type="button"
-                            disabled={!clickable}
-                            onClick={() => openRow(r)}
-                            className={`flex w-full items-center gap-3 px-3 py-2.5 text-start transition-colors ${clickable ? "hover:bg-muted/50 active:bg-muted" : ""} ${
-                              !r.counted ? "opacity-60" : ""
-                            }`}
-                            data-testid={`pos-sales-row-${r.key}`}
-                          >
-                            <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${tone}`}>
-                              {r.channel === "store" ? <Store className="h-4 w-4" /> : r.channel === "delivery" ? <Truck className="h-4 w-4" /> : <Globe className="h-4 w-4" />}
-                            </span>
-                            <span className="min-w-0 flex-1">
-                              <span className="flex items-center gap-1.5">
-                                <span className="text-sm font-bold">{day(r.createdAt)}</span>
-                                <span className="ltr-num text-xs text-muted-foreground" dir="ltr">
-                                  {time(r.createdAt)}
-                                </span>
-                                {size === null && r.size && (
-                                  <span className="rounded-md bg-foreground px-1.5 text-[11px] font-bold leading-5 text-background">{r.size}</span>
-                                )}
-                              </span>
-                              <span className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
-                                <span className="ltr-num" dir="ltr">
-                                  #{r.orderId}
-                                </span>
-                                {r.customer && <span className="max-w-[9rem] truncate">· {r.customer}</span>}
-                                {r.returned > 0 && (
-                                  <Tag tone="red">
-                                    <Undo2 className="h-3 w-3" />
-                                    {ar ? `رجعت ${r.returned}` : `${r.returned} returned`}
-                                  </Tag>
-                                )}
-                                {r.exchanged > 0 && (
-                                  <Tag tone="amber">
-                                    <ArrowLeftRight className="h-3 w-3" />
-                                    {ar ? `انبدلت ${r.exchanged}` : `${r.exchanged} exchanged`}
-                                  </Tag>
-                                )}
-                                {r.swappedOut && (
-                                  <Tag tone="muted">
-                                    <ArrowLeftRight className="h-3 w-3" />
-                                    {ar ? "انبدلت على الفاتورة" : "swapped on the invoice"}
-                                  </Tag>
-                                )}
-                                {r.exchangeInvoice && <Tag tone="violet">{ar ? "بدل قطعة" : "exchange"}</Tag>}
-                                {r.source === "web" && !r.counted && <Tag tone="amber">{ar ? "لسا ما وصل" : "not delivered"}</Tag>}
-                              </span>
-                            </span>
-                            {!r.swappedOut && (
-                              <span className="flex shrink-0 flex-col items-end">
-                                <span className="text-sm font-extrabold" dir="ltr">
-                                  {money(r.counted ? r.amount : r.paidUnit * r.qty)}
-                                </span>
-                                {r.qty > 1 && (
-                                  <span className="text-[11px] text-muted-foreground" dir="ltr">
-                                    {r.qty} × {money(r.paidUnit)}
-                                  </span>
-                                )}
-                              </span>
-                            )}
-                            {clickable && <Back className="h-4 w-4 shrink-0 text-muted-foreground" />}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                  {rows.length > shown && (
-                    <button
-                      type="button"
-                      onClick={() => setShown((n) => n + PAGE)}
-                      className="mt-2 w-full rounded-2xl border-2 border-border py-2 text-sm font-bold text-muted-foreground transition-colors hover:border-foreground/40 hover:text-foreground"
-                    >
-                      {ar ? `المزيد (${rows.length - shown})` : `More (${rows.length - shown})`}
-                    </button>
-                  )}
-                </div>
+                {rows.length > shown && (
+                  <button
+                    type="button"
+                    onClick={() => setShown((n) => n + PAGE)}
+                    className="mt-3 w-full rounded-2xl border-2 border-border py-2.5 text-sm font-bold text-muted-foreground transition-colors hover:border-foreground/40 hover:text-foreground active:scale-[0.99]"
+                  >
+                    {ar ? `عرض المزيد (${rows.length - shown})` : `Show more (${rows.length - shown})`}
+                  </button>
+                )}
+              </div>
+              </>
               )}
             </div>
           )}
@@ -495,26 +601,39 @@ function SalesWindow({
   );
 }
 
-function Split({ icon, n, tone }: { icon: ReactNode; n: number; tone: "pink" | "sky" | "violet" }) {
-  const tones = {
-    pink: "bg-pink-50 text-pink-600 dark:bg-pink-950/30",
-    sky: "bg-sky-50 text-sky-600 dark:bg-sky-950/30",
-    violet: "bg-violet-50 text-violet-600 dark:bg-violet-950/30",
-  } as const;
+function Stat({ label, value, note, strong }: { label: string; value: string; note?: string; strong?: boolean }) {
   return (
-    <span className={`inline-flex h-6 items-center gap-1 rounded-full px-2 text-xs font-extrabold ${tones[tone]}`} dir="ltr">
-      {icon}
-      <span>{n}</span>
-    </span>
+    <div className={`rounded-2xl px-3 py-2.5 ${strong ? "bg-foreground text-background" : "bg-muted/60"}`}>
+      <p className={`text-[11px] font-semibold ${strong ? "opacity-75" : "text-muted-foreground"}`}>{label}</p>
+      <p className="ltr-num mt-0.5 text-xl font-bold leading-tight" dir="ltr">
+        {value}
+      </p>
+      {note && <p className={`mt-0.5 text-[10px] font-semibold ${strong ? "opacity-75" : "text-muted-foreground"}`}>{note}</p>}
+    </div>
   );
 }
 
-function Tag({ tone, children }: { tone: "red" | "amber" | "violet" | "muted"; children: ReactNode }) {
+function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`flex h-8 items-center gap-1.5 rounded-full border-2 px-3 text-xs font-bold transition-colors active:scale-95 ${
+        active ? "border-foreground bg-foreground text-background" : "border-border text-muted-foreground hover:border-foreground/40 hover:text-foreground"
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
+function Tag({ tone, children }: { tone: "red" | "amber" | "violet" | "sky" | "muted"; children: ReactNode }) {
   const tones = {
     red: "bg-red-50 text-red-700 dark:bg-red-950/30 dark:text-red-300",
     amber: "bg-amber-50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-300",
     violet: "bg-violet-50 text-violet-700 dark:bg-violet-950/30 dark:text-violet-300",
+    sky: "bg-sky-50 text-sky-700 dark:bg-sky-950/30 dark:text-sky-300",
     muted: "bg-muted text-muted-foreground",
   } as const;
-  return <span className={`inline-flex items-center gap-1 rounded-md px-1.5 text-[11px] font-bold leading-5 ${tones[tone]}`}>{children}</span>;
+  return <span className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-bold ${tones[tone]}`}>{children}</span>;
 }
