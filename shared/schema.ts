@@ -310,6 +310,12 @@ export const posOrders = pgTable("pos_orders", {
   // Where the sale happened: "store" (customer in the shop) or "delivery" (sold through the
   // Instagram page or WhatsApp and sent to the customer, but rung up on the POS).
   saleChannel: text("sale_channel").notNull().default("store"),
+  // Delivery sales only: where the order went. The zone uses the same ids as the website's
+  // shipping zones, so these sales count in the reports' "orders by delivery region / by city".
+  deliveryRegion: text("delivery_region"),
+  deliveryCity: text("delivery_city"),
+  // The customer's name, if the seller noted it (optional): invoices can be searched by it.
+  deliveryCustomer: text("delivery_customer"),
   cashAmount: numeric("cash_amount"),
   cardAmount: numeric("card_amount"),
   exchangeHistory: jsonb("exchange_history").$type<Array<{

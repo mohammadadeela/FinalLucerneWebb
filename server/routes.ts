@@ -5233,6 +5233,36 @@ Sitemap: ${SITE_URL}/sitemap.xml
     }
   });
 
+  // Where a POS delivery sale is going (zone id + city) and, if noted, the customer's name,
+  // cleaned up before they are saved.
+  function deliveryAreaOf(body: any): { deliveryRegion: string | null; deliveryCity: string | null; deliveryCustomer: string | null } {
+    const clean = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, max) : "");
+    const region = clean(body?.deliveryRegion, 40), city = clean(body?.deliveryCity, 60), customer = clean(body?.deliveryCustomer, 80);
+    return { deliveryRegion: region || null, deliveryCity: region ? city || null : null, deliveryCustomer: customer || null };
+  }
+
+  // ── Delivery invoices: set or correct where the order went (zone + city) and the customer ──
+  // The reports count POS delivery sales by zone and by city beside the website orders, so an
+  // invoice saved without its area (or with the wrong one) can be completed here.
+  app.patch("/api/pos/orders/:id/delivery-area", async (req, res) => {
+    if (!req.isAuthenticated() || !["admin", "employee"].includes((req.user as any).role)) return res.status(401).json({ message: "Unauthorized" });
+    try {
+      const id = parseInt(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ message: "Invalid invoice id" });
+      const area = deliveryAreaOf({ deliveryRegion: req.body?.region, deliveryCity: req.body?.city, deliveryCustomer: req.body?.customer });
+      if (!area.deliveryRegion && !area.deliveryCustomer) return res.status(400).json({ message: "delivery_details_required" });
+      const done: any = await db.execute(sql`
+        UPDATE pos_orders SET delivery_region = ${area.deliveryRegion}, delivery_city = ${area.deliveryCity}, delivery_customer = ${area.deliveryCustomer}
+        WHERE id = ${id} AND sale_channel = 'delivery' RETURNING id
+      `);
+      if ((done.rows ?? done).length === 0) return res.status(404).json({ message: "delivery_invoice_not_found" });
+      res.json({ id, ...area });
+    } catch (err) {
+      console.error("[pos] delivery area:", err);
+      res.status(500).json({ message: "Could not save the delivery area" });
+    }
+  });
+
   // ── Delivery invoices: swap a piece directly on the invoice (admin only) ──
   // A delivery customer often asks for another size, colour or model. Instead of
   // the in-store exchange flow (which makes a second "exchange invoice"), the
@@ -5658,6 +5688,7 @@ Sitemap: ${SITE_URL}/sitemap.xml
           items: validatedItems,
           note: note || null,
           saleChannel: (req.body as any).saleChannel === "delivery" ? "delivery" : "store",
+          ...((req.body as any).saleChannel === "delivery" ? deliveryAreaOf(req.body) : {}),
           cashAmount: cashAmount != null && cashAmount !== "" ? String(cashAmount) : null,
           cardAmount: cardAmount != null && cardAmount !== "" ? String(cardAmount) : null,
           // Stamp the seller from the session, never from the request body,

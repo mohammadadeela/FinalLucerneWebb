@@ -91,7 +91,9 @@ import InvoiceSwapDialog from "@/components/pos/InvoiceSwapDialog";
 import { isProductNumber, productNumberFirst, typedProductNumber } from "@/lib/productNumber";
 import { registerPosServiceWorker } from "@/lib/pos-sw";
 import { describePrintFailure } from "@/lib/print-errors";
-import { useSiteSettings } from "@/hooks/use-site-settings";
+import { useSiteSettings, getShippingZones } from "@/hooks/use-site-settings";
+import { DeliveryAreaPicker, InvoiceDeliveryArea } from "@/components/pos/DeliveryArea";
+import { normalizeText } from "@/lib/smartSearch";
 
 /* ── POS product image with blur-up placeholder (same pattern as home page) */
 const PosProductImage = memo(function PosProductImage({
@@ -235,6 +237,9 @@ interface HeldCart {
   discountValue: string;
   note: string;
   isDelivery?: boolean;
+  deliveryRegion?: string;
+  deliveryCity?: string;
+  deliveryCustomer?: string;
   time: Date;
 }
 interface CompletedOrder {
@@ -1351,6 +1356,34 @@ interface PosInvoicesColumnProps {
   productCategoryById?: Map<number, number>;
 }
 
+/** A search typed above the invoice lists (or scanned from a printed invoice), prepared once. */
+interface InvoiceQuery { text: string; digits: string }
+function parseInvoiceQuery(raw: string): InvoiceQuery | null {
+  const typed = raw.trim().replace(/^#/, "").trim();
+  if (!typed) return null;
+  return { text: normalizeText(typed), digits: /^\d+$/.test(typed) ? typed.replace(/^0+(?=\d)/, "") : "" };
+}
+/**
+ * Does this invoice answer the search? A number is an invoice number (what the barcode on the
+ * printed invoice holds) or a product barcode; words are looked for in the delivery customer's
+ * name, the delivery city, the temporary (offline) invoice number and the names of the pieces.
+ */
+function posOrderMatchesQuery(order: any, q: InvoiceQuery): boolean {
+  const items: any[] = Array.isArray(order.items) ? order.items : [];
+  const offline = String(order.offlineNumber ?? order.offline_number ?? "");
+  if (q.digits) {
+    if (String(order.id ?? "").startsWith(q.digits)) return true;
+    if (offline && offline.replace(/\D/g, "").includes(q.digits)) return true;
+    return items.some((it) => {
+      const code = String(it?.barcode ?? "").trim();
+      return !!code && (code === q.digits || (q.digits.length >= 4 && code.includes(q.digits)));
+    });
+  }
+  if (!q.text) return false;
+  const fields = [order.deliveryCustomer ?? order.delivery_customer, order.deliveryCity ?? order.delivery_city, offline, ...items.map((it) => it?.name), ...items.map((it) => it?.barcode)];
+  return fields.some((f) => !!f && normalizeText(f).includes(q.text));
+}
+
 function PosInvoicesColumn({
   ar,
   title,
@@ -1623,6 +1656,12 @@ function PosInvoicesColumn({
                       >
                         <Truck className="w-2.5 h-2.5" />
                         {ar ? "توصيل" : "Delivery"}
+                        {(order.deliveryCity ?? order.delivery_city) ? ` · ${order.deliveryCity ?? order.delivery_city}` : ""}
+                      </span>
+                    )}
+                    {(order.saleChannel ?? order.sale_channel) === "delivery" && (order.deliveryCustomer ?? order.delivery_customer) && (
+                      <span className="min-w-0 truncate text-[10px] font-semibold text-foreground/80" data-testid={`text-delivery-customer-${order.id}`}>
+                        {order.deliveryCustomer ?? order.delivery_customer}
                       </span>
                     )}
                     {isExchangeOrder(order.note) && (
@@ -1934,6 +1973,16 @@ export default function POS() {
   const [showNote, setShowNote] = useState(false);
   // On for a sale made through the Instagram page / WhatsApp and sent out for delivery.
   const [isDelivery, setIsDelivery] = useState(false);
+  // A delivery sale also records where it is going (zone + city), so it is counted in the
+  // reports' "orders by delivery region / by city" beside the website orders.
+  const [deliveryRegion, setDeliveryRegion] = useState("");
+  const [deliveryCity, setDeliveryCity] = useState("");
+  const [deliveryCustomer, setDeliveryCustomer] = useState("");
+  // What is typed in the search above the invoice lists.
+  const [invoiceQuery, setInvoiceQuery] = useState("");
+  const [invoiceSearchFocused, setInvoiceSearchFocused] = useState(false);
+  const deliveryZones = useMemo(() => getShippingZones(siteSettings as any), [siteSettings]);
+  const deliveryAreaMissing = isDelivery && (!deliveryRegion || !deliveryCity.trim());
   const [showDiscount, setShowDiscount] = useState(false);
 
   /* Refs */
@@ -3493,6 +3542,9 @@ export default function POS() {
         discountValue,
         note,
         isDelivery,
+        deliveryRegion,
+        deliveryCity,
+        deliveryCustomer,
         time: new Date(),
       },
     ]);
@@ -3500,6 +3552,9 @@ export default function POS() {
     setDiscountValue("");
     setNote("");
     setIsDelivery(false);
+    setDeliveryRegion("");
+    setDeliveryCity("");
+    setDeliveryCustomer("");
     setPaymentMethod(null);
     setCashReceived("");
     setCardReceived("");
@@ -3518,6 +3573,9 @@ export default function POS() {
     setDiscountValue(held.discountValue);
     setNote(held.note);
     setIsDelivery(!!held.isDelivery);
+    setDeliveryRegion(held.deliveryRegion || "");
+    setDeliveryCity(held.deliveryCity || "");
+    setDeliveryCustomer(held.deliveryCustomer || "");
     setPaymentMethod(null);
     setCashReceived("");
     setCardReceived("");
@@ -4095,6 +4153,10 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
     const cashAmt = delivery ? cartTotal : cashAmtEntered;
     const changeAmount = delivery ? 0 : changeEntered;
     if (cart.length === 0 || !paymentMethod) return;
+    if (delivery && (!deliveryRegion || !deliveryCity.trim())) {
+      toast({ title: ar ? "اختاري منطقة التوصيل والمدينة أولاً" : "Choose the delivery zone and city first", variant: "destructive" });
+      return;
+    }
     if (paymentMethod === "cash" && cashAmt < cartTotal) {
       toast({
         title: ar ? "المبلغ المدفوع أقل من الإجمالي" : "Insufficient amount",
@@ -4123,6 +4185,9 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
       paymentMethod,
       note: note || null,
       saleChannel: isDelivery ? "delivery" : "store",
+      deliveryRegion: isDelivery ? deliveryRegion || null : null,
+      deliveryCity: isDelivery ? deliveryCity.trim() || null : null,
+      deliveryCustomer: isDelivery ? deliveryCustomer.trim() || null : null,
       cashAmount:
         paymentMethod === "cash"
           ? cashAmt
@@ -4198,6 +4263,9 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
       setDiscountValue("");
       setNote("");
       setIsDelivery(false);
+    setDeliveryRegion("");
+    setDeliveryCity("");
+    setDeliveryCustomer("");
       setPaymentMethod(null);
       setCashReceived("");
       setCardReceived("");
@@ -4896,11 +4964,41 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
     0,
   );
 
+  // A search looks through every invoice, whatever day filter is on (an invoice scanned or
+  // looked up by its customer is usually not from today).
+  const invoiceSearch = useMemo(() => parseInvoiceQuery(invoiceQuery), [invoiceQuery]);
   const filteredOrders = useMemo(() => {
+    if (invoiceSearch) return posOrders.filter((o: any) => posOrderMatchesQuery(o, invoiceSearch));
     return posOrders.filter((o: any) =>
       orderMatchesPosDateFilter(o, dateFilter, todayStr, customDateRange),
     );
-  }, [posOrders, dateFilter, todayStr, customDateRange]);
+  }, [posOrders, dateFilter, todayStr, customDateRange, invoiceSearch]);
+
+  // The POS month by month: cash and card taken in the shop, and the delivery orders (paid to
+  // the courier) on their own, so the three add up to the month's total. Newest month first.
+  const posMonthlyRows = useMemo(() => {
+    const months = new Map<string, { cash: number; card: number; delivery: number; deliveryOrders: number }>();
+    for (const o of posOrders as any[]) {
+      const raw = o.createdAt || o.created_at;
+      const when = raw ? new Date(raw) : null;
+      if (!when || Number.isNaN(when.getTime())) continue;
+      const key = format(when, "yyyy-MM");
+      const row = months.get(key) ?? { cash: 0, card: 0, delivery: 0, deliveryOrders: 0 };
+      if ((o.saleChannel ?? o.sale_channel) === "delivery") {
+        row.delivery += getPosOrderTotal(o);
+        row.deliveryOrders += 1;
+      } else {
+        const paid = getPosOrderPaymentSplit(o);
+        row.cash += paid.cash;
+        row.card += paid.card;
+      }
+      months.set(key, row);
+    }
+    return Array.from(months.entries())
+      .sort((a, b) => (a[0] < b[0] ? 1 : -1))
+      .slice(0, 12)
+      .map(([month, row]) => ({ month, ...row, total: row.cash + row.card + row.delivery }));
+  }, [posOrders]);
 
   /* ── Shoes vs. everything-else classification ────────────────────────
      The shop runs two separate cash registers — one for shoes, one for
@@ -5451,19 +5549,100 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
               cash-register-specific lists (shoes / everything else) are
               stacked one under the other on the left, since the shop runs
               those as two separate physical registers. */}
+          {posMonthlyRows.length > 0 && (
+            <div className="border border-border rounded-xl overflow-hidden" data-testid="pos-monthly-payments">
+              <div className="px-4 py-3 border-b border-border bg-muted/30">
+                <h3 className="font-semibold text-sm flex items-center gap-2">
+                  <CalendarDays className="w-4 h-4" />
+                  {ar ? "كل شهر: نقدي، بطاقة وطلبات التوصيل" : "Each month: cash, card and delivery orders"}
+                </h3>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-border text-xs text-muted-foreground">
+                      <th className="text-start font-medium py-2 px-4">{ar ? "الشهر" : "Month"}</th>
+                      <th className="text-end font-medium py-2 px-4">
+                        <span className="inline-flex items-center gap-1"><Banknote className="w-3.5 h-3.5" />{ar ? "نقدي" : "Cash"}</span>
+                      </th>
+                      <th className="text-end font-medium py-2 px-4">
+                        <span className="inline-flex items-center gap-1"><CreditCard className="w-3.5 h-3.5" />{ar ? "بطاقة" : "Card"}</span>
+                      </th>
+                      <th className="text-end font-medium py-2 px-4">
+                        <span className="inline-flex items-center gap-1"><Truck className="w-3.5 h-3.5" />{ar ? "طلبات التوصيل" : "Delivery orders"}</span>
+                      </th>
+                      <th className="text-end font-medium py-2 px-4">{ar ? "الإجمالي" : "Total"}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {posMonthlyRows.map((m) => (
+                      <tr key={m.month} className="border-b border-border/60 last:border-0" data-testid={`row-pos-month-${m.month}`}>
+                        <td className="py-2.5 px-4 font-semibold whitespace-nowrap">
+                          {new Date(`${m.month}-01T00:00:00`).toLocaleDateString(ar ? "ar-u-nu-latn" : "en", { month: "long", year: "numeric" })}
+                        </td>
+                        <td className="py-2.5 px-4 text-end whitespace-nowrap"><span className="ltr-num">₪{m.cash.toFixed(2)}</span></td>
+                        <td className="py-2.5 px-4 text-end whitespace-nowrap"><span className="ltr-num">₪{m.card.toFixed(2)}</span></td>
+                        <td className="py-2.5 px-4 text-end whitespace-nowrap">
+                          <span className="ltr-num">₪{m.delivery.toFixed(2)}</span>
+                          <span className="ms-2 text-xs text-muted-foreground">
+                            {m.deliveryOrders} {ar ? "طلب" : m.deliveryOrders === 1 ? "order" : "orders"}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-4 text-end font-bold whitespace-nowrap"><span className="ltr-num">₪{m.total.toFixed(2)}</span></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
           <div className="space-y-3">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <h3 className="font-semibold text-sm flex items-center gap-2">
                 <CalendarDays className="w-4 h-4" />
                 {ar ? "الفواتير" : "Invoices"}
               </h3>
-              <PosReportDateFilter
-                ar={ar}
-                dateFilter={dateFilter}
-                customDateRange={customDateRange}
-                onApply={handleDateFilterApply}
-              />
+              {/* Find an invoice: its number (typed or scanned from the printed invoice), the delivery customer, or a product barcode */}
+              <div className="relative order-last w-full sm:order-none sm:w-80">
+                <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  type="text"
+                  inputMode="search"
+                  value={invoiceQuery}
+                  onChange={(e) => setInvoiceQuery(e.target.value)}
+                  onFocus={() => setInvoiceSearchFocused(true)}
+                  onBlur={() => setInvoiceSearchFocused(false)}
+                  placeholder={ar ? "رقم الفاتورة، اسم الزبون أو الباركود" : "Invoice number, customer or barcode"}
+                  className="h-9 w-full rounded-full border border-border bg-background ps-9 pe-9 text-sm outline-none transition-colors focus:border-foreground"
+                  data-testid="input-invoice-search"
+                />
+                {invoiceQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setInvoiceQuery("")}
+                    className="absolute end-1.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    aria-label={ar ? "مسح البحث" : "Clear search"}
+                    data-testid="button-clear-invoice-search"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+              <div className={invoiceSearch ? "pointer-events-none opacity-40" : ""}>
+                <PosReportDateFilter
+                  ar={ar}
+                  dateFilter={dateFilter}
+                  customDateRange={customDateRange}
+                  onApply={handleDateFilterApply}
+                />
+              </div>
             </div>
+            {invoiceSearch && (
+              <p className="text-xs text-muted-foreground" data-testid="text-invoice-search-scope">
+                {ar ? `${filteredOrders.length} نتيجة من كل التواريخ` : `${filteredOrders.length} result${filteredOrders.length === 1 ? "" : "s"} from all dates`}
+              </p>
+            )}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
               {/* First in DOM → right side in this RTL layout: one
                   per-register list, switched between shoes/other via the
@@ -5555,6 +5734,9 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
               />
             </div>
           </div>
+          {/* The on-screen keyboard sits at the bottom of the screen, where the invoices are: this
+              gives the page room to bring the focused search box up above it. */}
+          {oskEnabled && invoiceSearchFocused && <div className="h-[60vh]" aria-hidden="true" />}
         </div>
       )}
 
@@ -6423,9 +6605,19 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                 {/* Payment buttons */}
                 {isDelivery ? (
                   <div className="space-y-2 pt-1">
+                    <DeliveryAreaPicker
+                      zones={deliveryZones}
+                      region={deliveryRegion}
+                      city={deliveryCity}
+                      customer={deliveryCustomer}
+                      onRegion={setDeliveryRegion}
+                      onCity={setDeliveryCity}
+                      onCustomer={setDeliveryCustomer}
+                      ar={ar}
+                    />
                     <button
                       onClick={completeSale}
-                      disabled={completing}
+                      disabled={completing || deliveryAreaMissing}
                       className="w-full h-16 bg-foreground text-background hover:bg-foreground/90 disabled:opacity-40 disabled:cursor-not-allowed font-bold text-lg flex items-center justify-center gap-2 rounded-xl transition-all active:scale-[0.99]"
                       data-testid="button-confirm-delivery"
                     >
@@ -6433,7 +6625,9 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                       {ar ? "تسجيل طلب التوصيل" : "Save delivery order"}
                     </button>
                     <p className="text-center text-xs text-muted-foreground">
-                      {ar ? "بدون إدخال مبلغ وبدون طباعة فاتورة. المخزون يُخصم مباشرة." : "No amount to enter and no receipt printed. Stock is taken off right away."}
+                      {deliveryAreaMissing
+                        ? ar ? "اختاري منطقة التوصيل والمدينة لتسجيل الطلب." : "Choose the delivery zone and city to save the order."
+                        : ar ? "بدون إدخال مبلغ وبدون طباعة فاتورة. المخزون يُخصم مباشرة." : "No amount to enter and no receipt printed. Stock is taken off right away."}
                     </p>
                   </div>
                 ) : paymentMethod === null ? (
@@ -7147,6 +7341,19 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
               </button>
             </div>
             <div className="max-h-[420px] overflow-y-auto">
+              {(expandedOrder.saleChannel ?? expandedOrder.sale_channel) === "delivery" && (
+                <InvoiceDeliveryArea
+                  order={expandedOrder}
+                  zones={deliveryZones}
+                  ar={ar}
+                  canEdit={Number.isInteger(Number(expandedOrder.id))}
+                  onSaved={(area) => {
+                    setExpandedOrder((prev: any) => (prev && prev.id === expandedOrder.id ? { ...prev, ...area } : prev));
+                    qc.invalidateQueries({ queryKey: ["/api/pos/orders"] });
+                    qc.invalidateQueries({ queryKey: ["/api/admin/analytics"] });
+                  }}
+                />
+              )}
               {Array.isArray(expandedOrder.exchangeHistory) && expandedOrder.exchangeHistory.length > 0 && (
                 <div className="m-4 mb-2 rounded-xl border border-amber-200 bg-amber-50/60 dark:bg-amber-950/15 p-2.5" data-testid="invoice-exchange-history-detail">
                   <div className="flex items-center justify-between gap-2 mb-2">

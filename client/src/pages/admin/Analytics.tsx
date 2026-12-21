@@ -32,6 +32,7 @@ interface AnalyticsData {
   posPaymentBreakdown: { cash: number; card: number };
   paymentByCategory: { category: string; category_ar: string; cash: number; card: number }[];
   posCategoryPayment: { category: string; category_ar: string; cash: number; card: number }[];
+  posMonthlyPayments?: { month: string; cash: number; card: number; delivery: number; deliveryOrders: number; total: number }[];
   ordersByRegion: { region: string; order_count: number }[];
   ordersByCity: { city: string; order_count: number }[];
   websiteProfit?: number;
@@ -506,6 +507,50 @@ export default function Analytics() {
         )}
       </div>
 
+      {/* POS month by month: cash, card and delivery orders */}
+      {(data?.posMonthlyPayments?.length ?? 0) > 0 && (
+        <div className="bg-card border border-border rounded-xl p-6 mb-6" data-testid="card-pos-monthly-payments">
+          <h2 className="text-lg font-semibold mb-1 flex items-center gap-2">
+            <Monitor className="w-5 h-5 text-pink-600" />
+            {isAr ? "نقطة البيع شهرياً" : "POS month by month"}
+          </h2>
+          <p className="text-sm text-muted-foreground mb-4">
+            {isAr ? "نقدي وبطاقة من البيع داخل المحل، وطلبات التوصيل لوحدها" : "Cash and card from sales in the shop, and delivery orders on their own"}
+          </p>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-border">
+                  <th className="text-start py-2 px-3 font-medium text-muted-foreground">{isAr ? "الشهر" : "Month"}</th>
+                  <th className="text-end py-2 px-3 font-medium text-muted-foreground">{isAr ? "نقدي" : "Cash"}</th>
+                  <th className="text-end py-2 px-3 font-medium text-muted-foreground">{isAr ? "بطاقة" : "Card"}</th>
+                  <th className="text-end py-2 px-3 font-medium text-muted-foreground">{isAr ? "طلبات التوصيل" : "Delivery orders"}</th>
+                  <th className="text-end py-2 px-3 font-medium text-muted-foreground">{isAr ? "الإجمالي" : "Total"}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data!.posMonthlyPayments!.map((m) => (
+                  <tr
+                    key={m.month}
+                    className={`border-b border-border/60 last:border-0 ${selectedMonth === m.month ? "bg-pink-50 dark:bg-pink-950/20" : ""}`}
+                    data-testid={`row-pos-month-${m.month}`}
+                  >
+                    <td className="py-3 px-3 font-semibold whitespace-nowrap">{format(new Date(m.month + "-01"), "MMMM yyyy", { locale: isAr ? ar : enUS })}</td>
+                    <td className="py-3 px-3 text-end whitespace-nowrap"><span className="ltr-num">{fmt(m.cash)}</span></td>
+                    <td className="py-3 px-3 text-end whitespace-nowrap"><span className="ltr-num">{fmt(m.card)}</span></td>
+                    <td className="py-3 px-3 text-end whitespace-nowrap">
+                      <span className="ltr-num">{fmt(m.delivery)}</span>
+                      <span className="ms-2 text-xs text-muted-foreground">{m.deliveryOrders} {isAr ? "طلب" : m.deliveryOrders === 1 ? "order" : "orders"}</span>
+                    </td>
+                    <td className="py-3 px-3 text-end font-bold whitespace-nowrap"><span className="ltr-num">{fmt(m.total)}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       {/* Payment Method Section */}
       <div className="bg-card border border-border rounded-xl p-6 mb-6">
         <h2 className="text-lg font-semibold mb-1 flex items-center gap-2">
@@ -650,6 +695,9 @@ export default function Analytics() {
               {isAr ? "الطلبات حسب منطقة التوصيل" : "Orders by Shipping Region"}
               {selectedMonth && <span className="ms-2 text-xs font-normal text-muted-foreground">— {selectedLabel}</span>}
             </h2>
+            <p className="-mt-3 mb-4 text-xs text-muted-foreground" data-testid="text-region-sources">
+              {isAr ? "طلبات الموقع + طلبات التوصيل من نقطة البيع" : "Website orders + delivery sales from the POS"}
+            </p>
             {regionData.length === 0 ? (
               <div className="text-center text-muted-foreground py-8 text-sm">{isAr ? "لا توجد بيانات بعد" : "No data yet"}</div>
             ) : (
@@ -698,6 +746,9 @@ export default function Analytics() {
               {isAr ? "الطلبات حسب المدينة" : "Orders by City"}
               {selectedMonth && <span className="ms-2 text-xs font-normal text-muted-foreground">— {selectedLabel}</span>}
             </h2>
+            <p className="-mt-3 mb-4 text-xs text-muted-foreground">
+              {isAr ? "طلبات الموقع + طلبات التوصيل من نقطة البيع" : "Website orders + delivery sales from the POS"}
+            </p>
             {cityData.length === 0 ? (
               <div className="text-center text-muted-foreground py-8 text-sm">{isAr ? "لا توجد بيانات بعد" : "No data yet"}</div>
             ) : (

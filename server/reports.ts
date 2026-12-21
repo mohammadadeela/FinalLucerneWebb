@@ -107,6 +107,11 @@ export interface PosOrderRow {
   note: string;
   items: { productId: number; qty: number; price: number; size: string; color: string }[];
   history: any[];
+  /** "store" or "delivery" (sold through the page, rung up on the POS) */
+  channel?: string;
+  /** delivery sales: the zone and city saved on the invoice */
+  region?: string | null;
+  city?: string | null;
 }
 export interface RawData {
   products: ProductInfo[];
@@ -456,6 +461,9 @@ async function loadRaw(): Promise<RawData> {
       note: String(o.note || ""),
       items,
       history: Array.isArray(o.exchangeHistory) ? o.exchangeHistory : [],
+      channel: String(o.saleChannel ?? o.sale_channel ?? "store"),
+      region: (o.deliveryRegion ?? o.delivery_region) || null,
+      city: (o.deliveryCity ?? o.delivery_city) || null,
     });
   }
 
@@ -543,6 +551,25 @@ export function buildOverview(ds: Dataset, month: string | null) {
     };
   });
 
+  // The POS month by month, by how the money came in: cash and card taken in the shop, and
+  // the delivery sales (page / WhatsApp orders rung up on the POS and paid to the courier)
+  // on their own, so the three add up to the month's POS total.
+  const deliveryIds = new Set(ds.raw.posOrders.filter((o) => o.channel === "delivery").map((o) => o.id));
+  const pm = new Map<string, { cash: number; card: number; delivery: number; deliveryOrders: Set<number> }>(
+    months.map((m) => [m, { cash: 0, card: 0, delivery: 0, deliveryOrders: new Set<number>() }]),
+  );
+  for (const l of ds.lines) {
+    if (l.channel !== "pos") continue;
+    const b = pm.get(l.ymd.slice(0, 7));
+    if (!b) continue;
+    if (deliveryIds.has(l.orderId)) { b.delivery += l.net; b.deliveryOrders.add(l.orderId); }
+    else { b.cash += l.cash; b.card += l.card; }
+  }
+  const posMonthlyPayments = months.map((m) => {
+    const b = pm.get(m)!;
+    return { month: m, cash: round2(b.cash), card: round2(b.card), delivery: round2(b.delivery), deliveryOrders: b.deliveryOrders.size, total: round2(b.cash + b.card + b.delivery) };
+  });
+
   // Daily timeline: the selected month, otherwise the last 30 days
   const today = localYmd(new Date());
   const dayMap = new Map<string, { web: number; pos: number; profit: number }>();
@@ -605,11 +632,17 @@ export function buildOverview(ds: Dataset, month: string | null) {
     .sort((a, b) => b.units - a.units || b.sales - a.sales)
     .slice(0, 10);
 
-  // Website geography (non-cancelled orders in the period)
+  // Delivery geography: the website's non-cancelled orders in the period, and the delivery
+  // sales rung up on the POS (page / WhatsApp orders) by the area saved on their invoice.
   const regionMap = new Map<string, number>();
   const cityMap = new Map<string, number>();
   for (const o of ds.raw.webOrders) {
     if (!inPeriod(localYmd(o.createdAt), month)) continue;
+    if (o.region) regionMap.set(o.region, (regionMap.get(o.region) || 0) + 1);
+    if (o.city && o.city.trim()) cityMap.set(o.city.trim(), (cityMap.get(o.city.trim()) || 0) + 1);
+  }
+  for (const o of ds.raw.posOrders) {
+    if (o.channel !== "delivery" || !inPeriod(localYmd(o.createdAt), month)) continue;
     if (o.region) regionMap.set(o.region, (regionMap.get(o.region) || 0) + 1);
     if (o.city && o.city.trim()) cityMap.set(o.city.trim(), (cityMap.get(o.city.trim()) || 0) + 1);
   }
@@ -624,6 +657,7 @@ export function buildOverview(ds: Dataset, month: string | null) {
     availableMonths,
     totals,
     monthly,
+    posMonthlyPayments,
     daily,
     categories,
     topProducts,
@@ -838,6 +872,8 @@ export function buildAnalyticsResponse(ds: Dataset, month: string | null) {
     storeCredit: round2(web.credit),
     websiteMonthly: o.monthly.filter((m) => m.web.orders > 0 || nz(m.web.sales)).map((m) => ({ month: m.month, revenue: m.web.sales, order_count: m.web.orders })),
     posMonthly: o.monthly.filter((m) => m.pos.orders > 0 || nz(m.pos.sales)).map((m) => ({ month: m.month, revenue: m.pos.sales, order_count: m.pos.orders })),
+    // newest month first; months with no POS sales are left out
+    posMonthlyPayments: o.posMonthlyPayments.filter((m) => nz(m.total) || m.deliveryOrders > 0).reverse(),
     websiteCategoryRevenue: o.categories.filter((c) => nz(c.web.sales)).map((c) => ({ category: c.name, category_ar: c.nameAr, revenue: c.web.sales })).sort((a, b) => b.revenue - a.revenue),
     posCategoryRevenue: o.categories.filter((c) => nz(c.pos.sales)).map((c) => ({ category: c.name, category_ar: c.nameAr, revenue: c.pos.sales })).sort((a, b) => b.revenue - a.revenue),
     categoryProfit: o.categories.map((c) => ({ category: c.name, profit: c.all.profit, units: c.all.units })),
