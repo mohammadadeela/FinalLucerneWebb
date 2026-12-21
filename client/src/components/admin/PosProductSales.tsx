@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { ar as arLocale, enUS } from "date-fns/locale";
-import { ArrowLeftRight, ChevronLeft, ChevronRight, Globe, Loader2, PackageOpen, ReceiptText, Store, Truck, Undo2, X } from "lucide-react";
+import { ArrowLeftRight, ChevronDown, ChevronLeft, ChevronRight, Globe, Loader2, PackageOpen, ReceiptText, Store, Truck, Undo2, X } from "lucide-react";
 import type { ColorVariant, Product } from "@shared/schema";
 import { sortSizes } from "@/lib/utils";
 
@@ -15,8 +15,11 @@ import { sortSizes } from "@/lib/utils";
  * what was paid and what came back. Totals at the top; tap a channel or a size to narrow the
  * list; tap a line to open its invoice (POS) or order (website).
  *
- * A piece that left the shop in an exchange (on an exchange invoice, or swapped onto a delivery
- * invoice) is not counted as sold: it shows as "exchanged" beside the pieces sold.
+ * The list is the final result: only pieces that went out to a customer and stayed out. A piece
+ * that left in an exchange (exchange invoice, or swapped onto a delivery invoice) is listed and
+ * marked "exchange". What did not end as a sale — a website order not delivered yet, a piece
+ * swapped for another one on its invoice, a piece that came back — sits under the list, closed,
+ * so its invoice can still be found.
  */
 
 type Channel = "store" | "delivery" | "web";
@@ -123,6 +126,8 @@ export function PosProductSales({
 
 /** A sale, or a piece that went out in an exchange (exchange invoice / swapped onto an invoice). */
 const isExchangeOut = (r: SaleRow) => r.exchangeInvoice || r.swappedIn;
+/** The final result: the piece went out to a customer and stayed out. */
+const isFinal = (r: SaleRow) => r.counted && r.kept > 0;
 
 interface ColorGroup {
   key: string;
@@ -153,6 +158,7 @@ function SalesWindow({
   const [channel, setChannel] = useState<"all" | Channel>("all");
   const [size, setSize] = useState<string | null>(null);
   const [shown, setShown] = useState(PAGE);
+  const [showOthers, setShowOthers] = useState(false);
 
   // Escape closes this window only, not the product window under it.
   useEffect(() => {
@@ -166,7 +172,7 @@ function SalesWindow({
     return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose]);
 
-  useEffect(() => setShown(PAGE), [channel, size]);
+  useEffect(() => { setShown(PAGE); setShowOthers(false); }, [channel, size]);
 
   /* ── one group per colour: the product's colours in their order, then any colour that only
         shows on old invoices. A sale with no colour belongs to the main (first) colour. ── */
@@ -219,8 +225,9 @@ function SalesWindow({
       bySize.set(k, b);
     }
     const pending = all.filter((r) => r.source === "web" && !r.counted);
-    const channelPieces = (c: Channel) => sum(sold.filter((r) => r.channel === c), (r) => r.kept);
+    const channelPieces = (c: Channel) => sum(counted.filter((r) => r.channel === c), (r) => r.kept);
     return {
+      out: sum(counted, (r) => r.kept),
       pieces: sum(sold, (r) => r.kept),
       exchangedOut: sum(swapped, (r) => r.kept),
       amount: sum(counted, (r) => r.amount),
@@ -244,6 +251,8 @@ function SalesWindow({
       ),
     [group, channel, size],
   );
+  const finals = useMemo(() => rows.filter(isFinal), [rows]);
+  const others = useMemo(() => rows.filter((r) => !isFinal(r)), [rows]);
   const listTotals = useMemo(() => {
     const c = rows.filter((r) => r.counted);
     return {
@@ -275,6 +284,117 @@ function SalesWindow({
     if (r.source === "pos") onOpenInvoice?.(r.orderId);
     else window.open(`/admin/orders?open=${r.orderId}`, "_blank", "noopener");
   };
+
+  /** Why a line is not a sale, in plain words. */
+  const whyNot = (r: SaleRow): string => {
+    if (r.source === "web" && !r.counted) return ar ? "لسا ما وصل للزبونة — بينحسب لما يوصل" : "Not delivered yet — counts once delivered";
+    if (r.swappedOut) return ar ? "انبدلت بقطعة تانية على نفس الفاتورة — ما انباعت" : "Swapped for another piece on the invoice — not sold";
+    if (r.exchanged > 0 && r.returned > 0) return ar ? "رجعت كلها (تبديل وإرجاع) — ما انباعت" : "All came back (exchange and return) — not sold";
+    if (r.exchanged > 0) return ar ? "رجعت وانبدلت بقطعة تانية — ما انباعت" : "Brought back for an exchange — not sold";
+    if (r.returned > 0) return ar ? "رجعت — ما انباعت" : "Returned — not sold";
+    return ar ? "مش محسوبة" : "Not counted";
+  };
+
+  const renderRow = (r: SaleRow) => {
+                    const clickable = r.source === "web" || !!onOpenInvoice;
+                    return (
+                      <button
+                        key={r.key}
+                        type="button"
+                        disabled={!clickable}
+                        onClick={() => openRow(r)}
+                        className={`w-full rounded-2xl border border-border p-3 text-start transition-colors ${
+                          clickable ? "hover:border-foreground/30 hover:bg-muted/40 active:scale-[0.99]" : ""
+                        } ${!isFinal(r) ? "opacity-75" : ""}`}
+                        data-testid={`pos-sales-row-${r.key}`}
+                      >
+                        <div className="flex items-start gap-3">
+                          <div
+                            className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                              r.channel === "store"
+                                ? "bg-pink-50 text-pink-600 dark:bg-pink-950/30"
+                                : r.channel === "delivery"
+                                  ? "bg-sky-50 text-sky-600 dark:bg-sky-950/30"
+                                  : "bg-violet-50 text-violet-600 dark:bg-violet-950/30"
+                            }`}
+                          >
+                            <ChannelIcon c={r.channel} className="h-4 w-4" />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                              <span className="ltr-num font-bold" dir="ltr">
+                                #{r.orderId}
+                              </span>
+                              {r.offlineNumber && (
+                                <span className="ltr-num text-[11px] text-muted-foreground" dir="ltr">
+                                  {r.offlineNumber}
+                                </span>
+                              )}
+                              <span className="text-xs text-muted-foreground">
+                                {channelLabel(r.channel)} · {paymentLabel(r)}
+                              </span>
+                              {r.exchangeInvoice && (
+                                <Tag tone="violet">
+                                  <ArrowLeftRight className="h-3 w-3" />
+                                  {ar ? "طلعت بتبديل" : "Out in an exchange"}
+                                </Tag>
+                              )}
+                              {r.swappedIn && !r.exchangeInvoice && (
+                                <Tag tone="violet">
+                                  <ArrowLeftRight className="h-3 w-3" />
+                                  {ar ? "طلعت بتبديل على الفاتورة" : "Swapped onto the invoice"}
+                                </Tag>
+                              )}
+                              {r.source === "web" && !r.counted && r.status && <Tag tone="amber">{statusLabel(r.status)}</Tag>}
+                            </div>
+                            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                              <span>{when(r.createdAt)}</span>
+                              {(r.customer || r.city) && <span>· {[r.customer, r.city].filter(Boolean).join("، ")}</span>}
+                              {r.seller && <span>· {ar ? "البايع" : "By"} {r.seller}</span>}
+                            </div>
+                            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                              {r.size && (
+                                <span className="rounded-lg bg-foreground px-2 py-0.5 text-xs font-bold text-background">
+                                  {ar ? "مقاس" : "Size"} {r.size}
+                                </span>
+                              )}
+                              {r.color && !many && <span className="rounded-lg bg-muted px-2 py-0.5 text-xs font-semibold">{r.color}</span>}
+                              {!isFinal(r) ? (
+                                <Tag tone="muted">{whyNot(r)}</Tag>
+                              ) : (
+                                <span className="ltr-num text-xs font-semibold" dir="ltr">
+                                  {r.kept} × {money(r.paidUnit)}
+                                  {Math.abs(r.paidUnit - r.unitPrice) > 0.009 && (
+                                    <span className="ms-1 font-normal text-muted-foreground line-through">{money(r.unitPrice)}</span>
+                                  )}
+                                </span>
+                              )}
+                              {isFinal(r) && r.returned > 0 && (
+                                <Tag tone="red">
+                                  <Undo2 className="h-3 w-3" />
+                                  {ar ? `رجعت ${r.returned}` : `${r.returned} returned`}
+                                </Tag>
+                              )}
+                              {isFinal(r) && r.exchanged > 0 && (
+                                <Tag tone="amber">
+                                  <ArrowLeftRight className="h-3 w-3" />
+                                  {ar ? `انبدلت ${r.exchanged}` : `${r.exchanged} exchanged back`}
+                                </Tag>
+                              )}
+                            </div>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1 self-center">
+                            {isFinal(r) && (
+                              <span className="ltr-num text-base font-bold" dir="ltr">
+                                {money(r.amount)}
+                              </span>
+                            )}
+                            {clickable && <Back className="h-4 w-4 text-muted-foreground" />}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                    };
 
   return (
     <div
@@ -348,7 +468,7 @@ function SalesWindow({
                 <div className="no-scrollbar -mx-4 flex gap-2.5 overflow-x-auto px-4 pb-1 sm:-mx-5 sm:px-5">
                   {groups.map((g) => {
                     const on = g.key === group.key;
-                    const pcs = g.rows.filter((r) => r.counted && !isExchangeOut(r)).reduce((acc, r) => acc + r.kept, 0);
+                    const pcs = g.rows.filter(isFinal).reduce((acc, r) => acc + r.kept, 0);
                     return (
                       <button
                         key={g.key || "-"}
@@ -420,7 +540,7 @@ function SalesWindow({
                 <div className="flex flex-wrap gap-1.5">
                   <Chip active={channel === "all"} onClick={() => setChannel("all")}>
                     {ar ? "الكل" : "All"}
-                    <span className="opacity-60">{s.pieces}</span>
+                    <span className="opacity-60">{s.out}</span>
                   </Chip>
                   {channels.map((c) => (
                     <Chip key={c} active={channel === c} onClick={() => setChannel(c)}>
@@ -448,9 +568,11 @@ function SalesWindow({
                         data-testid={`pos-sales-size-${b.size || "none"}`}
                       >
                         <span className="text-sm font-bold">{b.size || (ar ? "بدون" : "None")}</span>
-                        <span className={`text-[11px] ${size === b.size ? "opacity-80" : "text-muted-foreground"}`}>
-                          {ar ? `انباع ${b.sold}` : `${b.sold} sold`}
-                        </span>
+                        {(b.sold > 0 || b.exchanged === 0) && (
+                          <span className={`text-[11px] ${size === b.size ? "opacity-80" : "text-muted-foreground"}`}>
+                            {ar ? `انباع ${b.sold}` : `${b.sold} sold`}
+                          </span>
+                        )}
                         {b.exchanged > 0 && (
                           <span className={`text-[10px] font-semibold ${size === b.size ? "text-violet-200" : "text-violet-600 dark:text-violet-400"}`}>
                             {ar ? `بدل ${b.exchanged}` : `${b.exchanged} exch.`}
@@ -466,129 +588,48 @@ function SalesWindow({
               <div>
                 <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-muted-foreground">
                   <span>
-                    {rows.length} {ar ? (rows.length === 1 ? "بيعة" : "بيعات") : rows.length === 1 ? "line" : "lines"}
+                    {listTotals.pieces + listTotals.exchanged} {ar ? (listTotals.pieces + listTotals.exchanged === 1 ? "قطعة طلعت" : "قطع طلعت") : listTotals.pieces + listTotals.exchanged === 1 ? "piece out" : "pieces out"}
+                    {listTotals.exchanged > 0 && (ar ? ` · ${listTotals.pieces} انباعت · ${listTotals.exchanged} بدل` : ` · ${listTotals.pieces} sold · ${listTotals.exchanged} exch.`)}
                   </span>
-                  {(channel !== "all" || size !== null) && (
-                    <span>
-                      {ar ? `انباع ${listTotals.pieces}` : `${listTotals.pieces} sold`}
-                      {listTotals.exchanged > 0 ? (ar ? ` · بدل ${listTotals.exchanged}` : ` · ${listTotals.exchanged} exch.`) : ""} ·{" "}
-                      <span className="ltr-num">{money(listTotals.amount)}</span>
-                    </span>
-                  )}
+                  {(channel !== "all" || size !== null) && <span className="ltr-num">{money(listTotals.amount)}</span>}
                 </div>
-                <div className="space-y-2">
-                  {rows.slice(0, shown).map((r) => {
-                    const clickable = r.source === "web" || !!onOpenInvoice;
-                    return (
-                      <button
-                        key={r.key}
-                        type="button"
-                        disabled={!clickable}
-                        onClick={() => openRow(r)}
-                        className={`w-full rounded-2xl border border-border p-3 text-start transition-colors ${
-                          clickable ? "hover:border-foreground/30 hover:bg-muted/40 active:scale-[0.99]" : ""
-                        } ${!r.counted ? "opacity-70" : ""}`}
-                        data-testid={`pos-sales-row-${r.key}`}
-                      >
-                        <div className="flex items-start gap-3">
-                          <div
-                            className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
-                              r.channel === "store"
-                                ? "bg-pink-50 text-pink-600 dark:bg-pink-950/30"
-                                : r.channel === "delivery"
-                                  ? "bg-sky-50 text-sky-600 dark:bg-sky-950/30"
-                                  : "bg-violet-50 text-violet-600 dark:bg-violet-950/30"
-                            }`}
-                          >
-                            <ChannelIcon c={r.channel} className="h-4 w-4" />
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                              <span className="ltr-num font-bold" dir="ltr">
-                                #{r.orderId}
-                              </span>
-                              {r.offlineNumber && (
-                                <span className="ltr-num text-[11px] text-muted-foreground" dir="ltr">
-                                  {r.offlineNumber}
-                                </span>
-                              )}
-                              <span className="text-xs text-muted-foreground">
-                                {channelLabel(r.channel)} · {paymentLabel(r)}
-                              </span>
-                              {r.exchangeInvoice && (
-                                <Tag tone="violet">
-                                  <ArrowLeftRight className="h-3 w-3" />
-                                  {ar ? "طلعت بتبديل" : "Out in an exchange"}
-                                </Tag>
-                              )}
-                              {r.swappedIn && !r.exchangeInvoice && (
-                                <Tag tone="violet">
-                                  <ArrowLeftRight className="h-3 w-3" />
-                                  {ar ? "طلعت بتبديل على الفاتورة" : "Swapped onto the invoice"}
-                                </Tag>
-                              )}
-                              {r.source === "web" && !r.counted && r.status && <Tag tone="amber">{statusLabel(r.status)}</Tag>}
-                            </div>
-                            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                              <span>{when(r.createdAt)}</span>
-                              {(r.customer || r.city) && <span>· {[r.customer, r.city].filter(Boolean).join("، ")}</span>}
-                              {r.seller && <span>· {ar ? "البايع" : "By"} {r.seller}</span>}
-                            </div>
-                            <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                              {r.size && (
-                                <span className="rounded-lg bg-foreground px-2 py-0.5 text-xs font-bold text-background">
-                                  {ar ? "مقاس" : "Size"} {r.size}
-                                </span>
-                              )}
-                              {r.color && !many && <span className="rounded-lg bg-muted px-2 py-0.5 text-xs font-semibold">{r.color}</span>}
-                              {r.swappedOut ? (
-                                <Tag tone="muted">
-                                  <ArrowLeftRight className="h-3 w-3" />
-                                  {ar ? `${r.qty} انبدلت بقطعة تانية على الفاتورة` : `${r.qty} swapped for another piece`}
-                                </Tag>
-                              ) : (
-                                <span className="ltr-num text-xs font-semibold" dir="ltr">
-                                  {r.qty} × {money(r.paidUnit)}
-                                  {Math.abs(r.paidUnit - r.unitPrice) > 0.009 && (
-                                    <span className="ms-1 font-normal text-muted-foreground line-through">{money(r.unitPrice)}</span>
-                                  )}
-                                </span>
-                              )}
-                              {r.returned > 0 && (
-                                <Tag tone="red">
-                                  <Undo2 className="h-3 w-3" />
-                                  {ar ? `رجعت ${r.returned}` : `${r.returned} returned`}
-                                </Tag>
-                              )}
-                              {r.exchanged > 0 && (
-                                <Tag tone="amber">
-                                  <ArrowLeftRight className="h-3 w-3" />
-                                  {ar ? `انبدلت ${r.exchanged}` : `${r.exchanged} exchanged back`}
-                                </Tag>
-                              )}
-                            </div>
-                          </div>
-                          <div className="flex shrink-0 items-center gap-1 self-center">
-                            {!r.swappedOut && (
-                              <span className={`ltr-num text-base font-bold ${r.counted ? "" : "text-muted-foreground"}`} dir="ltr">
-                                {money(r.amount)}
-                              </span>
-                            )}
-                            {clickable && <Back className="h-4 w-4 text-muted-foreground" />}
-                          </div>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-                {rows.length > shown && (
+                {finals.length === 0 ? (
+                  <p className="rounded-2xl border border-dashed border-border px-3 py-6 text-center text-sm text-muted-foreground">
+                    {ar ? "ولا قطعة انباعت هون" : "Nothing sold here"}
+                  </p>
+                ) : (
+                  <div className="space-y-2">{finals.slice(0, shown).map((r) => renderRow(r))}</div>
+                )}
+                {finals.length > shown && (
                   <button
                     type="button"
                     onClick={() => setShown((n) => n + PAGE)}
                     className="mt-3 w-full rounded-2xl border-2 border-border py-2.5 text-sm font-bold text-muted-foreground transition-colors hover:border-foreground/40 hover:text-foreground active:scale-[0.99]"
                   >
-                    {ar ? `عرض المزيد (${rows.length - shown})` : `Show more (${rows.length - shown})`}
+                    {ar ? `عرض المزيد (${finals.length - shown})` : `Show more (${finals.length - shown})`}
                   </button>
+                )}
+
+                {/* What did not end as a sale: closed, so the list above is the final result */}
+                {others.length > 0 && (
+                  <div className="mt-4">
+                    <button
+                      type="button"
+                      onClick={() => setShowOthers((v) => !v)}
+                      className="flex w-full items-center justify-between rounded-2xl bg-muted/60 px-3 py-2.5 text-xs font-bold text-muted-foreground transition-colors hover:text-foreground"
+                      aria-expanded={showOthers}
+                      data-testid="pos-sales-others-toggle"
+                    >
+                      <span>
+                        {ar ? `مش محسوبة بالمبيعات (${others.length})` : `Not counted as sales (${others.length})`}
+                        <span className="ms-1.5 font-medium opacity-80">
+                          {ar ? "— بالطريق، انبدلت أو رجعت" : "— on the way, swapped or returned"}
+                        </span>
+                      </span>
+                      <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${showOthers ? "rotate-180" : ""}`} />
+                    </button>
+                    {showOthers && <div className="mt-2 space-y-2">{others.map((r) => renderRow(r))}</div>}
+                  </div>
                 )}
               </div>
               </>

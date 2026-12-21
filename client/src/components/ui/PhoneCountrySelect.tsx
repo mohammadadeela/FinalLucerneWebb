@@ -34,6 +34,8 @@ export function PhoneCountrySelect({
 }: PhoneCountrySelectProps) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<DropdownPos | null>(null);
+  // The list opens outside the page (in a portal), so it takes the page's colour skin along.
+  const [skin, setSkin] = useState("");
   const btnRef = useRef<HTMLButtonElement>(null);
 
   const selected = PHONE_COUNTRIES.find((c) => c.code === value) ?? PHONE_COUNTRIES[0];
@@ -41,6 +43,7 @@ export function PhoneCountrySelect({
   const openDropdown = useCallback(() => {
     if (!btnRef.current) return;
     const r = btnRef.current.getBoundingClientRect();
+    setSkin(btnRef.current.closest(".sima-skin") ? "sima-skin" : "");
     setPos({
       top: r.bottom + window.scrollY + 6,
       left: r.left + window.scrollX,
@@ -66,22 +69,21 @@ export function PhoneCountrySelect({
 
   return (
     <>
-      {/* Trigger button — dark luxury style */}
+      {/* Trigger button — in the shop's own colours (the theme's soft tint and accent) */}
       <button
         ref={btnRef}
         type="button"
         onClick={() => open ? setOpen(false) : openDropdown()}
         className={`
           flex items-center gap-2 ${height} shrink-0
-          bg-foreground text-background
+          bg-secondary text-foreground
           border-0 border-e border-border
           px-3.5 text-sm font-semibold
           rounded-s-md
           cursor-pointer select-none
-          transition-opacity duration-150
-          hover:opacity-80
+          transition-colors duration-150
+          hover:bg-primary/10
           focus:outline-none focus-visible:ring-2 focus-visible:ring-ring
-          dark:bg-foreground dark:text-background
         `}
         aria-haspopup="listbox"
         aria-expanded={open}
@@ -90,7 +92,7 @@ export function PhoneCountrySelect({
         <span className="text-lg leading-none">{selected.flag}</span>
         <span className="tabular-nums tracking-wide">{selected.code}</span>
         <ChevronDown
-          className={`w-3.5 h-3.5 opacity-70 transition-transform duration-200 ${open ? "rotate-180" : ""}`}
+          className={`w-3.5 h-3.5 text-primary transition-transform duration-200 ${open ? "rotate-180" : ""}`}
         />
       </button>
 
@@ -104,12 +106,12 @@ export function PhoneCountrySelect({
             minWidth: pos.width,
             zIndex: 9999,
           }}
-          className="rounded-xl border border-border bg-white dark:bg-zinc-900 shadow-2xl overflow-hidden"
+          className={`${skin} rounded-2xl border border-border bg-background text-foreground shadow-[0_18px_40px_-18px_rgba(0,0,0,0.35)] overflow-hidden`}
           onMouseDown={e => e.stopPropagation()}
         >
           {/* Header label */}
           <div className="px-4 pt-3 pb-1.5">
-            <p className="text-[10px] uppercase tracking-[0.15em] text-zinc-400 dark:text-zinc-500 font-semibold">
+            <p className="text-[10px] uppercase tracking-[0.15em] text-muted-foreground font-semibold">
               Country Code
             </p>
           </div>
@@ -125,21 +127,21 @@ export function PhoneCountrySelect({
                   flex items-center gap-3 w-full px-4 py-3 text-sm text-start
                   transition-colors duration-100
                   ${isSelected
-                    ? "bg-zinc-950 dark:bg-white text-white dark:text-zinc-950"
-                    : "hover:bg-zinc-50 dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-200"
+                    ? "bg-primary/10 text-foreground"
+                    : "hover:bg-secondary text-foreground"
                   }
-                  ${i < PHONE_COUNTRIES.length - 1 && !isSelected ? "border-b border-zinc-100 dark:border-zinc-800" : ""}
+                  ${i < PHONE_COUNTRIES.length - 1 && !isSelected ? "border-b border-border/60" : ""}
                 `}
               >
                 <span className="text-2xl leading-none">{c.flag}</span>
                 <div className="flex flex-col min-w-0 flex-1">
                   <span className="font-bold text-[13px] leading-tight">{c.code}</span>
-                  <span className={`text-[11px] leading-tight mt-0.5 ${isSelected ? "opacity-70" : "text-zinc-400 dark:text-zinc-500"}`}>
+                  <span className="text-[11px] leading-tight mt-0.5 text-muted-foreground">
                     {c.label}
                   </span>
                 </div>
                 {isSelected && (
-                  <div className="w-5 h-5 rounded-full bg-white/20 flex items-center justify-center shrink-0">
+                  <div className="w-5 h-5 rounded-full bg-primary text-primary-foreground flex items-center justify-center shrink-0">
                     <Check className="w-3 h-3" />
                   </div>
                 )}
@@ -148,8 +150,8 @@ export function PhoneCountrySelect({
           })}
 
           {/* Footer */}
-          <div className="px-4 py-2 bg-zinc-50 dark:bg-zinc-800/50 border-t border-zinc-100 dark:border-zinc-800">
-            <p className="text-[10px] text-zinc-400 dark:text-zinc-500 text-center">
+          <div className="px-4 py-2 bg-secondary/60 border-t border-border/60">
+            <p className="text-[10px] text-muted-foreground text-center">
               {value} · Tap to change
             </p>
           </div>
