@@ -15,7 +15,7 @@ import {
   ArrowLeftRight,
   AlertCircle,
   CheckCircle2,
-  ChevronLeft,
+  ChevronRight,
 } from "lucide-react"
 
 const ICON_MAP: Record<string, React.ElementType> = {
@@ -154,7 +154,8 @@ function SwipeableToast({
             className="shrink-0 opacity-60 cursor-pointer"
             onClick={handleBodyClick}
           >
-            <ChevronLeft className="w-4 h-4" />
+            {/* points toward the cart: right in English, left in Arabic */}
+            <ChevronRight className="w-4 h-4 rtl:rotate-180" />
           </div>
         )}
 

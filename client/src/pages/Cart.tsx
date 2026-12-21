@@ -270,7 +270,7 @@ export function CartContents({ mode, onNavigate }: { mode: "drawer" | "page"; on
     const maxStock = getItemMaxStock(item);
     const atMax = item.quantity >= maxStock;
     return (
-      <div key={idx} className={`flex items-center justify-between gap-2 ${grouped ? "" : "mt-auto pt-2"} ${grouped && soldOut ? "opacity-60" : ""}`} data-testid={`cart-size-row-${idx}`}>
+      <div key={idx} className={`flex flex-wrap items-center justify-between gap-x-2 gap-y-1 ${grouped ? "" : "mt-auto pt-2"} ${grouped && soldOut ? "opacity-60" : ""}`} data-testid={`cart-size-row-${idx}`}>
         {item.size ? <SizeSelect product={item.product} color={item.color} size={item.size} isAr={isAr} onChange={(next) => changeSize(item, next)} testId={`select-size-${idx}`} /> : grouped ? <span className="text-[12.5px] text-muted-foreground">—</span> : null}
                 {soldOut ? (
                   <span className="text-xs font-semibold text-red-600">{isAr ? "نفذ من المخزون" : "Sold out"}</span>
@@ -285,9 +285,10 @@ export function CartContents({ mode, onNavigate }: { mode: "drawer" | "page"; on
                     </button>
                   </div>
                 )}
-                <p className="text-[15px] font-semibold">
-                  ₪{(price * item.quantity).toFixed(2)}
-                  {price < fullPrice && <s className="ms-1.5 text-[12px] font-normal text-muted-foreground">₪{(fullPrice * item.quantity).toFixed(2)}</s>}
+                {/* on a phone the price drops under the controls when the row is full, so nothing runs past the screen */}
+                <p className="ms-auto flex shrink-0 items-baseline gap-1.5 leading-tight sm:flex-col sm:items-end sm:gap-0 sm:text-end">
+                  <span className="whitespace-nowrap text-[15px] font-semibold">₪{(price * item.quantity).toFixed(2)}</span>
+                  {price < fullPrice && <s className="whitespace-nowrap text-[11.5px] font-normal text-muted-foreground">₪{(fullPrice * item.quantity).toFixed(2)}</s>}
                 </p>
                 {grouped && removeButton(item, idx)}
       </div>
@@ -409,7 +410,7 @@ export function CartContents({ mode, onNavigate }: { mode: "drawer" | "page"; on
     return (
       <>
         <div className="relative flex min-h-0 flex-1 flex-col">
-          <div ref={listRef} onScroll={checkMore} className="flex-1 overflow-y-auto px-4 pb-4 sm:px-5">
+          <div ref={listRef} onScroll={checkMore} className="flex-1 overflow-y-auto overflow-x-hidden px-4 pb-4 sm:px-5">
             <div className="pt-3 sm:pt-4">{offers}</div>
             {soldOutNote}
             {lines}
