@@ -211,27 +211,24 @@ html.admin-theme {
   transform-origin: center;
 }
 
-/* A calm hint for a wide button: still most of the time, a small side-to-side nudge every few
-   seconds (no tilt), so it draws the eye without looking frantic. */
-@keyframes nudge-soft {
-  0%, 14%, 100% { transform: translateX(0); }
-  3%  { transform: translateX(-2px); }
-  6%  { transform: translateX(2px); }
-  9%  { transform: translateX(-1px); }
-  12% { transform: translateX(1px); }
+/* The View details shake, sized for a wide button: the same wiggle as before but a smaller tilt
+   (a 5° tilt on a wide pill throws its ends up and down), then a short rest, over and over. */
+@keyframes shake-soft {
+  0%   { transform: translateX(0)    rotate(0deg);    }
+  6%   { transform: translateX(-2px) rotate(-2deg);   }
+  12%  { transform: translateX(2px)  rotate(2deg);    }
+  18%  { transform: translateX(-1px) rotate(-1.2deg); }
+  24%  { transform: translateX(1px)  rotate(1.2deg);  }
+  30%  { transform: translateX(0)    rotate(0deg);    }
+  100% { transform: translateX(0)    rotate(0deg);    }
 }
-.animate-nudge-soft {
-  animation: nudge-soft 5s ease-in-out 1.5s infinite;
+.animate-shake-soft {
+  animation: shake-soft 2.6s ease-in-out infinite;
+  transform-origin: center;
 }
-.animate-nudge-soft:hover,
-.animate-nudge-soft:focus-visible {
+.animate-shake-soft:hover,
+.animate-shake-soft:focus-visible {
   animation: none;
-}
-@media (prefers-reduced-motion: reduce) {
-  .animate-nudge-soft,
-  .animate-shake-hint {
-    animation: none;
-  }
 }
 
 .pt-navbar {
