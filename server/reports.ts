@@ -7,9 +7,11 @@
  *  • Sales    = money value of what was sold, AFTER discounts and AFTER
  *               returns/exchanges, shipping excluded.
  *               Website: only Delivered orders.  POS: every invoice.
- *  • Profit   = 50% of the PRODUCT PRICE × units sold (net of returned units).
- *               It is NOT derived from the sales amount.
- *  • Capital  = 50% of the PRODUCT PRICE × units currently in stock.
+ *  • Cost     = the product's own cost (what one piece really costs the shop, in
+ *               shekels: see shared/pricing.ts), or half its price when no cost is saved.
+ *  • Profit   = what the pieces sold for (after discounts, returns and exchanges)
+ *               − their cost.
+ *  • Capital  = cost × units currently in stock.
  *
  * Everything is computed here, in TypeScript, from the raw rows so that every
  * page shows numbers that add up to each other (category rows always sum to the
@@ -18,13 +20,21 @@
 import { db } from "./db";
 import { sql } from "drizzle-orm";
 import { storage } from "./storage";
+import { parseCostUsd, fullCostIls, estimatedCostIls } from "@shared/pricing";
 
 /* ─────────────────────────── constants & helpers ─────────────────────────── */
 
 /** Shop time zone — day/month boundaries are computed here, not in UTC. */
 export const REPORT_TZ = "Asia/Hebron";
-/** Cost of goods (and therefore capital + profit) as a share of product price. */
+/** Share of the price taken as the cost of a product with no cost saved. */
 export const COST_RATIO = 0.5;
+
+/** What one piece costs the shop in shekels: its saved cost, or half its price. */
+export function unitCostOf(p: { cost?: number | null; price?: number } | undefined, fallbackPrice = 0): number {
+  if (p?.cost != null && p.cost > 0) return p.cost;
+  const price = p?.price && p.price > 0 ? p.price : fallbackPrice;
+  return estimatedCostIls(price);
+}
 
 const ymdFormatter = new Intl.DateTimeFormat("en-CA", {
   timeZone: REPORT_TZ,
@@ -74,6 +84,8 @@ export interface ProductInfo {
   id: number;
   name: string;
   price: number;
+  /** The saved cost of one piece in shekels; null when none is saved (half the price is used). */
+  cost: number | null;
   categoryId: number | null;
   subcategoryId: number | null;
   stock: number;
@@ -257,11 +269,9 @@ export function buildDataset(raw: RawData): Dataset {
     const p = productById.get(productId);
     return { categoryId: p?.categoryId ?? 0, subcategoryId: p?.subcategoryId ?? null, listPrice: p?.price };
   };
-  const profitOf = (productId: number, qty: number, fallbackPrice: number) => {
-    const listPrice = productById.get(productId)?.price;
-    const base = listPrice && listPrice > 0 ? listPrice : fallbackPrice;
-    return qty * base * COST_RATIO;
-  };
+  // Profit of a line = what it sold for − what the pieces cost the shop.
+  const profitOf = (productId: number, qty: number, fallbackPrice: number, soldFor: number) =>
+    soldFor - qty * unitCostOf(productById.get(productId), fallbackPrice);
 
   /* ── website: Delivered orders ── */
   for (const o of raw.webOrders) {
@@ -283,7 +293,7 @@ export function buildDataset(raw: RawData): Dataset {
       const { categoryId, subcategoryId } = catOf(it.productId);
       const lg = it.price * it.qty;
       const ln = lg * factor;
-      const lp = profitOf(it.productId, it.qty, it.price);
+      const lp = profitOf(it.productId, it.qty, it.price, ln);
       lines.push({
         channel: "web", orderId: o.id, ymd, productId: it.productId, categoryId, subcategoryId,
         qty: it.qty, gross: lg, net: ln, profit: lp,
@@ -367,7 +377,7 @@ export function buildDataset(raw: RawData): Dataset {
       const { categoryId, subcategoryId } = catOf(it.productId);
       const lg = qty * it.price;
       const ln = lg * factor;
-      const lp = profitOf(it.productId, qty, it.price);
+      const lp = profitOf(it.productId, qty, it.price, ln);
       lines.push({
         channel: "pos", orderId: o.id, ymd, productId: it.productId, categoryId, subcategoryId,
         qty, gross: lg, net: ln, profit: lp,
@@ -386,7 +396,7 @@ export function buildDataset(raw: RawData): Dataset {
 
 async function loadRaw(): Promise<RawData> {
   const [prodRes, catRes, subRes, ordRes, itemRes, posOrders] = await Promise.all([
-    db.execute(sql`SELECT id, name, price, category_id, subcategory_id, stock_quantity, main_image, barcode FROM products`),
+    db.execute(sql`SELECT id, name, price, cost_price, category_id, subcategory_id, stock_quantity, main_image, barcode FROM products`),
     db.execute(sql`SELECT id, name, COALESCE(name_ar, name) AS name_ar, image FROM categories ORDER BY id`),
     db.execute(sql`SELECT id, category_id, name, COALESCE(name_ar, name) AS name_ar, is_active FROM subcategories ORDER BY name`),
     db.execute(sql`SELECT id, status, created_at, total_amount, shipping_cost, credit_used, payment_method, shipping_region, city FROM orders WHERE status <> 'Cancelled'`),
@@ -398,6 +408,7 @@ async function loadRaw(): Promise<RawData> {
     id: Number(r.id),
     name: String(r.name ?? ""),
     price: num(r.price),
+    cost: (() => { const c = parseCostUsd(r.cost_price); return c != null ? fullCostIls(c) : null; })(),
     categoryId: r.category_id == null ? null : Number(r.category_id),
     subcategoryId: r.subcategory_id == null ? null : Number(r.subcategory_id),
     stock: Math.max(0, Math.round(num(r.stock_quantity))),
@@ -670,12 +681,13 @@ export function buildOverview(ds: Dataset, month: string | null) {
 /* ──────────────────────── 2) Capital overview (all categories) ────────────── */
 
 function inventoryOf(products: ProductInfo[]) {
-  let productCount = 0, inStock = 0, outOfStock = 0, units = 0, sellingValue = 0, priceSum = 0, priced = 0;
+  let productCount = 0, inStock = 0, outOfStock = 0, units = 0, sellingValue = 0, priceSum = 0, priced = 0, capital = 0;
   for (const p of products) {
     productCount++;
     if (p.stock > 0) inStock++; else outOfStock++;
     units += p.stock;
     sellingValue += p.price * p.stock;
+    capital += unitCostOf(p) * p.stock;
     if (p.price > 0) { priceSum += p.price; priced++; }
   }
   return {
@@ -685,8 +697,8 @@ function inventoryOf(products: ProductInfo[]) {
     totalUnits: units,
     avgPrice: round2(priced > 0 ? priceSum / priced : 0),
     sellingValue: round2(sellingValue),
-    capital: round2(sellingValue * COST_RATIO),
-    expectedProfit: round2(sellingValue * (1 - COST_RATIO)),
+    capital: round2(capital),
+    expectedProfit: round2(sellingValue - capital),
   };
 }
 
@@ -755,7 +767,7 @@ export function buildCategoryDetail(ds: Dataset, categoryId: number, month: stri
     return {
       id: p.id, name: p.name, image: p.image, barcode: p.barcode, subcategoryId: p.subcategoryId,
       price: round2(p.price), stock: p.stock,
-      sellingValue: round2(p.price * p.stock), capital: round2(p.price * p.stock * COST_RATIO),
+      sellingValue: round2(p.price * p.stock), capital: round2(unitCostOf(p) * p.stock),
       webUnits: s?.web.units ?? 0, posUnits: s?.pos.units ?? 0,
       webSales: round2(s?.web.sales ?? 0), posSales: round2(s?.pos.sales ?? 0),
       soldUnits: units, sales: round2(sales), profit: round2(profit),

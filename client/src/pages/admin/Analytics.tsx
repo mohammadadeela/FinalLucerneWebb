@@ -242,7 +242,7 @@ export default function Analytics() {
   const profitCards = [
     { label: isAr ? "أرباح الموقع" : "Website Profit", value: fmt(data?.websiteProfit ?? 0), icon: Globe, color: "text-violet-600", bg: "bg-violet-50 dark:bg-violet-950/30" },
     { label: isAr ? "أرباح نقطة البيع" : "POS Profit", value: fmt(data?.posProfit ?? 0), icon: Monitor, color: "text-pink-600", bg: "bg-pink-50 dark:bg-pink-950/30" },
-    { label: isAr ? "إجمالي الأرباح (50% من سعر المنتج)" : "Total Profit (50% of product price)", value: fmt(data?.totalProfit ?? 0), icon: TrendingUp, color: "text-emerald-600", bg: "bg-emerald-50 dark:bg-emerald-950/30" },
+    { label: isAr ? "إجمالي الأرباح (البيع − التكلفة)" : "Total Profit (sales − cost)", value: fmt(data?.totalProfit ?? 0), icon: TrendingUp, color: "text-emerald-600", bg: "bg-emerald-50 dark:bg-emerald-950/30" },
   ];
 
   const paymentCards = [
