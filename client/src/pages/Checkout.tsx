@@ -1609,6 +1609,28 @@ export default function Checkout() {
                     ) : `₪${shippingCost.toFixed(2)}`}
                   </span>
                 </div>
+                {/* Everything the customer saves on this order (offers, code, bundle, delivery, points) */}
+                {totalSaved > 0.004 && (
+                  <div data-testid="row-checkout-total-saved">
+                    <div className="flex justify-between text-rose-600 dark:text-rose-400">
+                      <span className="flex items-center gap-1.5">
+                        <BadgePercent className="h-3.5 w-3.5" />
+                        {language === "ar" ? "إجمالي ما وفّرتيه" : "You save"}
+                      </span>
+                      <span className="ltr-num font-medium" data-testid="text-checkout-total-saved">₪{totalSaved.toFixed(2)}</span>
+                    </div>
+                    {savingParts.length > 1 && (
+                      <p className="mt-0.5 ps-5 text-[11px] text-muted-foreground">
+                        {savingParts.map((part, i) => (
+                          <span key={part.key}>
+                            {i > 0 && " · "}
+                            {language === "ar" ? part.ar : part.en} <span className="ltr-num">₪{part.amount.toFixed(2)}</span>
+                          </span>
+                        ))}
+                      </p>
+                    )}
+                  </div>
+                )}
                 {bundleDiscount > 0 && (
                   <div className="flex justify-between font-medium text-foreground" data-testid="row-bundle-discount">
                     <span>{language === "ar" ? `خصم الكمية (${offerSettings.bundlePercent}%)` : `Bundle discount (${offerSettings.bundlePercent}%)`}</span>
@@ -1907,33 +1929,6 @@ export default function Checkout() {
                 <span>{t.checkout.total}</span>
                 <span data-testid="text-checkout-total" className="ltr-num">₪{total.toFixed(2)}</span>
               </div>
-
-              {/* Everything the customer saves on this order, in one line, with where it came from */}
-              {totalSaved > 0.004 && (
-                <div
-                  className="mb-4 flex items-center gap-3 rounded-2xl border border-rose-200/80 bg-gradient-to-r from-rose-50 to-pink-50 px-3.5 py-3 dark:border-rose-900/60 dark:from-rose-950/30 dark:to-pink-950/20"
-                  data-testid="box-checkout-total-saved"
-                >
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-rose-500 text-white shadow-sm">
-                    <BadgePercent className="h-4.5 w-4.5" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="flex items-baseline justify-between gap-2 text-sm font-bold text-rose-700 dark:text-rose-300">
-                      <span>{language === "ar" ? "إجمالي ما وفّرتيه" : "You save in total"}</span>
-                      <span className="ltr-num text-base" data-testid="text-checkout-total-saved">₪{totalSaved.toFixed(2)}</span>
-                    </p>
-                    {savingParts.length > 1 && (
-                      <p className="mt-1 flex flex-wrap gap-x-2.5 gap-y-0.5 text-[11px] text-rose-700/75 dark:text-rose-300/75">
-                        {savingParts.map((part) => (
-                          <span key={part.key} className="whitespace-nowrap">
-                            {language === "ar" ? part.ar : part.en} <span className="ltr-num font-semibold">₪{part.amount.toFixed(2)}</span>
-                          </span>
-                        ))}
-                      </p>
-                    )}
-                  </div>
-                </div>
-              )}
 
               {loyaltyPointsEnabled && (() => {
                 const productsForPoints = Math.max(0, subtotal - discountAmount - creditApplied);
