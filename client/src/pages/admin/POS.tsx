@@ -6789,9 +6789,8 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                       {/* Every invoice and sale of this product (admins only). */}
                       <PosProductSales
                         key={`sales-${pickerProduct.id}`}
-                        productId={pickerProduct.id}
-                        productName={ar ? (pickerProduct as any).nameAr || pickerProduct.name : pName(pickerProduct)}
-                        productImage={getProductImage(pickerProduct, pickerColor)}
+                        product={pickerProduct}
+                        initialColor={pickerColor}
                         ar={ar}
                         onOpenInvoice={openInvoiceFromSales}
                       />
