@@ -10,7 +10,7 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
   PieChart, Pie, Cell,
 } from "recharts";
-import { TrendingUp, Globe, Monitor, RefreshCw, Calendar, ShoppingBag, CreditCard, Banknote, MapPin, Building2, Package, Warehouse, BarChart3, AlertTriangle, CheckCircle2, Wallet, ExternalLink } from "lucide-react";
+import { ChevronDown, TrendingUp, Globe, Monitor, RefreshCw, Calendar, ShoppingBag, CreditCard, Banknote, MapPin, Building2, Package, Warehouse, BarChart3, AlertTriangle, CheckCircle2, Wallet, ExternalLink } from "lucide-react";
 import { useSiteSettings, getShippingZones } from "@/hooks/use-site-settings";
 import { useCategories } from "@/hooks/use-categories";
 import { Link } from "wouter";
@@ -112,6 +112,8 @@ export default function Analytics() {
 
   const last12 = getLast12Months();
   const [selectedMonth, setSelectedMonth] = useState<string>("");
+  // the POS month-by-month table starts closed; a tap on its title opens it
+  const [posMonthsOpen, setPosMonthsOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<"sales" | "inventory">("sales");
 
   const { data: inventoryData, isLoading: inventoryLoading } = useQuery<any[]>({
@@ -510,14 +512,28 @@ export default function Analytics() {
       {/* POS month by month: cash, card and delivery orders */}
       {(data?.posMonthlyPayments?.length ?? 0) > 0 && (
         <div className="bg-card border border-border rounded-xl p-6 mb-6" data-testid="card-pos-monthly-payments">
-          <h2 className="text-lg font-semibold mb-1 flex items-center gap-2">
-            <Monitor className="w-5 h-5 text-pink-600" />
-            {isAr ? "نقطة البيع شهرياً" : "POS month by month"}
-          </h2>
-          <p className="text-sm text-muted-foreground mb-4">
-            {isAr ? "نقدي وبطاقة من البيع داخل المحل، وطلبات التوصيل لوحدها" : "Cash and card from sales in the shop, and delivery orders on their own"}
-          </p>
-          <div className="overflow-x-auto">
+          <button
+            type="button"
+            onClick={() => setPosMonthsOpen((v) => !v)}
+            aria-expanded={posMonthsOpen}
+            className="w-full flex items-start justify-between gap-3 text-start"
+            data-testid="button-toggle-pos-monthly"
+          >
+            <span>
+              <span className="text-lg font-semibold mb-1 flex items-center gap-2">
+                <Monitor className="w-5 h-5 text-pink-600" />
+                {isAr ? "نقطة البيع شهرياً" : "POS month by month"}
+                <span className="text-xs font-normal text-muted-foreground">
+                  ({data!.posMonthlyPayments!.length} {isAr ? (data!.posMonthlyPayments!.length === 1 ? "شهر" : "أشهر") : data!.posMonthlyPayments!.length === 1 ? "month" : "months"})
+                </span>
+              </span>
+              <span className="block text-sm text-muted-foreground">
+                {isAr ? "نقدي وبطاقة من البيع داخل المحل، وطلبات التوصيل لوحدها" : "Cash and card from sales in the shop, and delivery orders on their own"}
+              </span>
+            </span>
+            <ChevronDown className={`mt-1 w-5 h-5 shrink-0 text-muted-foreground transition-transform duration-200 ${posMonthsOpen ? "rotate-180" : ""}`} />
+          </button>
+          {posMonthsOpen && <div className="overflow-x-auto mt-4">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-border">
@@ -547,7 +563,7 @@ export default function Analytics() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </div>}
         </div>
       )}
 

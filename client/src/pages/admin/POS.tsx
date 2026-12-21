@@ -1340,8 +1340,8 @@ interface PosInvoicesColumnProps {
   icon: React.ReactNode;
   orders: any[];
   testIdPrefix: string;
-  paymentFilter: "all" | "cash" | "card" | "split";
-  onPaymentFilterChange: (v: "all" | "cash" | "card" | "split") => void;
+  paymentFilter: "all" | "cash" | "card" | "split" | "delivery";
+  onPaymentFilterChange: (v: "all" | "cash" | "card" | "split" | "delivery") => void;
   selectedOrderIds: Set<number>;
   toggleOrderSelected: (id: number) => void;
   setSelectedOrderIds: (updater: (prev: Set<number>) => Set<number>) => void;
@@ -1443,6 +1443,8 @@ function PosInvoicesColumn({
   };
   const visibleOrders = orders.filter((o: any) => {
     if (paymentFilter === "all") return true;
+    // delivery: the sales sent out from the page (marked delivery on the POS), whatever they were paid with
+    if (paymentFilter === "delivery") return (o.saleChannel ?? o.sale_channel) === "delivery";
     const method = o.payment_method || o.paymentMethod || "cash";
     return method === paymentFilter;
   });
@@ -1533,7 +1535,7 @@ function PosInvoicesColumn({
               </button>
             </>
           )}
-          {(["all", "cash", "card", "split"] as const).map((f) => (
+          {(["all", "cash", "card", "split", "delivery"] as const).map((f) => (
             <button
               key={f}
               onClick={() => onPaymentFilterChange(f)}
@@ -1546,6 +1548,8 @@ function PosInvoicesColumn({
                 <CreditCard className="w-2.5 h-2.5" />
               ) : f === "split" ? (
                 <Split className="w-2.5 h-2.5" />
+              ) : f === "delivery" ? (
+                <Truck className="w-2.5 h-2.5" />
               ) : (
                 <Filter className="w-2.5 h-2.5" />
               )}
@@ -1561,9 +1565,13 @@ function PosInvoicesColumn({
                     ? ar
                       ? "بطاقة"
                       : "Card"
-                    : ar
-                      ? "مختلط"
-                      : "Split"}
+                    : f === "delivery"
+                      ? ar
+                        ? "توصيل"
+                        : "Delivery"
+                      : ar
+                        ? "مختلط"
+                        : "Split"}
             </button>
           ))}
         </div>
@@ -4976,6 +4984,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
 
   // The POS month by month: cash and card taken in the shop, and the delivery orders (paid to
   // the courier) on their own, so the three add up to the month's total. Newest month first.
+  const [monthsOpen, setMonthsOpen] = useState(false);
   const posMonthlyRows = useMemo(() => {
     const months = new Map<string, { cash: number; card: number; delivery: number; deliveryOrders: number }>();
     for (const o of posOrders as any[]) {
@@ -5053,13 +5062,13 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
   );
 
   const [allPaymentFilter, setAllPaymentFilter] = useState<
-    "all" | "cash" | "card" | "split"
+    "all" | "cash" | "card" | "split" | "delivery"
   >("all");
   const [shoesPaymentFilter, setShoesPaymentFilter] = useState<
-    "all" | "cash" | "card" | "split"
+    "all" | "cash" | "card" | "split" | "delivery"
   >("all");
   const [otherPaymentFilter, setOtherPaymentFilter] = useState<
-    "all" | "cash" | "card" | "split"
+    "all" | "cash" | "card" | "split" | "delivery"
   >("all");
   // Which per-register invoices the admin is currently looking at — the
   // shoes and "everything else" registers now share one list, switched
@@ -5551,13 +5560,23 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
               those as two separate physical registers. */}
           {posMonthlyRows.length > 0 && (
             <div className="border border-border rounded-xl overflow-hidden" data-testid="pos-monthly-payments">
-              <div className="px-4 py-3 border-b border-border bg-muted/30">
-                <h3 className="font-semibold text-sm flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setMonthsOpen((v) => !v)}
+                aria-expanded={monthsOpen}
+                className={`w-full px-4 py-3 bg-muted/30 hover:bg-muted/50 transition-colors flex items-center justify-between gap-3 text-start ${monthsOpen ? "border-b border-border" : ""}`}
+                data-testid="button-toggle-pos-monthly"
+              >
+                <span className="font-semibold text-sm flex items-center gap-2">
                   <CalendarDays className="w-4 h-4" />
                   {ar ? "كل شهر: نقدي، بطاقة وطلبات التوصيل" : "Each month: cash, card and delivery orders"}
-                </h3>
-              </div>
-              <div className="overflow-x-auto">
+                  <span className="text-xs font-normal text-muted-foreground">
+                    ({posMonthlyRows.length} {ar ? (posMonthlyRows.length === 1 ? "شهر" : "أشهر") : posMonthlyRows.length === 1 ? "month" : "months"})
+                  </span>
+                </span>
+                <ChevronDown className={`w-4 h-4 shrink-0 text-muted-foreground transition-transform duration-200 ${monthsOpen ? "rotate-180" : ""}`} />
+              </button>
+              {monthsOpen && <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-border text-xs text-muted-foreground">
@@ -5593,7 +5612,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </div>}
             </div>
           )}
 
