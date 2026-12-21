@@ -69,20 +69,20 @@ export function PhoneCountrySelect({
 
   return (
     <>
-      {/* Trigger button — in the shop's own colours (the theme's soft tint and accent) */}
+      {/* Trigger button — the page's dark plum, the same colour as the picked row in the list */}
       <button
         ref={btnRef}
         type="button"
         onClick={() => open ? setOpen(false) : openDropdown()}
         className={`
           flex items-center gap-2 ${height} shrink-0
-          bg-secondary text-foreground
+          bg-foreground text-background
           border-0 border-e border-border
           px-3.5 text-sm font-semibold
           rounded-s-md
           cursor-pointer select-none
-          transition-colors duration-150
-          hover:bg-primary/10
+          transition-opacity duration-150
+          hover:opacity-80
           focus:outline-none focus-visible:ring-2 focus-visible:ring-ring
         `}
         aria-haspopup="listbox"
@@ -92,7 +92,7 @@ export function PhoneCountrySelect({
         <span className="text-lg leading-none">{selected.flag}</span>
         <span className="tabular-nums tracking-wide">{selected.code}</span>
         <ChevronDown
-          className={`w-3.5 h-3.5 text-primary transition-transform duration-200 ${open ? "rotate-180" : ""}`}
+          className={`w-3.5 h-3.5 opacity-70 transition-transform duration-200 ${open ? "rotate-180" : ""}`}
         />
       </button>
 
@@ -127,7 +127,7 @@ export function PhoneCountrySelect({
                   flex items-center gap-3 w-full px-4 py-3 text-sm text-start
                   transition-colors duration-100
                   ${isSelected
-                    ? "bg-primary/10 text-foreground"
+                    ? "bg-foreground text-background"
                     : "hover:bg-secondary text-foreground"
                   }
                   ${i < PHONE_COUNTRIES.length - 1 && !isSelected ? "border-b border-border/60" : ""}
@@ -136,12 +136,12 @@ export function PhoneCountrySelect({
                 <span className="text-2xl leading-none">{c.flag}</span>
                 <div className="flex flex-col min-w-0 flex-1">
                   <span className="font-bold text-[13px] leading-tight">{c.code}</span>
-                  <span className="text-[11px] leading-tight mt-0.5 text-muted-foreground">
+                  <span className={`text-[11px] leading-tight mt-0.5 ${isSelected ? "opacity-70" : "text-muted-foreground"}`}>
                     {c.label}
                   </span>
                 </div>
                 {isSelected && (
-                  <div className="w-5 h-5 rounded-full bg-primary text-primary-foreground flex items-center justify-center shrink-0">
+                  <div className="w-5 h-5 rounded-full bg-background/20 flex items-center justify-center shrink-0">
                     <Check className="w-3 h-3" />
                   </div>
                 )}
