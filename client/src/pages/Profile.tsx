@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useLocation, Link, useSearch } from "wouter";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
@@ -6,7 +6,7 @@ import OrderTracker from "@/components/orders/OrderTracker";
 import { useAuth, useLogout } from "@/hooks/use-auth";
 import { useMyOrders, useOrder } from "@/hooks/use-orders";
 import { useProducts } from "@/hooks/use-products";
-import { Button, type ButtonProps } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { LayoutDashboard, Info, Package, User, LogOut, ExternalLink, Clock, Truck, PackageCheck, XCircle, CheckCircle2, Search, X, Eye, Gift, Shield, ArrowLeft, ArrowRight, Mail, Phone, Settings, ArrowLeftRight, Store, Coins, Wallet, Sparkles } from "lucide-react";
@@ -24,29 +24,6 @@ import { getOrderItemImage, isPlaceholderEmail } from "@/lib/utils";
 import { ProductCard } from "@/components/ui/ProductCard";
 import { ProductThumb } from "@/components/ui/ProductThumb";
 
-
-// The Find my size pill on the product page is about this wide; its shake is the one to match.
-const FIND_MY_SIZE_WIDTH = 120;
-
-// A Button that shakes the way Find my size does: same speed, and the tilt scaled to its width
-// so a wide button moves as much as that pill, not more. Looks exactly like a normal Button.
-function ShakeLikeFindMySize(props: ButtonProps) {
-  const ref = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const fit = () => {
-      const w = el.offsetWidth;
-      if (w > 0) el.style.setProperty("--shake-k", String(Math.min(1, FIND_MY_SIZE_WIDTH / w)));
-    };
-    fit();
-    if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(fit);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  return <Button ref={ref} {...props} />;
-}
 
 export default function Profile() {
   const { data: user, isLoading } = useAuth();
@@ -690,9 +667,9 @@ export default function Profile() {
                         <div className="flex flex-wrap gap-2 text-[11px] uppercase tracking-[0.2em] text-muted-foreground">
                           <span className="rounded-full bg-background px-3 py-1.5">{language === "ar" ? "طلب اونلاين" : "Online Order"}</span>
                         </div>
-                        <ShakeLikeFindMySize variant="ghost" size="sm" className="h-11 !rounded-full border border-border/70 px-4 text-xs font-semibold uppercase tracking-[0.18em] hover:bg-background sm:min-w-[170px] animate-shake-hint-wide" onClick={() => { setSelectedOrderId(order.id); setShowDetails(true); }} data-testid={`button-view-details-${order.id}`}>
+                        <Button variant="ghost" size="sm" className="h-11 !rounded-full border border-border/70 px-4 text-xs font-semibold uppercase tracking-[0.18em] hover:bg-background sm:min-w-[170px] animate-shake-hint" onClick={() => { setSelectedOrderId(order.id); setShowDetails(true); }} data-testid={`button-view-details-${order.id}`}>
                           {t.profile.viewDetails} <ExternalLink className="w-3 h-3 ms-2" />
-                        </ShakeLikeFindMySize>
+                        </Button>
                       </div>
                     </div>
                   ))}
