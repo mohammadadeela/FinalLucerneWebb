@@ -93,7 +93,6 @@ import { isProductNumber, productNumberFirst, typedProductNumber } from "@/lib/p
 import { registerPosServiceWorker } from "@/lib/pos-sw";
 import { describePrintFailure } from "@/lib/print-errors";
 import { useSiteSettings, getShippingZones } from "@/hooks/use-site-settings";
-import { DeliveryAreaPicker, InvoiceDeliveryArea } from "@/components/pos/DeliveryArea";
 import { normalizeText } from "@/lib/smartSearch";
 
 /* ── POS product image with blur-up placeholder (same pattern as home page) */
@@ -1991,7 +1990,6 @@ export default function POS() {
   const [invoiceQuery, setInvoiceQuery] = useState("");
   const [invoiceSearchFocused, setInvoiceSearchFocused] = useState(false);
   const deliveryZones = useMemo(() => getShippingZones(siteSettings as any), [siteSettings]);
-  const deliveryAreaMissing = isDelivery && (!deliveryRegion || !deliveryCity.trim());
   const [showDiscount, setShowDiscount] = useState(false);
 
   /* Refs */
@@ -4162,10 +4160,6 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
     const cashAmt = delivery ? cartTotal : cashAmtEntered;
     const changeAmount = delivery ? 0 : changeEntered;
     if (cart.length === 0 || !paymentMethod) return;
-    if (delivery && (!deliveryRegion || !deliveryCity.trim())) {
-      toast({ title: ar ? "اختاري منطقة التوصيل والمدينة أولاً" : "Choose the delivery zone and city first", variant: "destructive" });
-      return;
-    }
     if (paymentMethod === "cash" && cashAmt < cartTotal) {
       toast({
         title: ar ? "المبلغ المدفوع أقل من الإجمالي" : "Insufficient amount",
@@ -6634,19 +6628,9 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                 {/* Payment buttons */}
                 {isDelivery ? (
                   <div className="space-y-2 pt-1">
-                    <DeliveryAreaPicker
-                      zones={deliveryZones}
-                      region={deliveryRegion}
-                      city={deliveryCity}
-                      customer={deliveryCustomer}
-                      onRegion={setDeliveryRegion}
-                      onCity={setDeliveryCity}
-                      onCustomer={setDeliveryCustomer}
-                      ar={ar}
-                    />
                     <button
                       onClick={completeSale}
-                      disabled={completing || deliveryAreaMissing}
+                      disabled={completing}
                       className="w-full h-16 bg-foreground text-background hover:bg-foreground/90 disabled:opacity-40 disabled:cursor-not-allowed font-bold text-lg flex items-center justify-center gap-2 rounded-xl transition-all active:scale-[0.99]"
                       data-testid="button-confirm-delivery"
                     >
@@ -6654,9 +6638,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                       {ar ? "تسجيل طلب التوصيل" : "Save delivery order"}
                     </button>
                     <p className="text-center text-xs text-muted-foreground">
-                      {deliveryAreaMissing
-                        ? ar ? "اختاري منطقة التوصيل والمدينة لتسجيل الطلب." : "Choose the delivery zone and city to save the order."
-                        : ar ? "بدون إدخال مبلغ وبدون طباعة فاتورة. المخزون يُخصم مباشرة." : "No amount to enter and no receipt printed. Stock is taken off right away."}
+                      {ar ? "بدون إدخال مبلغ وبدون طباعة فاتورة. المخزون يُخصم مباشرة." : "No amount to enter and no receipt printed. Stock is taken off right away."}
                     </p>
                   </div>
                 ) : paymentMethod === null ? (
@@ -7382,19 +7364,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
               </button>
             </div>
             <div className="max-h-[420px] overflow-y-auto">
-              {(expandedOrder.saleChannel ?? expandedOrder.sale_channel) === "delivery" && (
-                <InvoiceDeliveryArea
-                  order={expandedOrder}
-                  zones={deliveryZones}
-                  ar={ar}
-                  canEdit={Number.isInteger(Number(expandedOrder.id))}
-                  onSaved={(area) => {
-                    setExpandedOrder((prev: any) => (prev && prev.id === expandedOrder.id ? { ...prev, ...area } : prev));
-                    qc.invalidateQueries({ queryKey: ["/api/pos/orders"] });
-                    qc.invalidateQueries({ queryKey: ["/api/admin/analytics"] });
-                  }}
-                />
-              )}
+              {/* (A delivery sale is saved as it was before: no area to fill in.) */}
               {Array.isArray(expandedOrder.exchangeHistory) && expandedOrder.exchangeHistory.length > 0 && (
                 <div className="m-4 mb-2 rounded-xl border border-amber-200 bg-amber-50/60 dark:bg-amber-950/15 p-2.5" data-testid="invoice-exchange-history-detail">
                   <div className="flex items-center justify-between gap-2 mb-2">
