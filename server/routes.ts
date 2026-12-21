@@ -33,7 +33,8 @@ import { shopData, warmLucy } from "./chatbot/data";
 import { protectForShopper } from "./mediaProtect";
 import { registerAiStudioRoutes } from "./aiStudioRoutes";
 import { registerTranslationRoutes, storeLanguageMiddleware } from "./translations";
-import { SITE_URL } from "./seo";
+import { registerVisitorRoutes } from "./visitors";
+import { SITE_URL, loadSeoContext, buildSitemap, buildRobotsTxt, buildLlmsTxt, buildLlmsFullTxt, type SeoContext } from "./seo";
 import { buildProductSales } from "./productSales";
 import { getDataset, buildAnalyticsResponse, buildInventoryResponse, buildCategoryReportResponse, parseMonthParam, localYmd } from "./reports";
 import { getEnvEmployees } from "./staff-env";
@@ -778,34 +779,15 @@ export async function registerRoutes(
   registerCartSuggestionRoutes(app);
   registerProductPhotoExportRoutes(app);
   registerSocialImageRoutes(app);
+  registerVisitorRoutes(app);
 
-  // ── SEO: sitemap.xml + robots.txt ────────────────────────────────────────
-  // Dynamically generated so new products/categories are picked up
-  // automatically without a manual re-deploy or a static file to maintain.
+  // ── SEO + AI assistants: sitemap.xml, robots.txt, llms.txt ───────────────
+  // Generated from the live catalogue and settings (see server/seo.ts), so new
+  // products, prices and delivery fees are picked up without a re-deploy.
   app.get("/sitemap.xml", async (_req, res) => {
     try {
-      const [products, categories] = await Promise.all([
-        storage.getProducts(),
-        storage.getCategories(),
-      ]);
-      const staticUrls = [
-        "",
-        "/shop",
-        "/faq",
-        "/contact",
-        "/shipping-returns",
-        "/our-location",
-      ];
-      const urls: string[] = [
-        ...staticUrls.map((p) => `${SITE_URL}${p}`),
-        ...categories.map((c) => `${SITE_URL}/category/${c.slug}`),
-        ...products.map((p) => `${SITE_URL}/product/${p.id}`),
-      ];
-      const body = `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${urls.map((u) => `  <url><loc>${u}</loc></url>`).join("\n")}
-</urlset>`;
-      res.setHeader("Content-Type", "application/xml");
+      const body = buildSitemap(await loadSeoContext());
+      res.setHeader("Content-Type", "application/xml; charset=utf-8");
       res.setHeader("Cache-Control", "public, max-age=3600");
       res.send(body);
     } catch (err) {
@@ -815,18 +797,25 @@ ${urls.map((u) => `  <url><loc>${u}</loc></url>`).join("\n")}
   });
 
   app.get("/robots.txt", (_req, res) => {
-    res.setHeader("Content-Type", "text/plain");
-    res.send(`User-agent: *
-Allow: /
-Disallow: /admin
-Disallow: /profile
-Disallow: /cart
-Disallow: /checkout
-Disallow: /copy-code
-
-Sitemap: ${SITE_URL}/sitemap.xml
-`);
+    res.setHeader("Content-Type", "text/plain; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=3600");
+    res.send(buildRobotsTxt());
   });
+
+  // The shop described in plain text for AI assistants (ChatGPT, Perplexity, Claude, Gemini…).
+  const sendLlms = (build: (ctx: SeoContext) => string) => async (_req: any, res: any) => {
+    try {
+      const body = build(await loadSeoContext());
+      res.setHeader("Content-Type", "text/plain; charset=utf-8");
+      res.setHeader("Cache-Control", "public, max-age=1800");
+      res.send(body);
+    } catch (err) {
+      console.error("[llms] Failed to generate:", err);
+      res.status(500).send("");
+    }
+  };
+  app.get("/llms.txt", sendLlms(buildLlmsTxt));
+  app.get("/llms-full.txt", sendLlms(buildLlmsFullTxt));
 
   // ── Direct Cloudflare R2 uploads for the admin Bulk Upload tab ──────────
   // Do not silently fall back to local VPS storage or Cloudinary: this UI

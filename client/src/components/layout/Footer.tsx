@@ -18,8 +18,11 @@ export function Footer() {
             <h2 className="font-display text-xl sm:text-2xl tracking-widest font-semibold uppercase mb-4 sm:mb-6 text-background" data-testid="text-footer-logo">
               Lucerne Boutique
             </h2>
-            <p className="text-background/55 text-sm leading-relaxed mb-6 sm:mb-8 max-w-sm" data-testid="text-footer-description">
+            <p className="text-background/55 text-sm leading-relaxed mb-2 max-w-sm" data-testid="text-footer-description">
               {t.footer.description}
+            </p>
+            <p className="text-background/40 text-xs leading-relaxed mb-6 sm:mb-8 max-w-sm" data-testid="text-footer-location">
+              <Link href="/our-location" className="hover:text-background/70 transition-colors duration-200">{t.footer.locationLine}</Link>
             </p>
             <div className="flex items-center gap-4">
               <span className="text-xs font-semibold uppercase tracking-widest text-background/70">{t.footer.followUs}</span>

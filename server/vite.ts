@@ -5,7 +5,7 @@ import viteConfig from "../vite.config";
 import fs from "fs";
 import path from "path";
 import { nanoid } from "nanoid";
-import { injectMetaTags, buildProductPageMeta } from "./seo";
+import { renderSeoPage } from "./seo";
 
 const viteLogger = createLogger();
 
@@ -50,15 +50,9 @@ export async function setupVite(server: Server, app: Express) {
         `src="/src/main.tsx?v=${nanoid()}"`,
       );
       const page = await vite.transformIndexHtml(url, template);
-      const productMatch = url.match(/^\/product\/(\d+)/);
-      if (productMatch) {
-        const meta = await buildProductPageMeta(productMatch[1]).catch(() => null);
-        if (meta) {
-          res.status(200).set({ "Content-Type": "text/html" }).end(injectMetaTags(page, meta));
-          return;
-        }
-      }
-      res.status(200).set({ "Content-Type": "text/html" }).end(page);
+      const pagePath = url.split("?")[0];
+      const html = await renderSeoPage(page, pagePath, req.query as Record<string, any>);
+      res.status(200).set({ "Content-Type": "text/html" }).end(html);
     } catch (e) {
       vite.ssrFixStacktrace(e as Error);
       next(e);

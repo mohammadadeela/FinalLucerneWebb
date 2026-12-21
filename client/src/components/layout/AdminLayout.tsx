@@ -3,6 +3,7 @@ import {
   LayoutDashboard, Package, ShoppingCart, Users, LogOut, ArrowLeft, ArrowRight,
   ImageIcon, Receipt, TicketPercent, FolderTree, BarChart2, ExternalLink, Database,
   Menu, X, ArrowLeftRight, Globe,
+  Radar,
 } from "lucide-react";
 import { useAuth, useLogout } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
@@ -76,6 +77,7 @@ export function AdminLayout({
     ...(reportsPageEnabled
       ? [
           { label: language === "ar" ? "تقرير المبيعات" : "Sales Analytics", href: "/admin/analytics", icon: BarChart2 },
+          { label: language === "ar" ? "الزوار" : "Visitors", href: "/admin/visitors", icon: Radar },
           { label: language === "ar" ? "قاعدة البيانات" : "Database", href: "/admin/database", icon: Database },
         ]
       : []),

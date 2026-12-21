@@ -31,6 +31,7 @@ import DismissTarget, { useFloatingWidgets, closeInstagramForSession } from "@/c
 import { useDraggableWidget } from "@/hooks/use-draggable-widget";
 import { ButterflyIntro } from "@/components/intro/ButterflyIntro";
 import { returnScrollY, restoreWindowScroll } from "@/lib/navigationMemory";
+import { trackVisit } from "@/lib/visitTracking";
 
 import Home from "@/pages/Home";
 import AdminDashboard from "@/pages/admin/Dashboard";
@@ -44,6 +45,7 @@ import AdminDatabase from "@/pages/admin/Database";
 import AdminDiscountCodes from "@/pages/admin/DiscountCodes";
 import AdminCategories from "@/pages/admin/Categories";
 import AdminAnalytics from "@/pages/admin/Analytics";
+import AdminVisitors from "@/pages/admin/Visitors";
 import AdminCategoryReports from "@/pages/admin/CategoryReports";
 import AdminCategoryReportDetail from "@/pages/admin/CategoryReportDetail";
 import AdminExchanges from "@/pages/admin/Exchanges";
@@ -186,6 +188,13 @@ function ScrollToTop() {
     const frame = window.requestAnimationFrame(resetScroll);
     return () => window.cancelAnimationFrame(frame);
   }, [location]);
+  return null;
+}
+
+/* Counts real shop visits and where they came from (admin → Visitors). */
+function VisitTracker() {
+  const [location] = useLocation();
+  useEffect(() => { trackVisit(location); }, [location]);
   return null;
 }
 
@@ -333,6 +342,7 @@ function Router() {
         <Route path="/admin/discount-codes" component={AdminDiscountCodes} />
         <Route path="/admin/categories" component={AdminCategories} />
         <Route path="/admin/analytics" component={AdminAnalytics} />
+        <Route path="/admin/visitors" component={AdminVisitors} />
         <Route path="/admin/reports/categories/:id" component={AdminCategoryReportDetail} />
         <Route path="/admin/reports/categories" component={AdminCategoryReports} />
         <Route path="/admin/exchanges" component={AdminExchanges} />
@@ -378,6 +388,7 @@ function App() {
           <PageScaleController />
           <ScrollToTop />
           <ThemeController />
+          <VisitTracker />
           <SessionWatcher />
           <AbandonedCartReminder />
           <ProductImagePreloader />

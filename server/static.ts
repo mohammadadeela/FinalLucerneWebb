@@ -1,7 +1,7 @@
 import express, { type Express } from "express";
 import fs from "fs";
 import path from "path";
-import { injectMetaTags, buildProductPageMeta } from "./seo";
+import { renderSeoPage } from "./seo";
 
 export function serveStatic(app: Express) {
   const distPath = path.resolve(__dirname, "public");
@@ -11,22 +11,35 @@ export function serveStatic(app: Express) {
     );
   }
 
-  // ── Product pages: inject real <title>/description/og:image/JSON-LD ──────
-  // Social crawlers (WhatsApp, Facebook, Twitter) and search engines read the
-  // raw HTML response and don't run the SPA's JavaScript, so this has to
-  // happen server-side before the file is sent — see server/seo.ts.
-  app.get("/product/:id", async (req, res, next) => {
+  // ── Every shop page: its own title, description, structured data and a plain-HTML
+  // copy of its content ──────────────────────────────────────────────────────────
+  // Search engines' first pass, AI assistants (ChatGPT, Perplexity, Claude, Gemini) and
+  // link previews (WhatsApp, Facebook) read the raw HTML and don't run the app's
+  // JavaScript, so this has to happen server-side before the file is sent — see server/seo.ts.
+  const indexFile = path.resolve(distPath, "index.html");
+  let template: { mtimeMs: number; html: string } | null = null;
+  const readTemplate = async (): Promise<string> => {
+    const stat = await fs.promises.stat(indexFile);
+    if (!template || template.mtimeMs !== stat.mtimeMs) {
+      template = { mtimeMs: stat.mtimeMs, html: await fs.promises.readFile(indexFile, "utf-8") };
+    }
+    return template.html;
+  };
+  const sendPage = async (req: express.Request, res: express.Response, next: express.NextFunction) => {
     try {
-      const meta = await buildProductPageMeta(req.params.id);
-      if (!meta) return next(); // unknown product id — fall through to the plain SPA shell
-      const template = await fs.promises.readFile(path.resolve(distPath, "index.html"), "utf-8");
-      res.setHeader("Content-Type", "text/html");
+      const html = await renderSeoPage(await readTemplate(), req.path, req.query as Record<string, any>);
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
       res.setHeader("Cache-Control", "no-cache, must-revalidate");
-      res.send(injectMetaTags(template, meta));
+      res.send(html);
     } catch (err) {
-      console.error("[seo] Failed to render product meta tags:", err);
+      console.error("[seo] Failed to render page:", err);
       next(); // fall back to the default index.html rather than erroring the page
     }
+  };
+  // Addresses without a file extension are pages of the app (files fall through to express.static).
+  app.get("/{*path}", (req, res, next) => {
+    if (path.extname(req.path) || req.path.startsWith("/api/") || req.path.startsWith("/pm/")) return next();
+    return sendPage(req, res, next);
   });
 
   // Long-term cache for hashed/fingerprinted bundles in /assets, no cache for HTML

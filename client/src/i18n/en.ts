@@ -412,6 +412,7 @@ export const en = {
 
   footer: {
     description: "Dress like no one, delivered straight to your door.",
+    locationLine: "Ramallah, Palestine · Delivery to the West Bank, Jerusalem and the Interior",
     shop: "Shop",
     allProducts: "All Products",
     newArrivals: "New Arrivals",
