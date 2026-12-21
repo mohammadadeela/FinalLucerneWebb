@@ -4991,7 +4991,12 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
     }, 250);
   };
   // Profit is the admin's: same rule as the sales report, worked out on the server.
-  const { data: posProfit } = useQuery<{ today: number; monthly: Record<string, number> }>({
+  const { data: posProfit } = useQuery<{
+    today: number;
+    monthly: Record<string, number>;
+    monthlyShoes?: Record<string, number>;
+    monthlyOther?: Record<string, number>;
+  }>({
     queryKey: ["/api/admin/pos-profit", posOrders.length],
     queryFn: async () => {
       const res = await fetch("/api/admin/pos-profit?refresh=1", { credentials: "include" });
@@ -5077,6 +5082,44 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
     () => filteredOrders.filter((o: any) => isOtherCategoriesOrder(o)),
     [filteredOrders, isOtherCategoriesOrder],
   );
+
+  // The monthly table can be narrowed to one register: shoes alone, or every other category
+  // alone. An invoice with pieces from both gives each register its own share of the money,
+  // the same way the two invoice lists do.
+  const [monthsScope, setMonthsScope] = useState<"all" | "shoes" | "other">("all");
+  const posMonthlyShownRows = useMemo(() => {
+    if (monthsScope === "all") return posMonthlyRows;
+    const months = new Map<string, { cash: number; card: number; delivery: number; deliveryOrders: number }>();
+    for (const o of posOrders as any[]) {
+      const hasShoes = orderHasShoeItems(o, shoeCategoryIds, productCategoryById);
+      // an invoice with no pieces listed goes with "other", the same place its money goes
+      const inScope = monthsScope === "shoes" ? hasShoes : !hasShoes || orderHasNonShoeItems(o, shoeCategoryIds, productCategoryById);
+      if (!inScope) continue;
+      const raw = o.createdAt || o.created_at;
+      const when = raw ? new Date(raw) : null;
+      if (!when || Number.isNaN(when.getTime())) continue;
+      const key = format(when, "yyyy-MM");
+      const row = months.get(key) ?? { cash: 0, card: 0, delivery: 0, deliveryOrders: 0 };
+      const amount = getPosOrderScopedRevenue(o, monthsScope, shoeCategoryIds, productCategoryById);
+      if ((o.saleChannel ?? o.sale_channel) === "delivery") {
+        row.delivery += amount;
+        row.deliveryOrders += 1;
+      } else {
+        const paid = getPosOrderPaymentSplit(o);
+        const share = amount / Math.max(getPosOrderTotal(o), 0.01);
+        row.cash += paid.cash * share;
+        row.card += paid.card * share;
+      }
+      months.set(key, row);
+    }
+    // the same months as the full table, so a month with nothing in this register shows zeros
+    return posMonthlyRows.map((m) => {
+      const row = months.get(m.month) ?? { cash: 0, card: 0, delivery: 0, deliveryOrders: 0 };
+      return { month: m.month, ...row, total: row.cash + row.card + row.delivery };
+    });
+  }, [monthsScope, posMonthlyRows, posOrders, shoeCategoryIds, productCategoryById]);
+  const posMonthlyProfit =
+    monthsScope === "shoes" ? posProfit?.monthlyShoes : monthsScope === "other" ? posProfit?.monthlyOther : posProfit?.monthly;
 
   const [allPaymentFilter, setAllPaymentFilter] = useState<
     "all" | "cash" | "card" | "split" | "delivery"
@@ -5585,22 +5628,66 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
               those as two separate physical registers. */}
           {posMonthlyRows.length > 0 && (
             <div className="border border-border rounded-xl overflow-hidden" data-testid="pos-monthly-payments">
-              <button
-                type="button"
-                onClick={() => setMonthsOpen((v) => !v)}
-                aria-expanded={monthsOpen}
-                className={`w-full px-4 py-3 bg-muted/30 hover:bg-muted/50 transition-colors flex items-center justify-between gap-3 text-start ${monthsOpen ? "border-b border-border" : ""}`}
-                data-testid="button-toggle-pos-monthly"
-              >
-                <span className="font-semibold text-sm flex items-center gap-2">
-                  <CalendarDays className="w-4 h-4" />
-                  {ar ? "كل شهر: نقدي، بطاقة، طلبات التوصيل والربح" : "Each month: cash, card, delivery orders and profit"}
-                  <span className="text-xs font-normal text-muted-foreground">
-                    ({posMonthlyRows.length} {ar ? (posMonthlyRows.length === 1 ? "شهر" : "أشهر") : posMonthlyRows.length === 1 ? "month" : "months"})
+              <div className={`w-full px-4 py-2.5 bg-muted/30 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 ${monthsOpen ? "border-b border-border" : ""}`}>
+                <button
+                  type="button"
+                  onClick={() => setMonthsOpen((v) => !v)}
+                  aria-expanded={monthsOpen}
+                  className="min-w-[15rem] flex-1 font-semibold text-sm flex items-center gap-2 text-start transition-opacity hover:opacity-75"
+                  data-testid="button-toggle-pos-monthly"
+                >
+                  <CalendarDays className="w-4 h-4 shrink-0" />
+                  <span>
+                    {ar ? "كل شهر: نقدي، بطاقة، طلبات التوصيل والربح" : "Each month: cash, card, delivery orders and profit"}
+                    <span className="ms-1.5 whitespace-nowrap text-xs font-normal text-muted-foreground">
+                      ({posMonthlyRows.length} {ar ? (posMonthlyRows.length === 1 ? "شهر" : "أشهر") : posMonthlyRows.length === 1 ? "month" : "months"})
+                    </span>
                   </span>
-                </span>
-                <ChevronDown className={`w-4 h-4 shrink-0 text-muted-foreground transition-transform duration-200 ${monthsOpen ? "rotate-180" : ""}`} />
-              </button>
+                </button>
+                {/* Which register: both together, shoes alone, or every other category alone */}
+                <div className="flex w-full shrink-0 items-center gap-1.5 sm:w-auto" role="group" aria-label={ar ? "أي قسم" : "Which register"}>
+                  <button
+                    type="button"
+                    onClick={() => { setMonthsScope("all"); setMonthsOpen(true); }}
+                    aria-pressed={monthsScope === "all"}
+                    className={`h-9 px-3.5 flex items-center justify-center rounded-full border-2 text-xs font-semibold transition-colors ${monthsScope === "all" ? "bg-foreground text-background border-foreground shadow-sm" : "border-border hover:bg-muted"}`}
+                    data-testid="button-months-scope-all"
+                  >
+                    {ar ? "الكل" : "All"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setMonthsScope("shoes"); setMonthsOpen(true); }}
+                    aria-pressed={monthsScope === "shoes"}
+                    className={`w-9 h-9 flex items-center justify-center rounded-full border-2 text-base transition-colors ${monthsScope === "shoes" ? "bg-foreground text-background border-foreground shadow-sm" : "border-border hover:bg-muted"}`}
+                    title={ar ? "الأحذية فقط" : "Shoes only"}
+                    aria-label={ar ? "الأحذية فقط" : "Shoes only"}
+                    data-testid="button-months-scope-shoes"
+                  >
+                    👟
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setMonthsScope("other"); setMonthsOpen(true); }}
+                    aria-pressed={monthsScope === "other"}
+                    className={`w-9 h-9 flex items-center justify-center rounded-full border-2 text-base transition-colors ${monthsScope === "other" ? "bg-foreground text-background border-foreground shadow-sm" : "border-border hover:bg-muted"}`}
+                    title={ar ? "باقي الأقسام فقط" : "Other sections only"}
+                    aria-label={ar ? "باقي الأقسام فقط" : "Other sections only"}
+                    data-testid="button-months-scope-other"
+                  >
+                    👗
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMonthsOpen((v) => !v)}
+                    aria-label={ar ? (monthsOpen ? "إخفاء الجدول" : "إظهار الجدول") : monthsOpen ? "Hide the table" : "Show the table"}
+                    className="ms-auto flex h-9 w-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted sm:ms-1"
+                    data-testid="button-toggle-pos-monthly-arrow"
+                  >
+                    <ChevronDown className={`w-4 h-4 transition-transform duration-200 ${monthsOpen ? "rotate-180" : ""}`} />
+                  </button>
+                </div>
+              </div>
               {monthsOpen && <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
@@ -5622,7 +5709,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                     </tr>
                   </thead>
                   <tbody>
-                    {posMonthlyRows.map((m) => (
+                    {posMonthlyShownRows.map((m) => (
                       <tr key={m.month} className="border-b border-border/60 last:border-0" data-testid={`row-pos-month-${m.month}`}>
                         <td className="py-2.5 px-4 font-semibold whitespace-nowrap">
                           {new Date(`${m.month}-01T00:00:00`).toLocaleDateString(ar ? "ar-u-nu-latn" : "en", { month: "long", year: "numeric" })}
@@ -5637,7 +5724,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                         </td>
                         <td className="py-2.5 px-4 text-end font-bold whitespace-nowrap"><span className="ltr-num">₪{m.total.toFixed(2)}</span></td>
                         <td className="py-2.5 px-4 text-end whitespace-nowrap font-bold text-emerald-700 dark:text-emerald-300" data-testid={`text-pos-month-profit-${m.month}`}>
-                          <span className="ltr-num">{posProfit ? `₪${(posProfit.monthly[m.month] ?? 0).toFixed(2)}` : "…"}</span>
+                          <span className="ltr-num">{posProfit ? `₪${((posMonthlyProfit ?? {})[m.month] ?? 0).toFixed(2)}` : "…"}</span>
                         </td>
                       </tr>
                     ))}

@@ -5755,15 +5755,27 @@ export async function registerRoutes(
       const today = localYmd(new Date());
       let todayProfit = 0;
       const monthly: Record<string, number> = {};
+      // The shop runs two registers, shoes and everything else: each month's profit is also
+      // given per register. Shoe categories are found the same way the POS finds them.
+      const shoeCategoryIds = new Set<number>();
+      for (const c of ds.raw.categories) {
+        const name = (c.name || "").toLowerCase(), nameAr = c.nameAr || "";
+        if (name.includes("shoe") || nameAr.includes("حذاء") || nameAr.includes("أحذية") || nameAr.includes("شوز")) shoeCategoryIds.add(c.id);
+      }
+      if (shoeCategoryIds.size === 0) shoeCategoryIds.add(4);
+      const monthlyShoes: Record<string, number> = {};
+      const monthlyOther: Record<string, number> = {};
       for (const l of ds.lines) {
         if (l.channel !== "pos") continue;
         const month = l.ymd.slice(0, 7);
         monthly[month] = (monthly[month] || 0) + l.profit;
+        const register = shoeCategoryIds.has(l.categoryId) ? monthlyShoes : monthlyOther;
+        register[month] = (register[month] || 0) + l.profit;
         if (l.ymd === today) todayProfit += l.profit;
       }
       const r2 = (n: number) => Math.round(n * 100) / 100;
-      for (const k of Object.keys(monthly)) monthly[k] = r2(monthly[k]);
-      res.json({ today: r2(todayProfit), monthly });
+      for (const map of [monthly, monthlyShoes, monthlyOther]) for (const k of Object.keys(map)) map[k] = r2(map[k]);
+      res.json({ today: r2(todayProfit), monthly, monthlyShoes, monthlyOther });
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
