@@ -211,6 +211,25 @@ html.admin-theme {
   transform-origin: center;
 }
 
+/* The Find my size shake for a wider button. Same speed and steps; the tilt is scaled by
+   --shake-k (Find my size width ÷ this button's width, set from Profile.tsx) so the ends of a
+   wide button move exactly as far as the Find my size pill does, instead of flying up and down. */
+@keyframes shake-hint-wide {
+  0%   { transform: translateX(0)    rotate(0deg); }
+  15%  { transform: translateX(-3px) rotate(calc(-5deg * var(--shake-k, 1))); }
+  30%  { transform: translateX(3px)  rotate(calc(5deg * var(--shake-k, 1))); }
+  45%  { transform: translateX(-2px) rotate(calc(-4deg * var(--shake-k, 1))); }
+  60%  { transform: translateX(2px)  rotate(calc(4deg * var(--shake-k, 1))); }
+  75%  { transform: translateX(-1px) rotate(calc(-2deg * var(--shake-k, 1))); }
+  90%  { transform: translateX(1px)  rotate(calc(2deg * var(--shake-k, 1))); }
+  100% { transform: translateX(0)    rotate(0deg); }
+}
+
+.animate-shake-hint-wide {
+  animation: shake-hint-wide 1.4s ease-in-out infinite;
+  transform-origin: center;
+}
+
 .pt-navbar {
   padding-top: calc(var(--navbar-h) + var(--news-bar-offset, 0px));
 }
