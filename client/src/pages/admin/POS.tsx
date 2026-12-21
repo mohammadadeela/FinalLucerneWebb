@@ -5750,7 +5750,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                   onChange={(e) => setInvoiceQuery(e.target.value)}
                   onFocus={() => setInvoiceSearchFocused(true)}
                   onBlur={() => setInvoiceSearchFocused(false)}
-                  placeholder={ar ? "رقم الفاتورة، اسم الزبون أو الباركود" : "Invoice number, customer or barcode"}
+                  placeholder={ar ? "رقم الفاتورة أو الباركود" : "Invoice number or barcode"}
                   className="h-9 w-full rounded-full border border-border bg-background ps-9 pe-9 text-sm outline-none transition-colors focus:border-foreground"
                   data-testid="input-invoice-search"
                 />
