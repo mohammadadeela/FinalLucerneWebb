@@ -667,7 +667,7 @@ export default function Profile() {
                         <div className="flex flex-wrap gap-2 text-[11px] uppercase tracking-[0.2em] text-muted-foreground">
                           <span className="rounded-full bg-background px-3 py-1.5">{language === "ar" ? "طلب اونلاين" : "Online Order"}</span>
                         </div>
-                        <Button variant="ghost" size="sm" className="h-11 rounded-full border border-border/70 px-4 text-xs font-semibold uppercase tracking-[0.18em] hover:bg-background sm:min-w-[170px] animate-shake-soft" onClick={() => { setSelectedOrderId(order.id); setShowDetails(true); }} data-testid={`button-view-details-${order.id}`}>
+                        <Button variant="ghost" size="sm" className="h-11 !rounded-full border border-border/70 px-4 text-xs font-semibold uppercase tracking-[0.18em] hover:bg-background sm:min-w-[170px] animate-shake-hint" onClick={() => { setSelectedOrderId(order.id); setShowDetails(true); }} data-testid={`button-view-details-${order.id}`}>
                           {t.profile.viewDetails} <ExternalLink className="w-3 h-3 ms-2" />
                         </Button>
                       </div>
