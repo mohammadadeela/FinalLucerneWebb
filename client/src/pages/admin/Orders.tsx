@@ -595,6 +595,14 @@ export default function Orders() {
     setShowDetails(true);
   };
 
+  // A link from elsewhere in the admin opens one order: /admin/orders?open=123
+  // (e.g. a website order in a product's sales window on the POS).
+  useEffect(() => {
+    const id = Number(new URLSearchParams(window.location.search).get("open"));
+    if (Number.isInteger(id) && id > 0) handleViewDetails(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const handleStatusChange = async (id: number, status: string) => {
     try {
       await updateStatus.mutateAsync({ id, status });

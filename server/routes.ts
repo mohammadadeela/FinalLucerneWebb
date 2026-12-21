@@ -34,6 +34,7 @@ import { protectForShopper } from "./mediaProtect";
 import { registerAiStudioRoutes } from "./aiStudioRoutes";
 import { registerTranslationRoutes, storeLanguageMiddleware } from "./translations";
 import { SITE_URL } from "./seo";
+import { buildProductSales } from "./productSales";
 import { getDataset, buildAnalyticsResponse, buildInventoryResponse, buildCategoryReportResponse, parseMonthParam } from "./reports";
 import { getEnvEmployees } from "./staff-env";
 import { auditMiddleware, registerAuditRoutes } from "./audit";
@@ -5743,6 +5744,19 @@ Sitemap: ${SITE_URL}/sitemap.xml
   //   Sales  = value sold after discounts & returns (shipping excluded)
   //   Profit = 50% of the product price x units sold
   //   Capital = 50% of the product price x units in stock
+  // Every sale of one product: POS invoices (shop + delivery) and website orders, with what
+  // came back. The sales button on the POS product window. Admins only.
+  app.get("/api/admin/products/:id/sales", async (req, res) => {
+    if (!req.isAuthenticated() || req.user.role !== "admin") return res.status(401).json({ message: "Unauthorized" });
+    const productId = Number(req.params.id);
+    if (!Number.isInteger(productId) || productId <= 0) return res.status(400).json({ message: "Invalid product id" });
+    try {
+      res.json(await buildProductSales(productId));
+    } catch (err: any) {
+      res.status(500).json({ message: err.message });
+    }
+  });
+
   app.get("/api/admin/analytics", async (req, res) => {
     if (!req.isAuthenticated() || req.user.role !== "admin") return res.status(401).json({ message: "Unauthorized" });
     try {

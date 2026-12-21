@@ -969,3 +969,57 @@ export function buildCategoryReportResponse(ds: Dataset, categoryId: number) {
     },
   };
 }
+
+/* ──────────── shared with productSales.ts (every sale of one product) ──────────── */
+
+/** One stored POS invoice in the reports' shape (the same mapping loadRaw() uses). */
+export function posOrderRowFrom(o: any): PosOrderRow | null {
+  const createdAt = parseTs(o?.createdAt ?? o?.created_at);
+  if (!createdAt) return null;
+  const items = (Array.isArray(o.items) ? o.items : [])
+    .filter((it: any) => it && typeof it === "object")
+    .map((it: any) => ({
+      productId: Number(it.productId ?? it.product_id) || 0,
+      qty: Math.max(0, Number(it.quantity) || 0),
+      price: num(it.price),
+      size: String(it.size || ""),
+      color: String(it.color || ""),
+    }));
+  return {
+    id: Number(o.id),
+    createdAt,
+    total: num(o.totalAmount ?? o.total_amount),
+    subtotal: num(o.subtotalAmount ?? o.subtotal_amount),
+    discount: num(o.discountAmount ?? o.discount_amount),
+    method: String(o.paymentMethod ?? o.payment_method ?? "cash"),
+    cash: num(o.cashAmount ?? o.cash_amount),
+    card: num(o.cardAmount ?? o.card_amount),
+    note: String(o.note || ""),
+    items,
+    history: Array.isArray(o.exchangeHistory) ? o.exchangeHistory : [],
+    channel: String(o.saleChannel ?? o.sale_channel ?? "store"),
+    region: (o.deliveryRegion ?? o.delivery_region) || null,
+    city: (o.deliveryCity ?? o.delivery_city) || null,
+  };
+}
+
+/**
+ * What one shekel on this invoice's lines was really paid, after the invoice discount — the
+ * same rule buildDataset() uses (on an exchange invoice the returned goods' credit is money
+ * already paid, not a discount). A line's paid value = price × qty × this.
+ */
+export function posGoodsFactor(o: PosOrderRow): number {
+  const lineSub = posLineSub(o);
+  if (lineSub <= 0) return 0;
+  let net = posTotal(o);
+  if (isExchangeNote(o.note)) {
+    const parsed = parseExchangeNote(o.note);
+    const replacement = parsed.replacementTotal ?? lineSub;
+    net += Math.min(Math.min(parsed.credit, replacement), posDiscount(o));
+  }
+  return net / lineSub;
+}
+
+export const posIsExchangeInvoice = (o: PosOrderRow) => isExchangeNote(o.note);
+export const reportNum = num;
+export const reportTs = parseTs;

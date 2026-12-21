@@ -24,6 +24,7 @@ import {
 import { useProducts } from "@/hooks/use-products";
 import { useAuth } from "@/hooks/use-auth";
 import { PosProductCost } from "@/components/admin/PosProductCost";
+import { PosProductSales } from "@/components/admin/PosProductSales";
 import {
   Barcode,
   Search,
@@ -4985,6 +4986,15 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
   // The POS month by month: cash and card taken in the shop, and the delivery orders (paid to
   // the courier) on their own, so the three add up to the month's total. Newest month first.
   const [monthsOpen, setMonthsOpen] = useState(false);
+  // From a product's sales window: show that invoice in the invoice list (search by its number).
+  const openInvoiceFromSales = (invoiceId: number) => {
+    setPickerProduct(null);
+    setActiveTab("dashboard");
+    setInvoiceQuery(String(invoiceId));
+    setTimeout(() => {
+      document.querySelector('[data-testid="input-invoice-search"]')?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 250);
+  };
   const posMonthlyRows = useMemo(() => {
     const months = new Map<string, { cash: number; card: number; delivery: number; deliveryOrders: number }>();
     for (const o of posOrders as any[]) {
@@ -6769,12 +6779,25 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                     </span>
                   )}
                 </p>
-                <div className="mt-1 flex items-center justify-between gap-2">
+                <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
                   <p className={`text-sm font-semibold ${pickerAvail <= 3 && pickerAvail > 0 ? "text-orange-500" : "text-muted-foreground"}`}>
                     {ar ? `مخزون: ${pickerProduct.stockQuantity}` : `Stock: ${pickerProduct.stockQuantity}`}
                   </p>
                   {/* The product's cost, behind the cost password. Admins only; never on the customer screen. */}
-                  {isAdmin && <PosProductCost key={pickerProduct.id} productId={pickerProduct.id} ar={ar} />}
+                  {isAdmin && (
+                    <div className="flex items-center gap-1.5">
+                      {/* Every invoice and sale of this product (admins only). */}
+                      <PosProductSales
+                        key={`sales-${pickerProduct.id}`}
+                        productId={pickerProduct.id}
+                        productName={ar ? (pickerProduct as any).nameAr || pickerProduct.name : pName(pickerProduct)}
+                        productImage={getProductImage(pickerProduct, pickerColor)}
+                        ar={ar}
+                        onOpenInvoice={openInvoiceFromSales}
+                      />
+                      <PosProductCost key={pickerProduct.id} productId={pickerProduct.id} ar={ar} />
+                    </div>
+                  )}
                 </div>
               </div>
               <button
