@@ -3,12 +3,18 @@ const path = require("path");
 const fs = require("fs");
 
 // ── Load config ────────────────────────────────────────────────────────────
-const configPath = path.join(__dirname, "config.json");
+// The config.json shipped with the app holds the defaults (the store address).
+// Inside an installed app that file is read-only, so changes are saved to a copy
+// in the app's user-data folder, which is read on top.
+const bundledConfigPath = path.join(__dirname, "config.json");
+const configPath = path.join(app.getPath("userData"), "config.json");
 let config = { url: "", posPath: "/admin/pos", fullscreen: true, kiosk: false, printerName: "", paperWidthMm: 80 };
-try {
-  config = JSON.parse(fs.readFileSync(configPath, "utf8"));
-} catch (e) {
-  console.error("Could not read config.json:", e.message);
+for (const p of [bundledConfigPath, configPath]) {
+  try {
+    config = { ...config, ...JSON.parse(fs.readFileSync(p, "utf8")) };
+  } catch (e) {
+    if (p === bundledConfigPath) console.error("Could not read config.json:", e.message);
+  }
 }
 
 let POS_URL = (config.url || "").replace(/\/$/, "") + (config.posPath || "/admin/pos");
@@ -349,11 +355,6 @@ function buildMenu() {
         },
         { type: "separator" },
         {
-          label: "Settings  ·  الإعدادات",
-          click: openSettings,
-        },
-        { type: "separator" },
-        {
           label: "Quit  ·  إغلاق البرنامج",
           accelerator: process.platform === "darwin" ? "Cmd+Q" : "Alt+F4",
           click: () => app.quit(),
@@ -430,6 +431,7 @@ ipcMain.handle("save-config", (_e, newConfig) => {
     // screen never claims success for a setting that is lost on restart.
     const next = { ...config, ...incoming };
     try {
+      fs.mkdirSync(path.dirname(configPath), { recursive: true });
       fs.writeFileSync(configPath, JSON.stringify(next, null, 2));
     } catch (err) {
       console.error("Could not write config.json:", err.message);
