@@ -5253,14 +5253,17 @@ export async function registerRoutes(
     }
   });
 
-  // ── Delivery invoices: swap a piece directly on the invoice (admin only) ──
-  // A delivery customer often asks for another size, colour or model. Instead of
-  // the in-store exchange flow (which makes a second "exchange invoice"), the
-  // admin changes the piece on the invoice itself: old piece back into stock,
-  // new piece out, totals moved by the price difference, and the swap logged.
+  // ── Swap a piece directly on the invoice ──
+  // The customer asks for another size, colour or model. The piece is changed on the invoice
+  // itself (no second "exchange invoice"): old piece back into stock, new piece out, totals moved
+  // by the price difference, and the swap logged. Used for delivery invoices from the invoice
+  // view and for every invoice from the exchange window. Employees swap within the exchange days
+  // and never on an exchange invoice; the admin can always (the exception button in the window).
   app.post("/api/pos/orders/:id/swap-item", async (req, res) => {
     if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
-    if ((req.user as any).role !== "admin") return res.status(403).json({ message: "swap_admin_only" });
+    const role = (req.user as any).role;
+    if (role !== "admin" && role !== "employee") return res.status(403).json({ message: "swap_admin_only" });
+    const isAdmin = role === "admin";
     try {
       const id = parseInt(req.params.id);
       if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ message: "Invalid invoice id" });
@@ -5280,7 +5283,22 @@ export async function registerRoutes(
         // Older screens sent one piece and "keepOldPrice".
         replacement: variant.optional(),
         keepOldPrice: z.boolean().optional(),
+        override: z.boolean().optional(),
       }).parse(req.body);
+
+      if (!isAdmin) {
+        const order: any = await storage.getPosOrderById(id);
+        if (!order) return res.status(404).json({ message: "swap_order_not_found" });
+        const note = String(order.note || "");
+        if (note.includes("فاتورة تبديل") || note.includes("EXCHANGE INVOICE")) {
+          return res.status(409).json({ message: "exchange_invoice_not_exchangeable" });
+        }
+        const createdAt = new Date(order.createdAt || order.created_at || "");
+        const windowDays = exchangeWindowDays(await storage.getSiteSetting("exchange_window_days"));
+        if (Number.isFinite(createdAt.getTime()) && Date.now() - createdAt.getTime() > windowDays * 86400000) {
+          return res.status(409).json({ message: "exchange_window_expired" });
+        }
+      }
       const replacements = body.replacements ?? (body.replacement ? [{ ...body.replacement, quantity: body.quantity }] : []);
       if (replacements.length === 0) return res.status(400).json({ message: "swap_invalid_request" });
 
@@ -5291,7 +5309,8 @@ export async function registerRoutes(
           expected: body.expected,
           quantity: body.quantity,
           replacements,
-          keepTotal: body.keepTotal ?? body.keepOldPrice ?? false,
+          // "No price difference" is a discount: the admin's only.
+          keepTotal: isAdmin ? (body.keepTotal ?? body.keepOldPrice ?? false) : false,
         },
         getPosSeller(req.user as any),
       );

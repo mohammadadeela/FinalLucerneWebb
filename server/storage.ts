@@ -1678,7 +1678,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   /**
-   * Admin-only, delivery invoices only: swaps piece(s) on the invoice for one or
+   * Swaps piece(s) on an invoice (any sales channel; who may and when is the route's job) for one or
    * more other pieces (another size, colour or model — e.g. one ₪140 piece for
    * two or three cheaper or dearer ones). Everything happens in one transaction:
    * the returned piece(s) go back into stock, every new piece comes out of it
@@ -1713,7 +1713,7 @@ export class DatabaseStorage implements IStorage {
       // Lock the invoice so two swaps (or a swap and a payment edit) can't overlap.
       const [order] = await tx.select().from(posOrders).where(eq(posOrders.id, orderId)).for("update");
       if (!order) throw new Error("SWAP_ORDER_NOT_FOUND");
-      if ((order.saleChannel || "store") !== "delivery") throw new Error("SWAP_NOT_DELIVERY");
+      // Any invoice: delivery invoices from the invoice view, shop invoices from the exchange window.
 
       const items: any[] = (Array.isArray(order.items) ? order.items : []).map((it: any) => ({ ...it }));
       const line = items[input.itemIndex];

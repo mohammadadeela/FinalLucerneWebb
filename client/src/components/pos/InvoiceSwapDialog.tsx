@@ -10,12 +10,13 @@ import { translateColorName } from "@/lib/colorFamilies";
 import { isProductNumber, productNumberFirst, typedProductNumber } from "@/lib/productNumber";
 
 /**
- * Swap a piece directly on a delivery invoice (admin only).
+ * Swap a piece directly on an invoice — a delivery invoice from the invoice view, and any
+ * invoice from the exchange window (the shop's exchanges work the same way now).
  *
- * The delivery customer asked for another size, colour or model — or wants two
- * or three pieces for the one she bought — so instead of the in-store exchange
- * flow the invoice itself is changed: the current piece goes back to stock, the
- * new pieces come out, and the invoice total moves by the price difference.
+ * The customer asked for another size, colour or model — or wants two or three
+ * pieces for the one she bought — so the invoice itself is changed: the current
+ * piece goes back to stock, the new pieces come out, and the invoice total moves
+ * by the price difference. No second "exchange invoice" is made.
  * One screen, top to bottom: the piece on the invoice → the new piece(s) →
  * what happens to the price → confirm.
  */
@@ -26,6 +27,10 @@ interface InvoiceSwapDialogProps {
   ar: boolean;
   /** The POS on-screen keyboard is showing — sit above it. */
   keyboardOpen?: boolean;
+  /** The admin's exception is on in the exchange window (past the exchange days, an exchange invoice). */
+  override?: boolean;
+  /** "No price difference" is a discount, so only the admin gets it (default: yes). */
+  allowKeepTotal?: boolean;
   onClose: () => void;
   onSwapped: (order: any) => void;
 }
@@ -119,6 +124,8 @@ export default function InvoiceSwapDialog({
   products,
   ar,
   keyboardOpen,
+  override = false,
+  allowKeepTotal = true,
   onClose,
   onSwapped,
 }: InvoiceSwapDialogProps) {
@@ -300,7 +307,7 @@ export default function InvoiceSwapDialog({
   const newValue = allPieces.reduce((sum, pc) => sum + unitPriceOf(pc) * pc.quantity, 0);
   const returnedValue = oldPrice * qty;
   const rawDiff = newValue - returnedValue;
-  const canChoosePrice = allPieces.length > 0 && Math.abs(rawDiff) > 0.005;
+  const canChoosePrice = allowKeepTotal && allPieces.length > 0 && Math.abs(rawDiff) > 0.005;
   const diff = canChoosePrice && keepTotal ? 0 : rawDiff;
   const oldTotal = parseFloat(order?.total_amount ?? order?.totalAmount ?? 0) || 0;
   const newTotal = Math.max(0, oldTotal + diff);
@@ -388,6 +395,7 @@ export default function InvoiceSwapDialog({
             quantity: pc.quantity,
           })),
           keepTotal: canChoosePrice ? keepTotal : false,
+          override,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -401,6 +409,8 @@ export default function InvoiceSwapDialog({
           swap_item_changed: t("الفاتورة تغيّرت — أغلق النافذة وافتح الفاتورة من جديد", "The invoice changed — close this and open the invoice again"),
           swap_item_returned: t("هذه القطعة رجعت للمحل سابقاً ولا يمكن تبديلها من هنا", "This piece was already returned to the shop and can't be swapped here"),
           swap_not_delivery: t("التبديل من الفاتورة متاح لفواتير التوصيل فقط", "Swapping on the invoice is for delivery invoices only"),
+          exchange_window_expired: t("انتهت مدة التبديل لهذه الفاتورة — بس الأدمن بقدر يبدّل", "The exchange days for this invoice are over — only an admin can swap"),
+          exchange_invoice_not_exchangeable: t("هاي فاتورة تبديل — بس الأدمن بقدر يبدّل", "This is an exchange invoice — only an admin can swap"),
           swap_admin_only: t("التبديل من الفاتورة للأدمن فقط", "Only an admin can swap on the invoice"),
           swap_same_item: t("هذه نفس القطعة الموجودة في الفاتورة", "That is the same piece already on the invoice"),
           swap_order_not_found: t("الفاتورة غير موجودة", "Invoice not found"),
@@ -416,8 +426,16 @@ export default function InvoiceSwapDialog({
           return `${pc.quantity > 1 ? `${pc.quantity}× ` : ""}${describe(p ? pName(p) : `#${pc.productId}`, pc.size, colorLabel(pc.color))}`;
         })
         .join(" + ");
+      // The money result of this swap, as the server worked it out.
+      const lastSwap = Array.isArray(data?.swapHistory) ? data.swapHistory[data.swapHistory.length - 1] : null;
+      const moved = parseFloat(lastSwap?.priceDifference ?? "0") || 0;
       toast({
-        title: t("تم التبديل", "Swapped"),
+        title:
+          moved > 0.005
+            ? t(`تم التبديل — خُذ من الزبونة ${money(moved)}`, `Swapped — take ${money(moved)} from the customer`)
+            : moved < -0.005
+              ? t(`تم التبديل — رجّع للزبونة ${money(Math.abs(moved))}`, `Swapped — give ${money(Math.abs(moved))} back to the customer`)
+              : t("تم التبديل — بدون فرق سعر", "Swapped — no price difference"),
         description: `${qty > 1 ? `${qty}× ` : ""}${describe(itemName(line.name, lineProductId), lineSize, colorLabel(lineColor))}  ${ar ? "←" : "→"}  ${newPiecesText}`,
       });
       onSwapped(data);

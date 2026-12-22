@@ -1961,7 +1961,10 @@ export default function POS() {
   /* Delivery invoices — swap a piece directly on the invoice (admin only).
      The dialog reads scanned barcodes itself, so the POS scanner capture
      below stands down while it is open (swapOpenRef). */
-  const [swapTarget, setSwapTarget] = useState<{ order: any; itemIndex: number } | null>(null);
+  const [swapTarget, setSwapTarget] = useState<{ order: any; itemIndex: number; override?: boolean } | null>(null);
+  // How many swaps the invoice had when the exchange window opened it: the ones after are this visit's,
+  // and their price differences add up to what the shop takes or hands back now.
+  const [exchangeSwapBase, setExchangeSwapBase] = useState(0);
   const swapOpenRef = useRef(false);
   swapOpenRef.current = !!swapTarget;
 
@@ -2267,6 +2270,78 @@ export default function POS() {
     },
     [products],
   );
+
+  // The pieces swapped on an invoice (shown on the invoice and in the exchange window).
+  const renderSwapHistory = (history: any, margin: string, testId: string) => {
+    if (!Array.isArray(history) || history.length === 0) return null;
+    return (
+      <div className={`${margin} rounded-xl border border-blue-200 bg-blue-50/50 dark:bg-blue-950/15 p-2.5`} data-testid={testId}>
+        <div className="flex items-center justify-between gap-2 mb-2">
+          <div className="flex items-center gap-1.5 text-blue-900 dark:text-blue-100">
+            <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" />
+            <p className="text-[11px] font-bold">
+              {ar ? "تبديل داخل هذه الفاتورة" : "Swapped on this invoice"}
+            </p>
+          </div>
+          {history.length > 1 && (
+            <span className="rounded-full bg-blue-100 dark:bg-blue-900/40 px-2 py-0.5 text-[9px] font-bold text-blue-800 dark:text-blue-100">
+              {history.length} {ar ? "عمليات" : "swaps"}
+            </span>
+          )}
+        </div>
+        <div className="space-y-2">
+          {history.map((event: any, eventIndex: number) => {
+            const swapDiff = parseFloat(event?.priceDifference || 0) || 0;
+            const fromItem: ExchangeDisplayItem = getExchangeDisplayItem({ ...(event?.from || {}), quantity: event?.quantity });
+            // One piece can be swapped for several — older entries only carry "to".
+            const toItems: ExchangeDisplayItem[] = (
+              Array.isArray(event?.toItems) && event.toItems.length
+                ? event.toItems
+                : [{ ...(event?.to || {}), quantity: event?.quantity }]
+            ).map((it: any) => getExchangeDisplayItem(it));
+            return (
+              <div key={eventIndex} className="rounded-xl border border-blue-200 bg-background p-2">
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <span className="text-[9px] text-muted-foreground min-w-0 truncate">
+                    {event?.swappedAt && (
+                      <span className="ltr-num">{format(new Date(event.swappedAt), "yyyy-MM-dd · hh:mm a")}</span>
+                    )}
+                    {event?.byName && <> · {event.byName}</>}
+                  </span>
+                  <span
+                    className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-bold ${
+                      swapDiff > 0.005
+                        ? "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200"
+                        : swapDiff < -0.005
+                          ? "bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200"
+                          : "bg-muted text-muted-foreground"
+                    }`}
+                  >
+                    {swapDiff > 0.005 ? (
+                      <>{ar ? "فرق على الزبون" : "Customer paid"} <span className="ltr-num">₪{swapDiff.toFixed(2)}</span></>
+                    ) : swapDiff < -0.005 ? (
+                      <>{ar ? "رجع للزبون" : "Back to customer"} <span className="ltr-num">₪{Math.abs(swapDiff).toFixed(2)}</span></>
+                    ) : ar ? "بدون فرق سعر" : "No price difference"}
+                  </span>
+                </div>
+                <div className="grid grid-cols-[minmax(0,1fr)_24px_minmax(0,1fr)] gap-1.5 items-center">
+                  <ExchangeHistoryProductCard item={fromItem} tone="returned" ar={ar} />
+                  <div className="flex items-center justify-center text-blue-600 dark:text-blue-300">
+                    <ArrowLeftRight className="w-4 h-4" />
+                  </div>
+                  <div className="space-y-1.5 min-w-0">
+                    {toItems.map((toItem, toIndex) => (
+                      <ExchangeHistoryProductCard key={toIndex} item={toItem} tone="new" ar={ar} />
+                    ))}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
 
   const [deleteAllOrdersConfirmOpen, setDeleteAllOrdersConfirmOpen] = useState(false);
   const deleteAllOrdersMutation = useMutation({
@@ -4545,6 +4620,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
       }
       const order = await res.json();
       setExchangeOrder(order);
+      setExchangeSwapBase(Array.isArray(order.swapHistory ?? order.swap_history) ? (order.swapHistory ?? order.swap_history).length : 0);
       setExchangeOverride(false);
       setDressOverrideItems(new Set());
       const qtys: Record<number, number> = {};
@@ -7678,73 +7754,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                   })}
                 </div>
               )}
-              {Array.isArray(expandedOrder.swapHistory) && expandedOrder.swapHistory.length > 0 && (
-                <div className="m-4 mt-3 rounded-xl border border-blue-200 bg-blue-50/50 dark:bg-blue-950/15 p-2.5" data-testid="invoice-swap-history-detail">
-                  <div className="flex items-center justify-between gap-2 mb-2">
-                    <div className="flex items-center gap-1.5 text-blue-900 dark:text-blue-100">
-                      <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" />
-                      <p className="text-[11px] font-bold">
-                        {ar ? "تبديل داخل هذه الفاتورة" : "Swapped on this invoice"}
-                      </p>
-                    </div>
-                    {expandedOrder.swapHistory.length > 1 && (
-                      <span className="rounded-full bg-blue-100 dark:bg-blue-900/40 px-2 py-0.5 text-[9px] font-bold text-blue-800 dark:text-blue-100">
-                        {expandedOrder.swapHistory.length} {ar ? "عمليات" : "swaps"}
-                      </span>
-                    )}
-                  </div>
-                  <div className="space-y-2">
-                    {expandedOrder.swapHistory.map((event: any, eventIndex: number) => {
-                      const swapDiff = parseFloat(event?.priceDifference || 0) || 0;
-                      const fromItem: ExchangeDisplayItem = getExchangeDisplayItem({ ...(event?.from || {}), quantity: event?.quantity });
-                      // One piece can be swapped for several — older entries only carry "to".
-                      const toItems: ExchangeDisplayItem[] = (
-                        Array.isArray(event?.toItems) && event.toItems.length
-                          ? event.toItems
-                          : [{ ...(event?.to || {}), quantity: event?.quantity }]
-                      ).map((it: any) => getExchangeDisplayItem(it));
-                      return (
-                        <div key={eventIndex} className="rounded-xl border border-blue-200 bg-background p-2">
-                          <div className="flex items-center justify-between gap-2 mb-2">
-                            <span className="text-[9px] text-muted-foreground min-w-0 truncate">
-                              {event?.swappedAt && (
-                                <span className="ltr-num">{format(new Date(event.swappedAt), "yyyy-MM-dd · hh:mm a")}</span>
-                              )}
-                              {event?.byName && <> · {event.byName}</>}
-                            </span>
-                            <span
-                              className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-bold ${
-                                swapDiff > 0.005
-                                  ? "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200"
-                                  : swapDiff < -0.005
-                                    ? "bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200"
-                                    : "bg-muted text-muted-foreground"
-                              }`}
-                            >
-                              {swapDiff > 0.005 ? (
-                                <>{ar ? "فرق على الزبون" : "Customer paid"} <span className="ltr-num">₪{swapDiff.toFixed(2)}</span></>
-                              ) : swapDiff < -0.005 ? (
-                                <>{ar ? "رجع للزبون" : "Back to customer"} <span className="ltr-num">₪{Math.abs(swapDiff).toFixed(2)}</span></>
-                              ) : ar ? "بدون فرق سعر" : "No price difference"}
-                            </span>
-                          </div>
-                          <div className="grid grid-cols-[minmax(0,1fr)_24px_minmax(0,1fr)] gap-1.5 items-center">
-                            <ExchangeHistoryProductCard item={fromItem} tone="returned" ar={ar} />
-                            <div className="flex items-center justify-center text-blue-600 dark:text-blue-300">
-                              <ArrowLeftRight className="w-4 h-4" />
-                            </div>
-                            <div className="space-y-1.5 min-w-0">
-                              {toItems.map((toItem, toIndex) => (
-                                <ExchangeHistoryProductCard key={toIndex} item={toItem} tone="new" ar={ar} />
-                              ))}
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
+              {renderSwapHistory(expandedOrder.swapHistory, "m-4 mt-3", "invoice-swap-history-detail")}
             </div>
             <div className="border-t border-border px-5 py-4 bg-muted/20 flex items-center justify-between gap-3 flex-wrap">
               <div>
@@ -7803,9 +7813,17 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
           products={products as unknown as Product[]}
           ar={ar}
           keyboardOpen={!!oskTarget}
+          override={!!swapTarget.override}
+          allowKeepTotal={isAdmin}
           onClose={() => setSwapTarget(null)}
           onSwapped={(updated: any) => {
             setSwapTarget(null);
+            // The exchange window shows the changed invoice too (it was swapped from there).
+            setExchangeOrder((prev: any) =>
+              prev && prev.id === updated.id
+                ? { ...prev, ...updated, total_amount: updated.totalAmount, created_at: prev.created_at ?? updated.createdAt }
+                : prev,
+            );
             // Show the changed invoice straight away (both key styles the lists read).
             setExpandedOrder((prev: any) =>
               prev && prev.id === updated.id
@@ -8266,25 +8284,16 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                                   </span>
                                 )
                               ) : (
-                                <div className="flex items-center gap-1 flex-shrink-0">
-                                  <button
-                                    onClick={() => setExchangeQtys((prev) => ({ ...prev, [i]: Math.max(0, (prev[i] || 0) - 1) }))}
-                                    disabled={(exchangeQtys[i] || 0) <= 0}
-                                    className="w-7 h-7 border border-border rounded flex items-center justify-center hover:bg-muted disabled:opacity-35"
-                                  >
-                                    <Minus className="w-3 h-3" />
-                                  </button>
-                                  <span className="w-8 text-center text-sm font-semibold">
-                                    {exchangeQtys[i] || 0}
-                                  </span>
-                                  <button
-                                    onClick={() => setExchangeQtys((prev) => ({ ...prev, [i]: Math.min(maxEligibleQty, (prev[i] || 0) + 1) }))}
-                                    disabled={(exchangeQtys[i] || 0) >= maxEligibleQty}
-                                    className="w-7 h-7 border border-border rounded flex items-center justify-center hover:bg-muted disabled:opacity-35"
-                                  >
-                                    <Plus className="w-3 h-3" />
-                                  </button>
-                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => setSwapTarget({ order: exchangeOrder, itemIndex: i, override: exchangeOverride })}
+                                  className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-4 text-sm font-bold text-blue-700 transition-colors hover:bg-blue-100 active:scale-95 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-200 dark:hover:bg-blue-950"
+                                  title={ar ? "تبديل هذه القطعة بمقاس أو لون أو موديل آخر" : "Swap this piece for another size, colour or model"}
+                                  data-testid={`button-exchange-swap-${i}`}
+                                >
+                                  <ArrowLeftRight className="w-4 h-4" />
+                                  {ar ? "تبديل" : "Swap"}
+                                </button>
                               )}
                             </div>
                           );
@@ -8292,626 +8301,76 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                       </div>
                     )}
 
-                    {/* ── Replacement products picker ── */}
-                    {!exchangeBlocked && (() => {
-                      const returnCredit = (exchangeOrder.items || []).reduce(
-                        (sum: number, item: any, idx: number) =>
-                          sum + parseFloat(item.price || 0) * (exchangeQtys[idx] || 0),
-                        0,
-                      );
-                      const replacementTotal = exchangeReplacementItems.reduce(
-                        (sum, item) => sum + item.unitPrice * item.quantity,
-                        0,
-                      );
-                      const diff = replacementTotal - returnCredit;
-                      const query = exchangeNewSearch.trim().toLowerCase();
-                      const hasReplacementFilter =
-                        query.length > 0 || exchangeCategoryFilter !== "all" || exchangeSubcategoryFilter !== "all";
-                      const hasProjectedExchangeStock = (product: Product) => {
-                        const variants = (product.colorVariants as ColorVariant[] | undefined) || [];
-                        if (variants.length > 0) {
-                          return variants.some((cv) => {
-                            const sizes = sortSizes((cv.sizes as string[] | undefined) || []);
-                            if (sizes.length === 0) {
-                              return getExchangeProjectedAvailableStock(product, undefined, cv.name) > 0;
-                            }
-                            return sizes.some((size) =>
-                              getExchangeProjectedAvailableStock(product, size, cv.name) > 0,
-                            );
-                          });
-                        }
-                        const sizes = sortSizes((product.sizes as string[] | undefined) || []);
-                        if (sizes.length === 0) {
-                          return getExchangeProjectedAvailableStock(product) > 0;
-                        }
-                        return sizes.some((size) =>
-                          getExchangeProjectedAvailableStock(product, size, undefined) > 0,
-                        );
-                      };
-                      const newResultsRaw = hasReplacementFilter || exchangeReplacementResultsOpen
-                        ? (products as Product[])
-                            .filter(hasProjectedExchangeStock)
-                            .filter((p) =>
-                              exchangeCategoryFilter === "all"
-                                ? true
-                                : p.categoryId === exchangeCategoryFilter,
-                            )
-                            .filter((p) => {
-                              if (exchangeSubcategoryFilter === "all") return true;
-                              const ids = (p as any).subcategoryIds as number[] | undefined;
-                              if (Array.isArray(ids) && ids.length > 0) {
-                                return ids.includes(exchangeSubcategoryFilter);
-                              }
-                              return (p as any).subcategoryId === exchangeSubcategoryFilter;
-                            })
-                            .filter((p) => {
-                              if (!query) return true;
-                              if (isProductNumber(p, query)) return true;
-                              if (p.name.toLowerCase().includes(query)) return true;
-                              if (((p as any).nameEn || "").toLowerCase().includes(query)) return true;
-                              if (((p as any).nameAr || "").toLowerCase().includes(query)) return true;
-                              if (((p as any).barcode || "").toLowerCase().includes(query)) return true;
-                              const variants = (p.colorVariants as ColorVariant[] | undefined) || [];
-                              return variants.some((cv) =>
-                                (cv.barcode || "").toLowerCase().includes(query),
-                              );
-                            })
-                        : [];
-                      // A typed product number puts that piece first.
-                      const newResults = productNumberFirst(newResultsRaw, query);
-                      const newUnitPrice = exchangeNewProduct
-                        ? parseFloat(
-                            (exchangeNewProduct.discountPrice as string | null) ||
-                              exchangeNewProduct.price,
-                          )
-                        : 0;
-                      const newVariants =
-                        (exchangeNewProduct?.colorVariants as ColorVariant[] | undefined) || [];
-                      const selectedVariant = newVariants.find(
-                        (cv) => cv.name === exchangeNewColor,
-                      );
-                      const availableSizes = sortSizes(
-                        newVariants.length > 0
-                          ? selectedVariant
-                            ? (selectedVariant.sizes as string[]) || []
-                            : []
-                          : ((exchangeNewProduct?.sizes as string[] | undefined) || []),
-                      );
-                      const alreadySelectedSameVariant = exchangeNewProduct
-                        ? exchangeReplacementItems
-                            .filter(
-                              (item) =>
-                                item.product.id === exchangeNewProduct.id &&
-                                item.size === (exchangeNewSize || undefined) &&
-                                item.color === (exchangeNewColor || undefined),
-                            )
-                            .reduce((sum, item) => sum + item.quantity, 0)
-                        : 0;
-                      const replacementOptionsReady =
-                        !!exchangeNewProduct &&
-                        (newVariants.length === 0 || !!exchangeNewColor) &&
-                        (availableSizes.length === 0 || !!exchangeNewSize);
-                      const draftAvailable = exchangeNewProduct && replacementOptionsReady
-                        ? Math.max(
-                            0,
-                            getExchangeProjectedAvailableStock(
-                              exchangeNewProduct,
-                              exchangeNewSize || undefined,
-                              exchangeNewColor || undefined,
-                            ) - alreadySelectedSameVariant,
-                          )
-                        : 0;
+                    {/* Swaps made on this invoice (the exchange changes the invoice itself, like a delivery swap). */}
+                    {renderSwapHistory(exchangeOrder.swapHistory ?? exchangeOrder.swap_history, "", "exchange-swap-history")}
 
-                      return (
-                        <div className="border-t border-border pt-4 space-y-3">
-                          <div className="flex items-center justify-between gap-3">
-                            <div>
-                              <p className="text-xs font-bold uppercase tracking-wide">
-                                {ar ? "المنتجات البديلة" : "Replacement products"}
-                              </p>
-                              <p className="text-[11px] text-muted-foreground mt-0.5">
-                                {ar
-                                  ? "يمكن تبديل قطعة واحدة أو عدة قطع مقابل منتج واحد أو عدة منتجات"
-                                  : "Exchange one or many returned items for one or many replacement products."}
-                              </p>
-                            </div>
-                            {exchangeReplacementItems.length > 0 && (
-                              <span className="shrink-0 rounded-full bg-blue-100 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300 px-2.5 py-1 text-xs font-bold">
-                                {exchangeReplacementItems.reduce((sum, item) => sum + item.quantity, 0)} {ar ? "قطعة" : "items"}
-                              </span>
-                            )}
-                          </div>
-
-                          {/* Running exchange totals */}
-                          <div className="grid grid-cols-3 gap-2" data-testid="exchange-multi-summary">
-                            <div className="rounded-lg border border-green-200 bg-green-50 dark:border-green-800 dark:bg-green-950/20 px-2.5 py-2">
-                              <p className="text-[10px] text-green-700 dark:text-green-300">{ar ? "رصيد المرتجع" : "Return credit"}</p>
-                              <p className="text-sm font-bold text-green-700 dark:text-green-300 ltr-num">₪{returnCredit.toFixed(2)}</p>
-                            </div>
-                            <div className="rounded-lg border border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-950/20 px-2.5 py-2">
-                              <p className="text-[10px] text-blue-700 dark:text-blue-300">{ar ? "إجمالي البدائل" : "Replacements"}</p>
-                              <p className="text-sm font-bold text-blue-700 dark:text-blue-300 ltr-num">₪{replacementTotal.toFixed(2)}</p>
-                            </div>
-                            <div className={`rounded-lg border px-2.5 py-2 ${
-                              exchangeReplacementItems.length === 0
-                                ? "border-border bg-muted/30"
-                                : diff > 0
-                                  ? "border-orange-200 bg-orange-50 dark:border-orange-800 dark:bg-orange-950/20"
-                                  : diff < 0
-                                    ? "border-violet-200 bg-violet-50 dark:border-violet-800 dark:bg-violet-950/20"
-                                    : "border-emerald-200 bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-950/20"
-                            }`}>
-                              <p className="text-[10px] text-muted-foreground">{ar ? "فرق السعر" : "Difference"}</p>
-                              <p className="text-sm font-bold ltr-num">
-                                {exchangeReplacementItems.length === 0
-                                  ? "—"
-                                  : diff === 0
-                                    ? "₪0.00"
-                                    : `${diff > 0 ? "+" : "-"}₪${Math.abs(diff).toFixed(2)}`}
-                              </p>
-                            </div>
-                          </div>
-                          {exchangeReplacementItems.length > 0 && (
-                            <p className={`text-[11px] font-semibold ${diff > 0 ? "text-orange-600" : diff < 0 ? "text-violet-600" : "text-emerald-600"}`}>
-                              {ar
-                                ? diff > 0
-                                  ? `الزبون يدفع ₪${diff.toFixed(2)}`
-                                  : diff < 0
-                                    ? `يُرد للزبون ₪${Math.abs(diff).toFixed(2)}`
-                                    : "لا يوجد فرق سعر"
-                                : diff > 0
-                                  ? `Customer pays ₪${diff.toFixed(2)}`
-                                  : diff < 0
-                                    ? `Refund customer ₪${Math.abs(diff).toFixed(2)}`
-                                    : "No price difference"}
-                            </p>
-                          )}
-
-                          {/* Added replacement lines */}
-                          {exchangeReplacementItems.length > 0 && (
-                            <div className="space-y-2" data-testid="exchange-replacement-list">
-                              {exchangeReplacementItems.map((item, idx) => {
-                                const maxQty = getExchangeProjectedAvailableStock(item.product, item.size, item.color);
-                                return (
-                                  <div key={`${item.product.id}-${item.color || ""}-${item.size || ""}`} className="flex items-center gap-2 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50/50 dark:bg-blue-950/10 p-2.5">
-                                    {item.product.mainImage && (
-                                      <img src={item.product.mainImage} alt="" className="w-10 h-10 rounded object-cover shrink-0" />
-                                    )}
-                                    <div className="min-w-0 flex-1">
-                                      <p className="text-xs font-semibold truncate">{pName(item.product)}</p>
-                                      <p className="text-[10px] text-muted-foreground">
-                                        {[item.size, item.color].filter(Boolean).join(" · ") || (ar ? "بدون خيارات" : "No options")}
-                                        {" · "}
-                                        <span className="ltr-num">₪{(item.unitPrice * item.quantity).toFixed(2)}</span>
-                                      </p>
-                                    </div>
-                                    <div className="flex items-center gap-1 shrink-0">
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          setExchangeReplacementItems((prev) =>
-                                            prev
-                                              .map((line, i) =>
-                                                i === idx
-                                                  ? { ...line, quantity: Math.max(0, line.quantity - 1) }
-                                                  : line,
-                                              )
-                                              .filter((line) => line.quantity > 0),
-                                          )
-                                        }
-                                        className="w-7 h-7 rounded border border-border bg-background hover:bg-muted flex items-center justify-center"
-                                      >
-                                        <Minus className="w-3 h-3" />
-                                      </button>
-                                      <span className="w-7 text-center text-xs font-bold">{item.quantity}</span>
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          setExchangeReplacementItems((prev) =>
-                                            prev.map((line, i) =>
-                                              i === idx
-                                                ? { ...line, quantity: Math.min(maxQty, line.quantity + 1) }
-                                                : line,
-                                            ),
-                                          )
-                                        }
-                                        disabled={item.quantity >= maxQty}
-                                        className="w-7 h-7 rounded border border-border bg-background hover:bg-muted disabled:opacity-40 flex items-center justify-center"
-                                      >
-                                        <Plus className="w-3 h-3" />
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => setExchangeReplacementItems((prev) => prev.filter((_, i) => i !== idx))}
-                                        className="w-7 h-7 rounded text-red-500 hover:bg-red-50 dark:hover:bg-red-950/20 flex items-center justify-center"
-                                        title={ar ? "حذف" : "Remove"}
-                                      >
-                                        <Trash2 className="w-3.5 h-3.5" />
-                                      </button>
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          )}
-
-                          {/* Compact category filters. Double-tap / double-click opens subcategories. */}
-                          <div className="flex gap-1.5 overflow-x-auto pb-1" style={{ scrollbarWidth: "none" }}>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setExchangeCategoryFilter("all");
-                                setExchangeSubcategoryFilter("all");
-                                setExchangeOpenSubcategoryFor(null);
-                                setExchangeReplacementResultsOpen(true);
-                              }}
-                              className={`shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-semibold transition-colors ${exchangeCategoryFilter === "all" ? "bg-foreground text-background border-foreground" : "bg-background border-border text-muted-foreground hover:text-foreground"}`}
-                              data-testid="button-exchange-cat-all"
-                            >
-                              {ar ? "الكل" : "All"}
-                            </button>
-                            {categories.map((cat) => {
-                              const catSubs = subcategories.filter(
-                                (sub) => sub.categoryId === cat.id && sub.isActive !== false,
-                              );
-                              const active = exchangeCategoryFilter === cat.id;
-                              const activeSub = active && exchangeSubcategoryFilter !== "all";
-                              return (
-                                <button
-                                  key={cat.id}
-                                  type="button"
-                                  onClick={() => {
-                                    const now = Date.now();
-                                    const isDoubleTap =
-                                      exchangeLastCatTapRef.current.id === cat.id &&
-                                      now - exchangeLastCatTapRef.current.time < 380;
-                                    exchangeLastCatTapRef.current = { id: cat.id, time: now };
-                                    if (isDoubleTap && catSubs.length > 0) {
-                                      setExchangeCategoryFilter(cat.id);
-                                      setExchangeOpenSubcategoryFor(cat.id);
-                                      return;
-                                    }
-                                    setExchangeCategoryFilter(cat.id);
-                                    setExchangeSubcategoryFilter("all");
-                                    setExchangeOpenSubcategoryFor(null);
-                                    setExchangeReplacementResultsOpen(true);
-                                  }}
-                                  onDoubleClick={(event) => {
-                                    event.preventDefault();
-                                    if (catSubs.length > 0) {
-                                      setExchangeCategoryFilter(cat.id);
-                                      setExchangeOpenSubcategoryFor(cat.id);
-                                    }
-                                  }}
-                                  className={`relative shrink-0 flex items-center gap-1 rounded-full border px-3 py-1.5 text-[11px] font-semibold transition-colors ${active ? "bg-foreground text-background border-foreground" : "bg-background border-border text-muted-foreground hover:text-foreground"}`}
-                                  data-testid={`button-exchange-cat-${cat.id}`}
-                                  title={catSubs.length > 0 ? (ar ? "اضغط مرتين للتصنيفات الفرعية" : "Double-tap for subcategories") : undefined}
-                                >
-                                  {ar ? cat.nameAr || cat.name : cat.name}
-                                  {catSubs.length > 0 && <Layers className="w-3 h-3 opacity-60" />}
-                                  {activeSub && <span className="w-1.5 h-1.5 rounded-full bg-violet-500" />}
-                                </button>
-                              );
-                            })}
-                          </div>
-
-                          {/* Search / select the next replacement item */}
-                          {!exchangeNewProduct && (
-                            <div className="relative" ref={exchangeReplacementSearchRef}>
-                              <div className="relative">
-                                <Search className="absolute start-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                                <Input
-                                  value={exchangeNewSearch}
-                                  onFocus={() => setExchangeReplacementResultsOpen(true)}
-                                  onChange={(e) => {
-                                    setExchangeNewSearch(e.target.value);
-                                    setExchangeReplacementResultsOpen(true);
-                                  }}
-                                  onKeyDown={(e) => {
-                                    if (e.key === "Enter" && exchangeNewSearch.trim()) {
-                                      e.preventDefault();
-                                      processExchangeNewBarcode(exchangeNewSearch, true);
-                                    }
-                                  }}
-                                  placeholder={ar ? "ابحث بالاسم أو الباركود أو رقم المنتج..." : "Search by name, barcode or product no..."}
-                                  className="text-sm ps-9 h-10"
-                                  data-testid="input-exchange-new-search"
-                                />
-                              </div>
-                              {exchangeReplacementResultsOpen && newResults.length > 0 && (
-                                <div className="absolute z-20 top-full left-0 right-0 bg-background border border-border shadow-xl rounded-lg mt-1 overflow-hidden max-h-60 overflow-y-auto">
-                                  {newResults.map((product) => (
-                                    <button
-                                      key={product.id}
-                                      type="button"
-                                      onClick={() => {
-                                        const variants = (product.colorVariants as ColorVariant[] | undefined) || [];
-                                        const selectedColor = variants.length > 0 ? variants[0].name : "";
-                                        const selectedVariant = variants.find((cv) => cv.name === selectedColor);
-                                        const sizes = sortSizes(
-                                          variants.length > 0
-                                            ? ((selectedVariant?.sizes as string[] | undefined) || [])
-                                            : ((product.sizes as string[]) || []),
-                                        );
-                                        const firstAvailableSize = sizes.find((size) => {
-                                          const alreadySelected = exchangeReplacementItems
-                                            .filter((item) =>
-                                              item.product.id === product.id &&
-                                              item.size === size &&
-                                              item.color === (selectedColor || undefined),
-                                            )
-                                            .reduce((sum, item) => sum + item.quantity, 0);
-                                          return getExchangeProjectedAvailableStock(product, size, selectedColor || undefined) - alreadySelected > 0;
-                                        }) || "";
-                                        setExchangeNewProduct(product);
-                                        setExchangeNewSearch("");
-                                        setExchangeReplacementResultsOpen(false);
-                                        setExchangeNewSize(firstAvailableSize);
-                                        setExchangeNewColor(selectedColor);
-                                        setExchangeNewQty(1);
-                                      }}
-                                      className="flex items-center gap-2 w-full px-3 py-2.5 hover:bg-muted text-start border-b border-border/40 last:border-0"
-                                      data-testid={`exchange-new-product-${product.id}`}
-                                    >
-                                      {product.mainImage && (
-                                        <img src={product.mainImage} alt="" className="w-9 h-9 object-cover rounded shrink-0" />
-                                      )}
-                                      <div className="flex-1 min-w-0">
-                                        <p className="text-xs font-semibold truncate">{pName(product)}</p>
-                                        <p className="text-[11px] text-muted-foreground ltr-num">
-                                          ₪{parseFloat((product.discountPrice as string | null) || product.price).toFixed(2)}
-                                        </p>
-                                      </div>
-                                      <Plus className="w-4 h-4 text-blue-600 shrink-0" />
-                                    </button>
-                                  ))}
-                                </div>
-                              )}
-                              {exchangeReplacementResultsOpen && newResults.length === 0 && (
-                                <div className="mt-1 rounded-lg border border-dashed border-border px-3 py-2 text-[11px] text-muted-foreground text-center">
-                                  {ar ? "لا توجد منتجات مطابقة ومتوفرة" : "No matching in-stock products"}
-                                </div>
-                              )}
-                            </div>
-                          )}
-
-                          {/* Draft replacement options before adding it to the exchange list */}
-                          {exchangeNewProduct && (
-                            <div className="space-y-3 border-2 border-blue-200 dark:border-blue-800 rounded-xl p-3 bg-blue-50/30 dark:bg-blue-950/10">
-                              <div className="flex items-center gap-2">
-                                {exchangeNewProduct.mainImage && (
-                                  <img src={exchangeNewProduct.mainImage} alt="" className="w-11 h-11 object-cover rounded shrink-0" />
-                                )}
-                                <div className="flex-1 min-w-0">
-                                  <p className="text-sm font-semibold truncate">{pName(exchangeNewProduct)}</p>
-                                  <p className="text-xs text-muted-foreground ltr-num">₪{newUnitPrice.toFixed(2)}</p>
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setExchangeNewProduct(null);
-                                    setExchangeNewSize("");
-                                    setExchangeNewColor("");
-                                    setExchangeNewQty(1);
-                                  }}
-                                  className="text-muted-foreground hover:text-red-500 p-1"
-                                  data-testid="button-clear-new-product"
-                                >
-                                  <X className="w-4 h-4" />
-                                </button>
-                              </div>
-
-                              {newVariants.length > 0 && (
-                                <div>
-                                  <p className="text-[10px] text-muted-foreground mb-1.5">{ar ? "اللون" : "Color"}</p>
-                                  <div className="flex flex-wrap gap-1.5">
-                                    {newVariants.map((cv) => (
-                                      <button
-                                        key={cv.name}
-                                        type="button"
-                                        onClick={() => {
-                                          const colorSizes = sortSizes((cv.sizes as string[]) || []);
-                                          const firstAvailableSize = colorSizes.find((size) => {
-                                            const alreadySelected = exchangeReplacementItems
-                                              .filter((item) =>
-                                                item.product.id === exchangeNewProduct.id &&
-                                                item.size === size &&
-                                                item.color === cv.name,
-                                              )
-                                              .reduce((sum, item) => sum + item.quantity, 0);
-                                            return getExchangeProjectedAvailableStock(exchangeNewProduct, size, cv.name) - alreadySelected > 0;
-                                          }) || "";
-                                          setExchangeNewColor(cv.name);
-                                          setExchangeNewSize(firstAvailableSize);
-                                          setExchangeNewQty(1);
-                                        }}
-                                        className={`text-xs px-2 py-1 rounded border transition-all ${exchangeNewColor === cv.name ? "border-foreground bg-foreground text-background" : "border-border bg-background hover:bg-muted"}`}
-                                        data-testid={`exchange-new-color-${cv.name}`}
-                                      >
-                                        <span className="inline-block w-3 h-3 rounded-full me-1 border border-white/30" style={{ backgroundColor: cv.colorCode || "#ccc" }} />
-                                        {cv.name}
-                                      </button>
-                                    ))}
-                                  </div>
-                                </div>
-                              )}
-
-                              {availableSizes.length > 0 && (
-                                <div>
-                                  <p className="text-[10px] text-muted-foreground mb-1.5">{ar ? "المقاس" : "Size"}</p>
-                                  <div className="flex flex-wrap gap-1.5">
-                                    {availableSizes.map((size) => {
-                                      const alreadySelectedForSize = exchangeNewProduct
-                                        ? exchangeReplacementItems
-                                            .filter((item) =>
-                                              item.product.id === exchangeNewProduct.id &&
-                                              item.size === size &&
-                                              item.color === (exchangeNewColor || undefined),
-                                            )
-                                            .reduce((sum, item) => sum + item.quantity, 0)
-                                        : 0;
-                                      const sizeAvailable = exchangeNewProduct
-                                        ? Math.max(0, getExchangeProjectedAvailableStock(
-                                            exchangeNewProduct,
-                                            size,
-                                            exchangeNewColor || undefined,
-                                          ) - alreadySelectedForSize)
-                                        : 0;
-                                      const selected = exchangeNewSize === size;
-                                      return (
-                                        <button
-                                          key={size}
-                                          type="button"
-                                          onClick={() => {
-                                            if (sizeAvailable <= 0) return;
-                                            setExchangeNewSize(size);
-                                            setExchangeNewQty((qty) => Math.max(1, Math.min(qty, sizeAvailable)));
-                                          }}
-                                          disabled={sizeAvailable <= 0}
-                                          className={`min-w-[58px] px-2.5 py-1.5 rounded border text-xs font-semibold transition-all ${
-                                            selected
-                                              ? "border-foreground bg-foreground text-background"
-                                              : sizeAvailable <= 0
-                                                ? "border-border bg-muted/30 text-muted-foreground opacity-45 cursor-not-allowed line-through"
-                                                : "border-border bg-background hover:bg-muted"
-                                          }`}
-                                          data-testid={`exchange-new-size-${size}`}
-                                        >
-                                          <span className="block">{size}</span>
-                                          {sizeAvailable > 0 && (
-                                            <span className={`block text-[9px] mt-0.5 ${selected ? "text-background/70" : "text-muted-foreground"}`}>
-                                              ({sizeAvailable})
-                                            </span>
-                                          )}
-                                        </button>
-                                      );
-                                    })}
-                                  </div>
-                                </div>
-                              )}
-
-                              <div className="flex items-center justify-between gap-3">
-                                <div className="flex items-center gap-2">
-                                  <span className="text-xs text-muted-foreground">{ar ? "الكمية" : "Qty"}</span>
-                                  <div className="flex items-center gap-1">
-                                    <button type="button" onClick={() => setExchangeNewQty((q) => Math.max(1, q - 1))} className="w-7 h-7 border border-border bg-background rounded flex items-center justify-center hover:bg-muted">
-                                      <Minus className="w-3 h-3" />
-                                    </button>
-                                    <span className="w-8 text-center text-sm font-semibold">{exchangeNewQty}</span>
-                                    <button type="button" onClick={() => setExchangeNewQty((q) => Math.min(Math.max(1, draftAvailable), q + 1))} disabled={draftAvailable <= exchangeNewQty} className="w-7 h-7 border border-border bg-background rounded flex items-center justify-center hover:bg-muted disabled:opacity-40">
-                                      <Plus className="w-3 h-3" />
-                                    </button>
-                                  </div>
-                                  <span className="text-[10px] text-muted-foreground">
-                                    {ar ? `متوفر ${draftAvailable}` : `${draftAvailable} available`}
-                                  </span>
-                                </div>
-                                <span className="text-sm font-bold ltr-num">₪{(newUnitPrice * exchangeNewQty).toFixed(2)}</span>
-                              </div>
-
-                              <button
-                                type="button"
-                                onClick={addExchangeReplacementDraft}
-                                disabled={
-                                  draftAvailable < exchangeNewQty ||
-                                  (newVariants.length > 0 && !exchangeNewColor) ||
-                                  (availableSizes.length > 0 && !exchangeNewSize)
-                                }
-                                className="w-full h-9 rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-45 font-semibold text-xs flex items-center justify-center gap-1.5"
-                                data-testid="button-add-exchange-replacement"
-                              >
-                                <Plus className="w-4 h-4" />
-                                {ar ? "إضافة للمنتجات البديلة" : "Add to replacement items"}
-                              </button>
-                            </div>
-                          )}
-
-                          {/* Exchange subcategory sheet */}
-                          {(() => {
-                            const openCat = categories.find((cat) => cat.id === exchangeOpenSubcategoryFor);
-                            const openSubs = openCat
-                              ? subcategories.filter((sub) => sub.categoryId === openCat.id && sub.isActive !== false)
-                              : [];
-                            if (!openCat || openSubs.length === 0) return null;
-                            return (
-                              <div className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center" onClick={() => setExchangeOpenSubcategoryFor(null)} data-testid="exchange-subcategory-sheet-backdrop">
-                                <div className="absolute inset-0 bg-black/45 backdrop-blur-[1px]" />
-                                <div onClick={(e) => e.stopPropagation()} className="relative w-full sm:w-[380px] sm:max-w-[92vw] max-h-[65vh] bg-background rounded-t-3xl sm:rounded-2xl shadow-2xl overflow-hidden">
-                                  <div className="flex items-center justify-between px-4 py-3 border-b border-border">
-                                    <p className="text-sm font-bold truncate">
-                                      {ar ? `${openCat.nameAr || openCat.name} — التصنيفات الفرعية` : `${openCat.name} — subcategories`}
-                                    </p>
-                                    <button type="button" onClick={() => setExchangeOpenSubcategoryFor(null)} className="w-8 h-8 rounded-full hover:bg-muted flex items-center justify-center">
-                                      <X className="w-4 h-4" />
-                                    </button>
-                                  </div>
-                                  <div className="flex flex-wrap gap-2 p-4 overflow-y-auto">
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setExchangeSubcategoryFilter("all");
-                                        setExchangeOpenSubcategoryFor(null);
-                                        setExchangeReplacementResultsOpen(true);
-                                      }}
-                                      className={`px-3 py-2 rounded-full text-xs font-semibold border ${exchangeSubcategoryFilter === "all" ? "bg-foreground text-background border-foreground" : "border-border bg-muted/40"}`}
-                                    >
-                                      {ar ? "الكل" : "All"}
-                                    </button>
-                                    {openSubs.map((sub) => (
-                                      <button
-                                        key={sub.id}
-                                        type="button"
-                                        onClick={() => {
-                                          setExchangeSubcategoryFilter(sub.id);
-                                          setExchangeOpenSubcategoryFor(null);
-                                          setExchangeReplacementResultsOpen(true);
-                                        }}
-                                        className={`px-3 py-2 rounded-full text-xs font-semibold border ${exchangeSubcategoryFilter === sub.id ? "bg-foreground text-background border-foreground" : "border-border bg-muted/40"}`}
-                                        data-testid={`button-exchange-subcat-${sub.id}`}
-                                      >
-                                        {ar ? sub.nameAr || sub.name : sub.name}
-                                      </button>
-                                    ))}
-                                  </div>
-                                </div>
-                              </div>
-                            );
-                          })()}
-                        </div>
-                      );
-                    })()}
 
                   </>
                 );
               })()}
             </div>
 
-            {/* Always-visible exchange action footer. Search/filter results scroll above it. */}
+            {/* Footer: once a piece was swapped, print the changed invoice and close. */}
             {exchangeOrder && !((isExchangeExpired(exchangeOrder) || isExchangeOrder(exchangeOrder.note)) && !exchangeOverride) && (
               <div className="shrink-0 border-t border-border bg-background/95 backdrop-blur px-5 py-3 shadow-[0_-8px_20px_rgba(0,0,0,0.06)] z-30" data-testid="exchange-sticky-footer">
-                <button
-                  onClick={processExchange}
-                  disabled={
-                    processingExchange ||
-                    exchangeReplacementItems.length === 0 ||
-                    Object.values(exchangeQtys).every((qty) => qty <= 0)
-                  }
-                  className="w-full h-12 bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50 font-semibold flex items-center justify-center gap-2 transition-colors rounded-lg"
-                  data-testid="button-process-exchange"
-                >
-                  {processingExchange ? (
-                    <RefreshCw className="w-4 h-4 animate-spin" />
+                {(() => {
+                  const swaps = exchangeOrder.swapHistory ?? exchangeOrder.swap_history;
+                  const newSwaps = Array.isArray(swaps) ? swaps.slice(exchangeSwapBase) : [];
+                  // What the shop takes from the customer (+) or hands back (−) for the swaps just made.
+                  const net = Math.round(newSwaps.reduce((sum: number, ev: any) => sum + (parseFloat(ev?.priceDifference || 0) || 0), 0) * 100) / 100;
+                  return newSwaps.length > 0 ? (
+                    <div className="space-y-2">
+                    <div
+                      className={`rounded-xl border-2 px-4 py-3 text-center ${
+                        net > 0.005
+                          ? "border-emerald-400 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-200"
+                          : net < -0.005
+                            ? "border-amber-400 bg-amber-50 text-amber-900 dark:bg-amber-950/30 dark:text-amber-200"
+                            : "border-border bg-muted/40 text-foreground"
+                      }`}
+                      data-testid="exchange-money-result"
+                    >
+                      <p className="text-lg font-extrabold">
+                        {net > 0.005 ? (
+                          <>{ar ? "خُذ من الزبونة" : "Take from the customer"} <span className="ltr-num">₪{net.toFixed(2)}</span></>
+                        ) : net < -0.005 ? (
+                          <>{ar ? "رجّع للزبونة" : "Give back to the customer"} <span className="ltr-num">₪{Math.abs(net).toFixed(2)}</span></>
+                        ) : ar ? "بدون فرق سعر — ما في إشي تاخده أو ترجعه" : "No price difference — nothing to take or give back"}
+                      </p>
+                      <p className="text-xs opacity-80 mt-0.5">
+                        {ar ? "فرق السعر بعد التبديل · انضاف على الفاتورة" : "Price difference after the swap · already on the invoice"}
+                      </p>
+                    </div>
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => reprintOrder(exchangeOrder)}
+                        className="flex-1 h-12 border-2 border-border hover:bg-muted font-semibold flex items-center justify-center gap-2 transition-colors rounded-lg"
+                        data-testid="button-exchange-print"
+                      >
+                        <Printer className="w-4 h-4" />
+                        {ar ? "طباعة الفاتورة" : "Print invoice"}
+                      </button>
+                      <button
+                        onClick={() => {
+                          setExchangeMode(false);
+                          setExchangeOrder(null);
+                          setExchangeSearch("");
+                          setExchangeOverride(false);
+                        }}
+                        className="flex-1 h-12 bg-blue-600 text-white hover:bg-blue-700 font-semibold flex items-center justify-center gap-2 transition-colors rounded-lg"
+                        data-testid="button-exchange-done"
+                      >
+                        <Check className="w-4 h-4" />
+                        {ar ? "تم" : "Done"}
+                      </button>
+                    </div>
+                    </div>
                   ) : (
-                    <ArrowLeftRight className="w-4 h-4" />
-                  )}
-                  {exchangeReplacementItems.length > 0
-                    ? ar
-                      ? `تأكيد التبديل (${exchangeReplacementItems.reduce((sum, item) => sum + item.quantity, 0)} قطعة بديلة)`
-                      : `Confirm exchange (${exchangeReplacementItems.reduce((sum, item) => sum + item.quantity, 0)} replacement item(s))`
-                    : ar
-                      ? "أضف المنتجات البديلة أولاً"
-                      : "Add replacement items first"}
-                </button>
+                    <p className="text-center text-sm text-muted-foreground py-2" data-testid="exchange-swap-hint">
+                      {ar ? "اكبس «تبديل» جنب القطعة اللي بدها الزبونة تبدلها" : "Tap “Swap” beside the piece the customer wants to change"}
+                    </p>
+                  );
+                })()}
               </div>
             )}
           </div>
