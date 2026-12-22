@@ -134,7 +134,9 @@ function openCustomerWindow(targetUrl) {
     }, 2000);
   });
 
+  buildMenu();
   customerWindow.on("closed", () => {
+    setImmediate(() => { if (mainWindow && !mainWindow.isDestroyed()) buildMenu(); });
     clearTimeout(customerRetryTimer);
     customerRetryTimer = null;
     customerWindow = null;
@@ -277,6 +279,12 @@ function createWindow() {
     return { action: "allow" };
   });
 
+  // The menu's labels follow the window (full screen or not, a page to go back to).
+  mainWindow.on("enter-full-screen", () => buildMenu());
+  mainWindow.on("leave-full-screen", () => buildMenu());
+  mainWindow.webContents.on("did-navigate", () => buildMenu());
+  mainWindow.webContents.on("did-navigate-in-page", () => buildMenu());
+
   mainWindow.on("closed", () => {
     mainWindow = null;
     if (customerWindow && !customerWindow.isDestroyed()) customerWindow.close();
@@ -285,60 +293,74 @@ function createWindow() {
   buildMenu();
 }
 
+// The menu always says what a click will do now: "Exit full screen" while the till is full
+// screen, "Full screen" when it isn't; "Back" only when there is a page to go back to.
+// It is rebuilt whenever one of those changes.
 function buildMenu() {
+  const full = !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isFullScreen();
+  const canBack = !!mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.canGoBack();
+  const customerOpen = !!customerWindow && !customerWindow.isDestroyed();
   const template = [
     {
       label: "POS",
       submenu: [
         {
-          label: "🔄  تحديث الصفحة / Reload",
+          label: "Reload  ·  تحديث الصفحة",
           accelerator: "F5",
           click: () => mainWindow?.webContents.reload(),
         },
         {
-          label: "⬅️  رجوع / Back",
+          label: "Back  ·  رجوع",
           accelerator: "Alt+Left",
+          enabled: canBack,
           click: () => mainWindow?.webContents.canGoBack() && mainWindow.webContents.goBack(),
         },
         { type: "separator" },
         {
-          label: "🖥️  ملء الشاشة / Fullscreen",
+          label: full ? "Exit full screen  ·  تصغير الشاشة" : "Full screen  ·  تكبير الشاشة",
           accelerator: "F11",
-          click: () => mainWindow?.setFullScreen(!mainWindow.isFullScreen()),
+          click: () => {
+            if (!mainWindow) return;
+            mainWindow.setFullScreen(!mainWindow.isFullScreen());
+            buildMenu();
+          },
         },
-        { type: "separator" },
         {
-          label: "🖵  شاشة العميل / Customer Screen",
+          label: customerOpen ? "Close customer screen  ·  إغلاق شاشة العميل" : "Open customer screen  ·  فتح شاشة العميل",
           accelerator: "F6",
-          click: () => openCustomerWindow(CUSTOMER_URL),
+          click: () => {
+            if (customerWindow && !customerWindow.isDestroyed()) customerWindow.close();
+            else openCustomerWindow(CUSTOMER_URL);
+            buildMenu();
+          },
         },
         { type: "separator" },
         {
-          label: "⚙️  إعدادات / Settings",
+          label: "Settings  ·  الإعدادات",
           click: openSettings,
         },
         { type: "separator" },
         {
-          label: "❌  إغلاق / Quit",
+          label: "Quit  ·  إغلاق البرنامج",
           accelerator: process.platform === "darwin" ? "Cmd+Q" : "Alt+F4",
           click: () => app.quit(),
         },
       ],
     },
     {
-      label: "Help",
+      label: "Help  ·  مساعدة",
       submenu: [
         {
-          label: "Open in Browser",
+          label: "Open in browser  ·  فتح بالمتصفح",
           click: () => shell.openExternal(POS_URL),
         },
         {
-          label: "About Lucerne POS",
+          label: "About Lucerne POS  ·  حول البرنامج",
           click: () => dialog.showMessageBox(mainWindow, {
             type: "info",
             title: "About Lucerne POS",
             message: "Lucerne Boutique POS\nنقطة البيع",
-            detail: `Version 1.0.0\nConnected to: ${config.url || "not configured"}`,
+            detail: `Version ${app.getVersion()}\nConnected to: ${config.url || "not configured"}`,
           }),
         },
       ],
