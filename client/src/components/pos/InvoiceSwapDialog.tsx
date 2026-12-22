@@ -430,7 +430,7 @@ export default function InvoiceSwapDialog({
           moved > 0.005
             ? t(`تم التبديل · المطلوب من الزبون ${money(moved)}`, `Swapped · due from the customer ${money(moved)}`)
             : moved < -0.005
-              ? t(`تم التبديل · المستحق للزبون ${money(Math.abs(moved))}`, `Swapped · due to the customer ${money(Math.abs(moved))}`)
+              ? t(`تم التبديل · يرجع للزبون ${money(Math.abs(moved))}`, `Swapped · back to the customer ${money(Math.abs(moved))}`)
               : t("تم التبديل · لا يوجد فرق في السعر", "Swapped · no price difference"),
         description: `${qty > 1 ? `${qty}× ` : ""}${describe(itemName(line.name, lineProductId), lineSize, colorLabel(lineColor))}  ${ar ? "←" : "→"}  ${newPiecesText}`,
       });
@@ -872,7 +872,7 @@ export default function InvoiceSwapDialog({
                       <p className="text-[11px] font-semibold">
                         {diff > 0
                           ? t("المبلغ المطلوب من الزبون", "Amount due from the customer")
-                          : t("المبلغ المستحق للزبون", "Amount due to the customer")}
+                          : t("يرجع للزبون", "Back to the customer")}
                       </p>
                       <p className="text-xl font-extrabold leading-tight ltr-num">{money(Math.abs(diff))}</p>
                     </>

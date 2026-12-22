@@ -2320,7 +2320,7 @@ export default function POS() {
                     {swapDiff > 0.005 ? (
                       <>{ar ? "دفع الزبون" : "Paid by the customer"} <span className="ltr-num">₪{swapDiff.toFixed(2)}</span></>
                     ) : swapDiff < -0.005 ? (
-                      <>{ar ? "أُعيد للزبون" : "Refunded to the customer"} <span className="ltr-num">₪{Math.abs(swapDiff).toFixed(2)}</span></>
+                      <>{ar ? "رجع للزبون" : "Back to customer"} <span className="ltr-num">₪{Math.abs(swapDiff).toFixed(2)}</span></>
                     ) : ar ? "لا يوجد فرق في السعر" : "No price difference"}
                   </span>
                 </div>
@@ -8334,7 +8334,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                           <p className="text-sm font-semibold">
                             {net > 0
                               ? ar ? "المبلغ المطلوب من الزبون" : "Amount due from the customer"
-                              : ar ? "المبلغ المستحق للزبون" : "Amount due to the customer"}
+                              : ar ? "يرجع للزبون" : "Back to the customer"}
                           </p>
                           <p className="text-2xl font-extrabold leading-tight ltr-num">₪{Math.abs(net).toFixed(2)}</p>
                         </>
