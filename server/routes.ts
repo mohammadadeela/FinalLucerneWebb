@@ -5309,8 +5309,8 @@ export async function registerRoutes(
           expected: body.expected,
           quantity: body.quantity,
           replacements,
-          // "No price difference" is a discount: the admin's only.
-          keepTotal: isAdmin ? (body.keepTotal ?? body.keepOldPrice ?? false) : false,
+          // The price difference is always charged or given back (no "no difference" option).
+          keepTotal: false,
         },
         getPosSeller(req.user as any),
       );

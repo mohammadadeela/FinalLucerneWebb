@@ -2311,17 +2311,17 @@ export default function POS() {
                   <span
                     className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-bold ${
                       swapDiff > 0.005
-                        ? "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200"
+                        ? "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300"
                         : swapDiff < -0.005
-                          ? "bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200"
+                          ? "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300"
                           : "bg-muted text-muted-foreground"
                     }`}
                   >
                     {swapDiff > 0.005 ? (
-                      <>{ar ? "فرق على الزبون" : "Customer paid"} <span className="ltr-num">₪{swapDiff.toFixed(2)}</span></>
+                      <>{ar ? "دفع الزبون" : "Paid by the customer"} <span className="ltr-num">₪{swapDiff.toFixed(2)}</span></>
                     ) : swapDiff < -0.005 ? (
-                      <>{ar ? "رجع للزبون" : "Back to customer"} <span className="ltr-num">₪{Math.abs(swapDiff).toFixed(2)}</span></>
-                    ) : ar ? "بدون فرق سعر" : "No price difference"}
+                      <>{ar ? "أُعيد للزبون" : "Refunded to the customer"} <span className="ltr-num">₪{Math.abs(swapDiff).toFixed(2)}</span></>
+                    ) : ar ? "لا يوجد فرق في السعر" : "No price difference"}
                   </span>
                 </div>
                 <div className="grid grid-cols-[minmax(0,1fr)_24px_minmax(0,1fr)] gap-1.5 items-center">
@@ -7814,7 +7814,6 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
           ar={ar}
           keyboardOpen={!!oskTarget}
           override={!!swapTarget.override}
-          allowKeepTotal={isAdmin}
           onClose={() => setSwapTarget(null)}
           onSwapped={(updated: any) => {
             setSwapTarget(null);
@@ -8323,22 +8322,27 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                     <div
                       className={`rounded-xl border-2 px-4 py-3 text-center ${
                         net > 0.005
-                          ? "border-emerald-400 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-200"
+                          ? "border-red-500 bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300"
                           : net < -0.005
-                            ? "border-amber-400 bg-amber-50 text-amber-900 dark:bg-amber-950/30 dark:text-amber-200"
+                            ? "border-blue-500 bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300"
                             : "border-border bg-muted/40 text-foreground"
                       }`}
                       data-testid="exchange-money-result"
                     >
-                      <p className="text-lg font-extrabold">
-                        {net > 0.005 ? (
-                          <>{ar ? "خُذ من الزبونة" : "Take from the customer"} <span className="ltr-num">₪{net.toFixed(2)}</span></>
-                        ) : net < -0.005 ? (
-                          <>{ar ? "رجّع للزبونة" : "Give back to the customer"} <span className="ltr-num">₪{Math.abs(net).toFixed(2)}</span></>
-                        ) : ar ? "بدون فرق سعر — ما في إشي تاخده أو ترجعه" : "No price difference — nothing to take or give back"}
-                      </p>
+                      {Math.abs(net) > 0.005 ? (
+                        <>
+                          <p className="text-sm font-semibold">
+                            {net > 0
+                              ? ar ? "المبلغ المطلوب من الزبون" : "Amount due from the customer"
+                              : ar ? "المبلغ المستحق للزبون" : "Amount due to the customer"}
+                          </p>
+                          <p className="text-2xl font-extrabold leading-tight ltr-num">₪{Math.abs(net).toFixed(2)}</p>
+                        </>
+                      ) : (
+                        <p className="text-lg font-bold">{ar ? "لا يوجد فرق في السعر" : "No price difference"}</p>
+                      )}
                       <p className="text-xs opacity-80 mt-0.5">
-                        {ar ? "فرق السعر بعد التبديل · انضاف على الفاتورة" : "Price difference after the swap · already on the invoice"}
+                        {ar ? "فرق السعر بعد التبديل · مسجّل على الفاتورة" : "Price difference after the swap · recorded on the invoice"}
                       </p>
                     </div>
                     <div className="flex gap-2">

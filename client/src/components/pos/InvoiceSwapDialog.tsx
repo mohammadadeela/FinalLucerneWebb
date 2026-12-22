@@ -29,8 +29,6 @@ interface InvoiceSwapDialogProps {
   keyboardOpen?: boolean;
   /** The admin's exception is on in the exchange window (past the exchange days, an exchange invoice). */
   override?: boolean;
-  /** "No price difference" is a discount, so only the admin gets it (default: yes). */
-  allowKeepTotal?: boolean;
   onClose: () => void;
   onSwapped: (order: any) => void;
 }
@@ -125,7 +123,6 @@ export default function InvoiceSwapDialog({
   ar,
   keyboardOpen,
   override = false,
-  allowKeepTotal = true,
   onClose,
   onSwapped,
 }: InvoiceSwapDialogProps) {
@@ -154,7 +151,6 @@ export default function InvoiceSwapDialog({
   const [size, setSize] = useState("");
   const [picking, setPicking] = useState(!lineProduct);
   const [search, setSearch] = useState("");
-  const [keepTotal, setKeepTotal] = useState(false);
   const [saving, setSaving] = useState(false);
   // New pieces already added (one piece can be swapped for two or three). The picker
   // below them is the piece being chosen now; it joins the list on confirm too.
@@ -307,8 +303,8 @@ export default function InvoiceSwapDialog({
   const newValue = allPieces.reduce((sum, pc) => sum + unitPriceOf(pc) * pc.quantity, 0);
   const returnedValue = oldPrice * qty;
   const rawDiff = newValue - returnedValue;
-  const canChoosePrice = allowKeepTotal && allPieces.length > 0 && Math.abs(rawDiff) > 0.005;
-  const diff = canChoosePrice && keepTotal ? 0 : rawDiff;
+  // The price difference is always charged (or given back): there is no "no difference" option.
+  const diff = rawDiff;
   const oldTotal = parseFloat(order?.total_amount ?? order?.totalAmount ?? 0) || 0;
   const newTotal = Math.max(0, oldTotal + diff);
   const ready = allPieces.length > 0 && !draftStarted;
@@ -394,7 +390,7 @@ export default function InvoiceSwapDialog({
             color: pc.color || null,
             quantity: pc.quantity,
           })),
-          keepTotal: canChoosePrice ? keepTotal : false,
+          keepTotal: false,
           override,
         }),
       });
@@ -432,10 +428,10 @@ export default function InvoiceSwapDialog({
       toast({
         title:
           moved > 0.005
-            ? t(`تم التبديل — خُذ من الزبونة ${money(moved)}`, `Swapped — take ${money(moved)} from the customer`)
+            ? t(`تم التبديل · المطلوب من الزبون ${money(moved)}`, `Swapped · due from the customer ${money(moved)}`)
             : moved < -0.005
-              ? t(`تم التبديل — رجّع للزبونة ${money(Math.abs(moved))}`, `Swapped — give ${money(Math.abs(moved))} back to the customer`)
-              : t("تم التبديل — بدون فرق سعر", "Swapped — no price difference"),
+              ? t(`تم التبديل · المستحق للزبون ${money(Math.abs(moved))}`, `Swapped · due to the customer ${money(Math.abs(moved))}`)
+              : t("تم التبديل · لا يوجد فرق في السعر", "Swapped · no price difference"),
         description: `${qty > 1 ? `${qty}× ` : ""}${describe(itemName(line.name, lineProductId), lineSize, colorLabel(lineColor))}  ${ar ? "←" : "→"}  ${newPiecesText}`,
       });
       onSwapped(data);
@@ -860,53 +856,30 @@ export default function InvoiceSwapDialog({
                   </div>
                 </div>
               ) : null}
-              {canChoosePrice && (
-                <div className="mb-2.5 grid grid-cols-2 gap-1.5">
-                  {[
-                    { keep: false, label: t("احتساب فرق السعر", "Charge the difference"), sub: money(newValue) },
-                    { keep: true, label: t("بدون فرق", "No difference"), sub: t("الإجمالي يبقى كما هو", "total stays the same") },
-                  ].map((opt) => {
-                    const active = keepTotal === opt.keep;
-                    return (
-                      <button
-                        key={String(opt.keep)}
-                        type="button"
-                        onClick={() => setKeepTotal(opt.keep)}
-                        className={`rounded-lg border px-2 py-2 text-center transition-colors ${
-                          active ? "border-foreground bg-foreground text-background" : "border-border bg-background hover:border-foreground/40"
-                        }`}
-                        data-testid={opt.keep ? "button-swap-keep-price" : "button-swap-charge-diff"}
-                      >
-                        <span className="block text-xs font-bold">{opt.label}</span>
-                        <span className={`block text-[10px] ltr-num ${active ? "text-background/70" : "text-muted-foreground"}`}>{opt.sub}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-              <div className="flex items-center justify-between gap-3">
-                <span
-                  className={`rounded-full px-2.5 py-1 text-xs font-bold ${
+              <div className="flex items-stretch justify-between gap-3">
+                <div
+                  className={`flex-1 rounded-xl border-2 px-3 py-2 ${
                     diff > 0.005
-                      ? "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200"
+                      ? "border-red-500 bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300"
                       : diff < -0.005
-                        ? "bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200"
-                        : "bg-muted text-muted-foreground"
+                        ? "border-blue-500 bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300"
+                        : "border-border bg-muted/40 text-muted-foreground"
                   }`}
                   data-testid="text-swap-diff"
                 >
-                  {diff > 0.005 ? (
+                  {Math.abs(diff) > 0.005 ? (
                     <>
-                      {t("الزبون يدفع فرق", "Customer pays")} <span className="ltr-num">{money(diff)}</span>
-                    </>
-                  ) : diff < -0.005 ? (
-                    <>
-                      {t("يرجع للزبون", "Back to the customer")} <span className="ltr-num">{money(Math.abs(diff))}</span>
+                      <p className="text-[11px] font-semibold">
+                        {diff > 0
+                          ? t("المبلغ المطلوب من الزبون", "Amount due from the customer")
+                          : t("المبلغ المستحق للزبون", "Amount due to the customer")}
+                      </p>
+                      <p className="text-xl font-extrabold leading-tight ltr-num">{money(Math.abs(diff))}</p>
                     </>
                   ) : (
-                    t("لا يوجد فرق بالسعر", "No price difference")
+                    <p className="py-1.5 text-sm font-semibold">{t("لا يوجد فرق في السعر", "No price difference")}</p>
                   )}
-                </span>
+                </div>
                 <div className="text-end">
                   <p className="text-[10px] text-muted-foreground">{t("إجمالي الفاتورة بعد التبديل", "Invoice total after the swap")}</p>
                   <p className="text-base font-bold ltr-num" data-testid="text-swap-new-total">
