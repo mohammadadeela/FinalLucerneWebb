@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, shell, dialog, ipcMain, screen, net } = require("electron");
+const { app, BrowserWindow, Menu, nativeImage, shell, dialog, ipcMain, screen, net } = require("electron");
 const path = require("path");
 const fs = require("fs");
 
@@ -296,16 +296,28 @@ function createWindow() {
 // The menu always says what a click will do now: "Exit full screen" while the till is full
 // screen, "Full screen" when it isn't; "Back" only when there is a page to go back to.
 // It is rebuilt whenever one of those changes.
+// Menu icons (drawn for every screen scale: name.png, name@1.25x.png … name@3x.png).
+function menuIcon(name) {
+  try {
+    const img = nativeImage.createFromPath(path.join(__dirname, "assets", "menu", `${name}.png`));
+    return img.isEmpty() ? undefined : img;
+  } catch {
+    return undefined;
+  }
+}
+
 function buildMenu() {
   const full = !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isFullScreen();
   const canBack = !!mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.canGoBack();
   const customerOpen = !!customerWindow && !customerWindow.isDestroyed();
   const template = [
     {
-      label: "POS",
+      // "▾" shows the two words in the bar open a menu.
+      label: "POS ▾",
       submenu: [
         {
           label: "Reload  ·  تحديث الصفحة",
+          icon: menuIcon("reload"),
           accelerator: "F5",
           click: () => mainWindow?.webContents.reload(),
         },
@@ -318,6 +330,7 @@ function buildMenu() {
         { type: "separator" },
         {
           label: full ? "Exit full screen  ·  تصغير الشاشة" : "Full screen  ·  تكبير الشاشة",
+          icon: menuIcon(full ? "exit-full-screen" : "full-screen"),
           accelerator: "F11",
           click: () => {
             if (!mainWindow) return;
@@ -348,7 +361,7 @@ function buildMenu() {
       ],
     },
     {
-      label: "Help  ·  مساعدة",
+      label: "Help ▾",
       submenu: [
         {
           label: "Open in browser  ·  فتح بالمتصفح",
