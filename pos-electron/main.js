@@ -577,20 +577,41 @@ ipcMain.handle("print-receipt", async (_e, html) => {
     const doPrint = () => {
       if (settled) return;
       settled = true;
-      // Give the page a moment to fully finish layout and paint (fonts,
-      // the inline SVG logo) before measuring/printing it — doing this
-      // immediately on did-finish-load was racing ahead of the layout.
+      // Wait until the receipt has really finished laying out and painting (fonts, the inline SVG
+      // logo and QR code, then two frames) before measuring/printing it — doing this immediately on
+      // did-finish-load was racing ahead of the layout. Never waits more than a second and a half.
       setTimeout(async () => {
         if (printWin.isDestroyed()) return;
-        // Measure the receipt's actual rendered height, at the real print
-        // width set above, so the print page size matches exactly. Take
-        // the larger of body/documentElement scrollHeight — they can
-        // disagree slightly depending on margin collapsing.
+        try {
+          await printWin.webContents.executeJavaScript(
+            `Promise.race([
+              (async () => {
+                try { await document.fonts.ready; } catch (e) {}
+                await Promise.all(Array.from(document.images).map((im) => (im.decode ? im.decode().catch(() => {}) : null)));
+                await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+              })(),
+              new Promise((r) => setTimeout(r, 1500)),
+            ]).then(() => true)`,
+          );
+        } catch {}
+        if (printWin.isDestroyed()) return;
+        // Measure where the receipt really ends, at the real print width set above: the bottom of the
+        // lowest thing on it (plus the page's bottom margin). The page's scroll height can't be used:
+        // it is never less than this window's 1600 px, so every receipt used to go out as a ~51 cm page.
         let contentHeightPx = 1200;
         try {
-          contentHeightPx = await printWin.webContents.executeJavaScript(
-            "Math.max(document.body.scrollHeight, document.documentElement.scrollHeight)",
+          const measured = await printWin.webContents.executeJavaScript(
+            `(() => {
+              const body = document.body;
+              let bottom = body.getBoundingClientRect().bottom + (parseFloat(getComputedStyle(body).marginBottom) || 0);
+              for (const el of body.querySelectorAll("*")) {
+                const r = el.getBoundingClientRect();
+                if (r.height > 0 && r.bottom > bottom) bottom = r.bottom;
+              }
+              return Math.ceil(bottom + window.scrollY);
+            })()`,
           );
+          if (Number.isFinite(measured) && measured > 50) contentHeightPx = measured;
         } catch {}
         // 1 CSS px = 25400/96 microns. The printed receipt was still
         // getting cut off at a fixed point even after matching the print
@@ -618,7 +639,7 @@ ipcMain.handle("print-receipt", async (_e, html) => {
             resolve({ ok: success, error: success ? null : failureReason });
           },
         );
-      }, 500);
+      }, 120);
     };
     printWin.webContents.on("did-finish-load", doPrint);
     printWin.webContents.on("did-fail-load", (_ev, _code, desc) => {
@@ -657,6 +678,8 @@ app.commandLine.appendSwitch("disable-renderer-backgrounding");
 app.commandLine.appendSwitch("disable-background-timer-throttling");
 
 app.whenReady().then(() => {
+  // No spell-checking anywhere in the till (and no dictionary downloads for it).
+  try { require("electron").session.defaultSession.setSpellCheckerEnabled(false); } catch {}
   createWindow();
   // Safe to touch the `screen` module only from here on.
   screen.on("display-added", repositionCustomerWindow);
