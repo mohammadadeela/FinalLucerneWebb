@@ -1,6 +1,6 @@
 {
   "name": "lucerne-pos",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Lucerne Boutique — نقطة البيع",
   "main": "main.js",
   "scripts": {

@@ -103,6 +103,10 @@ function openCustomerWindow(targetUrl) {
       preload: path.join(__dirname, "preload.js"),
       nodeIntegration: false,
       contextIsolation: true,
+      // Speed: no spell-checking while typing (it also downloads dictionaries on first use), and the
+      // page is never slowed down when another window (or the customer screen) has the focus.
+      spellcheck: false,
+      backgroundThrottling: false,
     },
   });
   customerWindow.setMenu(null);
@@ -208,6 +212,10 @@ function createWindow() {
       preload: path.join(__dirname, "preload.js"),
       nodeIntegration: false,
       contextIsolation: true,
+      // Speed: no spell-checking while typing (it also downloads dictionaries on first use), and the
+      // page is never slowed down when another window (or the customer screen) has the focus.
+      spellcheck: false,
+      backgroundThrottling: false,
       session: require("electron").session.defaultSession,
     },
     icon: APP_ICON,
@@ -397,6 +405,10 @@ function openSettings() {
       preload: path.join(__dirname, "preload.js"),
       nodeIntegration: false,
       contextIsolation: true,
+      // Speed: no spell-checking while typing (it also downloads dictionaries on first use), and the
+      // page is never slowed down when another window (or the customer screen) has the focus.
+      spellcheck: false,
+      backgroundThrottling: false,
     },
   });
   win.loadFile(path.join(__dirname, "settings.html"));
@@ -639,6 +651,10 @@ process.on("unhandledRejection", (reason) => console.error("[main] unhandledReje
 // Windows groups the taskbar button by this id and shows the app's own icon
 // (the Lucerne logo) instead of the default Electron icon.
 app.setAppUserModelId("com.lucerneboutique.pos");
+
+// Keep the till page at full speed even when its window is behind another one.
+app.commandLine.appendSwitch("disable-renderer-backgrounding");
+app.commandLine.appendSwitch("disable-background-timer-throttling");
 
 app.whenReady().then(() => {
   createWindow();

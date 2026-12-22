@@ -779,11 +779,15 @@ export default function POSCustomer() {
       /* BroadcastChannel not supported in this environment */
     }
 
-    /* Also poll localStorage as fallback */
+    /* Also poll localStorage as fallback. Only a real change redraws the screen: before, the same
+       cart was set again twice a second, so the whole customer screen was redrawn all day long. */
+    let lastRaw: string | null = null;
     const interval = setInterval(() => {
       try {
         const raw = localStorage.getItem("lucerne_pos_cart");
-        if (raw) {
+        if (!raw) lastRaw = null; // cleared: the next cart counts as new, even the same one again
+        if (raw && raw !== lastRaw) {
+          lastRaw = raw;
           const parsed = JSON.parse(raw);
           setCart(parsed);
         }

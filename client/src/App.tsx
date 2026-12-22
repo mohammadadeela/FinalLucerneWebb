@@ -35,22 +35,24 @@ import { returnScrollY, restoreWindowScroll } from "@/lib/navigationMemory";
 import { trackVisit } from "@/lib/visitTracking";
 
 import Home from "@/pages/Home";
-import AdminDashboard from "@/pages/admin/Dashboard";
-import AdminProducts from "@/pages/admin/Products";
-import AdminOrders from "@/pages/admin/Orders";
-import AdminUsers from "@/pages/admin/Users";
-import AdminSiteContent from "@/pages/admin/SiteContent";
+// Admin pages load only when opened, so the shop and the till start with a much smaller download.
+// (The POS and the customer screen stay in the first download: the POS must still open with no internet.)
+const AdminDashboard = lazy(() => import("@/pages/admin/Dashboard"));
+const AdminProducts = lazy(() => import("@/pages/admin/Products"));
+const AdminOrders = lazy(() => import("@/pages/admin/Orders"));
+const AdminUsers = lazy(() => import("@/pages/admin/Users"));
+const AdminSiteContent = lazy(() => import("@/pages/admin/SiteContent"));
 import AdminPOS from "@/pages/admin/POS";
 import POSCustomer from "@/pages/admin/POSCustomer";
-import AdminDatabase from "@/pages/admin/Database";
-import AdminDiscountCodes from "@/pages/admin/DiscountCodes";
-import AdminCategories from "@/pages/admin/Categories";
-import AdminAnalytics from "@/pages/admin/Analytics";
-import AdminVisitors from "@/pages/admin/Visitors";
-import AdminCategoryReports from "@/pages/admin/CategoryReports";
-import AdminCategoryReportDetail from "@/pages/admin/CategoryReportDetail";
-import AdminExchanges from "@/pages/admin/Exchanges";
-import AdminBulkUpload from "@/pages/admin/BulkUpload";
+const AdminDatabase = lazy(() => import("@/pages/admin/Database"));
+const AdminDiscountCodes = lazy(() => import("@/pages/admin/DiscountCodes"));
+const AdminCategories = lazy(() => import("@/pages/admin/Categories"));
+const AdminAnalytics = lazy(() => import("@/pages/admin/Analytics"));
+const AdminVisitors = lazy(() => import("@/pages/admin/Visitors"));
+const AdminCategoryReports = lazy(() => import("@/pages/admin/CategoryReports"));
+const AdminCategoryReportDetail = lazy(() => import("@/pages/admin/CategoryReportDetail"));
+const AdminExchanges = lazy(() => import("@/pages/admin/Exchanges"));
+const AdminBulkUpload = lazy(() => import("@/pages/admin/BulkUpload"));
 import PrivacyPolicy from "@/pages/PrivacyPolicy";
 import TermsOfService from "@/pages/TermsOfService";
 import Cart from "@/pages/Cart";

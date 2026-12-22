@@ -120,7 +120,7 @@ const PosProductImage = memo(function PosProductImage({
           the real image is ready or has failed. */}
       {!failed && (
         <div
-          className={`absolute inset-0 bg-muted pointer-events-none transition-opacity duration-300 ${ready ? "opacity-0" : "animate-pulse opacity-100"}`}
+          className={`absolute inset-0 bg-muted pointer-events-none transition-opacity duration-300 ${ready ? "opacity-0" : "opacity-100"}`}
         />
       )}
       {/* Full optimized image — fades in once loaded (instant if preloaded) */}
@@ -143,6 +143,132 @@ const PosProductImage = memo(function PosProductImage({
           setReady(true);
         }}
       />
+    </div>
+  );
+});
+
+/* One product card on the POS grid. Memoized: the POS page redraws on every key, click and cart change,
+   and without this every card (hundreds of them) was drawn again each time. Now a card is drawn again only
+   when its own product, its number left or the language changes. */
+const POS_CARD_OFFSCREEN_STYLE: React.CSSProperties = {
+  // Cards scrolled out of view skip layout and painting until they come back into view.
+  contentVisibility: "auto",
+  containIntrinsicSize: "auto 360px",
+};
+const PosProductCard = memo(function PosProductCard({
+  product,
+  cartAvail,
+  ar,
+  priority,
+  onOpen,
+  onBarcode,
+}: {
+  product: Product;
+  cartAvail: number;
+  ar: boolean;
+  priority: boolean;
+  onOpen: (product: Product) => void;
+  onBarcode: (product: Product, e: React.MouseEvent) => void;
+}) {
+  const price = product.discountPrice
+    ? parseFloat(product.discountPrice as string)
+    : parseFloat(product.price as string);
+  const hasDiscount = !!product.discountPrice;
+  const isSoldOut = cartAvail <= 0;
+  const lowStock = !isSoldOut && cartAvail <= 3;
+  return (
+    <div
+      className={`rounded-xl overflow-hidden border transition-all text-start group bg-card shadow-sm ${isSoldOut ? "border-border opacity-50" : "border-border hover:border-foreground/40 hover:shadow-md hover:-translate-y-0.5"}`}
+      data-testid={`button-product-${product.id}`}
+      style={POS_CARD_OFFSCREEN_STYLE}
+    >
+      {/* Clickable image + info area */}
+      <button
+        onClick={() => !isSoldOut && onOpen(product)}
+        disabled={isSoldOut}
+        className={`w-full text-start focus:outline-none focus:ring-2 focus:ring-foreground/40 ${isSoldOut ? "cursor-not-allowed" : ""}`}
+      >
+        <div className="aspect-[3/4] overflow-hidden bg-muted relative">
+          {product.mainImage ? (
+            <PosProductImage
+              src={product.mainImage}
+              alt={pName(product)}
+              isSoldOut={isSoldOut}
+              priority={priority}
+            />
+          ) : (
+            <div className="w-full h-full flex items-center justify-center">
+              <Package className="w-8 h-8 opacity-20" />
+            </div>
+          )}
+          {hasDiscount && !isSoldOut && (
+            <div className="absolute top-2 start-2 bg-red-500 text-white text-[9px] font-bold px-2 py-0.5 rounded-full shadow">
+              SALE
+            </div>
+          )}
+          {(product as any).isBestSeller && !isSoldOut && (
+            <div className="absolute top-2 end-2 w-6 h-6 bg-amber-400 rounded-full flex items-center justify-center shadow">
+              <Star className="w-3 h-3 fill-white text-white" />
+            </div>
+          )}
+          {isSoldOut && (
+            <div className="absolute inset-0 flex items-center justify-center bg-black/50 backdrop-blur-[1px]">
+              <span className="bg-background/95 text-foreground text-[10px] font-bold px-3 py-1.5 rounded-full shadow">
+                {ar ? "نفد المخزون" : "Sold Out"}
+              </span>
+            </div>
+          )}
+          {lowStock && (
+            <div className="absolute bottom-2 start-2 flex items-center gap-1 bg-orange-500 text-white text-[9px] font-bold px-2 py-0.5 rounded-full shadow">
+              <AlertTriangle className="w-2.5 h-2.5" />
+              {cartAvail}
+            </div>
+          )}
+        </div>
+        <div className="p-2.5 pb-1.5">
+          <p className="text-xs font-semibold line-clamp-2 leading-tight mb-1.5">
+            {ar
+              ? (product as any).nameAr || product.name
+              : pName(product)}
+          </p>
+          <div className="flex items-baseline gap-1.5 flex-wrap">
+            <span
+              className={`text-sm font-bold ltr-num ${hasDiscount && !isSoldOut ? "text-red-600" : "text-foreground"}`}
+            >
+              ₪{price.toFixed(2)}
+            </span>
+            {hasDiscount && !isSoldOut && (
+              <span className="text-[10px] line-through text-muted-foreground ltr-num">
+                ₪{parseFloat(product.price as string).toFixed(2)}
+              </span>
+            )}
+          </div>
+          <div
+            className={`mt-1 inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded-full ${
+              isSoldOut
+                ? "bg-red-50 text-red-500 dark:bg-red-950/30"
+                : lowStock
+                  ? "bg-orange-50 text-orange-500 dark:bg-orange-950/30"
+                  : "bg-muted text-muted-foreground"
+            }`}
+          >
+            {isSoldOut
+              ? ar ? "نفد المخزون" : "Out of stock"
+              : ar ? `متاح: ${cartAvail}` : `${cartAvail} left`}
+          </div>
+        </div>
+      </button>
+      {/* Barcode print button */}
+      <div className="px-2.5 pb-2">
+        <button
+          onClick={(e) => onBarcode(product, e)}
+          className="w-full flex items-center justify-center gap-1 py-1 rounded-lg border border-border text-[10px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted hover:border-foreground/30 transition-colors"
+          title={ar ? "طباعة الباركود" : "Print barcode"}
+        >
+          <Barcode className="w-3 h-3" />
+          {ar ? "باركود" : "Barcode"}
+        </button>
+      </div>
     </div>
   );
 });
@@ -3114,6 +3240,25 @@ export default function POS() {
     return list;
   }, [products, categoryFilter, subcategoryFilter, debouncedSearch, isProductInStock]);
 
+  /* Steady handlers for the memoized product cards: the same functions on every draw, so the cards are
+     not redrawn just because the POS redrew; they always run the newest openPicker / printProductBarcode. */
+  const cardActionsRef = useRef<{
+    open: (product: Product) => void;
+    barcode: (product: Product, e: React.MouseEvent) => void;
+  } | null>(null);
+  const onCardOpen = useCallback((product: Product) => cardActionsRef.current?.open(product), []);
+  const onCardBarcode = useCallback(
+    (product: Product, e: React.MouseEvent) => cardActionsRef.current?.barcode(product, e),
+    [],
+  );
+  // The beep's audio engine takes a moment to start: prepare it in a quiet moment after the POS opens,
+  // so the first add to the cart does not stall on it.
+  useEffect(() => {
+    const w = window as any;
+    const id = w.requestIdleCallback ? w.requestIdleCallback(() => getSharedAudioCtx(), { timeout: 4000 }) : window.setTimeout(() => getSharedAudioCtx(), 2500);
+    return () => (w.cancelIdleCallback && w.requestIdleCallback ? w.cancelIdleCallback(id) : window.clearTimeout(id));
+  }, []);
+
   /* ── Pre-compute cart availability for every product once per cart change ── */
   const cartAvailMap = useMemo(() => {
     const map = new Map<number, number>();
@@ -5274,6 +5419,8 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
     : 0;
 
   /* ══════════════════════════════════════════════════════════════════ */
+  cardActionsRef.current = { open: (p) => openPicker(p), barcode: printProductBarcode };
+
   return (
     <AdminLayout fullscreen={posFullscreen}>
       {customerScreenBlocked && !isEmployee && (
@@ -6173,110 +6320,17 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                 </div>
               ) : (
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4 gap-3">
-                  {filteredProducts.map((product, productIdx) => {
-                    const price = product.discountPrice
-                      ? parseFloat(product.discountPrice as string)
-                      : parseFloat(product.price as string);
-                    const hasDiscount = !!product.discountPrice;
-                    const cartAvail = cartAvailMap.get(product.id) ?? 0;
-                    const isSoldOut = cartAvail <= 0;
-                    const lowStock = !isSoldOut && cartAvail <= 3;
-                    return (
-                      <div
-                        key={product.id}
-                        className={`rounded-xl overflow-hidden border transition-all text-start group bg-card shadow-sm ${isSoldOut ? "border-border opacity-50" : "border-border hover:border-foreground/40 hover:shadow-md hover:-translate-y-0.5"}`}
-                        data-testid={`button-product-${product.id}`}
-                      >
-                        {/* Clickable image + info area */}
-                        <button
-                          onClick={() => !isSoldOut && openPicker(product)}
-                          disabled={isSoldOut}
-                          className={`w-full text-start focus:outline-none focus:ring-2 focus:ring-foreground/40 ${isSoldOut ? "cursor-not-allowed" : ""}`}
-                        >
-                          <div className="aspect-[3/4] overflow-hidden bg-muted relative">
-                            {product.mainImage ? (
-                              <PosProductImage
-                                src={product.mainImage}
-                                alt={pName(product)}
-                                isSoldOut={isSoldOut}
-                                priority={productIdx < 10}
-                              />
-                            ) : (
-                              <div className="w-full h-full flex items-center justify-center">
-                                <Package className="w-8 h-8 opacity-20" />
-                              </div>
-                            )}
-                            {hasDiscount && !isSoldOut && (
-                              <div className="absolute top-2 start-2 bg-red-500 text-white text-[9px] font-bold px-2 py-0.5 rounded-full shadow">
-                                SALE
-                              </div>
-                            )}
-                            {(product as any).isBestSeller && !isSoldOut && (
-                              <div className="absolute top-2 end-2 w-6 h-6 bg-amber-400 rounded-full flex items-center justify-center shadow">
-                                <Star className="w-3 h-3 fill-white text-white" />
-                              </div>
-                            )}
-                            {isSoldOut && (
-                              <div className="absolute inset-0 flex items-center justify-center bg-black/50 backdrop-blur-[1px]">
-                                <span className="bg-background/95 text-foreground text-[10px] font-bold px-3 py-1.5 rounded-full shadow">
-                                  {ar ? "نفد المخزون" : "Sold Out"}
-                                </span>
-                              </div>
-                            )}
-                            {lowStock && (
-                              <div className="absolute bottom-2 start-2 flex items-center gap-1 bg-orange-500 text-white text-[9px] font-bold px-2 py-0.5 rounded-full shadow">
-                                <AlertTriangle className="w-2.5 h-2.5" />
-                                {cartAvail}
-                              </div>
-                            )}
-                          </div>
-                          <div className="p-2.5 pb-1.5">
-                            <p className="text-xs font-semibold line-clamp-2 leading-tight mb-1.5">
-                              {ar
-                                ? (product as any).nameAr || product.name
-                                : pName(product)}
-                            </p>
-                            <div className="flex items-baseline gap-1.5 flex-wrap">
-                              <span
-                                className={`text-sm font-bold ltr-num ${hasDiscount && !isSoldOut ? "text-red-600" : "text-foreground"}`}
-                              >
-                                ₪{price.toFixed(2)}
-                              </span>
-                              {hasDiscount && !isSoldOut && (
-                                <span className="text-[10px] line-through text-muted-foreground ltr-num">
-                                  ₪{parseFloat(product.price as string).toFixed(2)}
-                                </span>
-                              )}
-                            </div>
-                            <div
-                              className={`mt-1 inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded-full ${
-                                isSoldOut
-                                  ? "bg-red-50 text-red-500 dark:bg-red-950/30"
-                                  : lowStock
-                                    ? "bg-orange-50 text-orange-500 dark:bg-orange-950/30"
-                                    : "bg-muted text-muted-foreground"
-                              }`}
-                            >
-                              {isSoldOut
-                                ? ar ? "نفد المخزون" : "Out of stock"
-                                : ar ? `متاح: ${cartAvail}` : `${cartAvail} left`}
-                            </div>
-                          </div>
-                        </button>
-                        {/* Barcode print button */}
-                        <div className="px-2.5 pb-2">
-                          <button
-                            onClick={(e) => printProductBarcode(product, e)}
-                            className="w-full flex items-center justify-center gap-1 py-1 rounded-lg border border-border text-[10px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted hover:border-foreground/30 transition-colors"
-                            title={ar ? "طباعة الباركود" : "Print barcode"}
-                          >
-                            <Barcode className="w-3 h-3" />
-                            {ar ? "باركود" : "Barcode"}
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
+                  {filteredProducts.map((product, productIdx) => (
+                    <PosProductCard
+                      key={product.id}
+                      product={product}
+                      cartAvail={cartAvailMap.get(product.id) ?? 0}
+                      ar={ar}
+                      priority={productIdx < 10}
+                      onOpen={onCardOpen}
+                      onBarcode={onCardBarcode}
+                    />
+                  ))}
                 </div>
               )}
             </div>
