@@ -1,5 +1,5 @@
 import { lockPage } from "@/lib/page-lock";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
 import { AnimatePresence, motion } from "framer-motion";
 import { X } from "lucide-react";
@@ -37,8 +37,18 @@ export function CartDrawer() {
     };
   }, [open, setOpen]);
 
-  // It opens from the side its icon is on: the left in Arabic, the right in English.
-  const from = isAr ? "-100%" : "100%";
+  // On a desktop it always opens from the right. On a phone it opens from the side its icon is
+  // on: the left in Arabic, the right in English.
+  const [desktop, setDesktop] = useState(() => window.matchMedia("(min-width: 1024px)").matches);
+  useEffect(() => {
+    const wide = window.matchMedia("(min-width: 1024px)");
+    const update = () => setDesktop(wide.matches);
+    update();
+    wide.addEventListener("change", update);
+    return () => wide.removeEventListener("change", update);
+  }, []);
+  const fromLeft = isAr && !desktop;
+  const from = fromLeft ? "-100%" : "100%";
 
   return (
     <AnimatePresence>
@@ -55,7 +65,7 @@ export function CartDrawer() {
             role="dialog"
             aria-modal="true"
             aria-label={t.cart.title}
-            className={`sima-skin panel-runs-on absolute top-0 flex h-full w-[86vw] max-w-[420px] flex-col overflow-hidden bg-background ${isAr ? "left-0 rounded-r-[1.75rem]" : "right-0 rounded-l-[1.75rem]"}`}
+            className={`sima-skin panel-runs-on absolute top-0 flex h-full w-[86vw] max-w-[420px] flex-col overflow-hidden bg-background ${fromLeft ? "left-0 rounded-r-[1.75rem]" : "right-0 rounded-l-[1.75rem]"}`}
             initial={{ x: from }}
             animate={{ x: 0 }}
             exit={{ x: from }}
