@@ -1,5 +1,5 @@
 import { copyText } from "@/lib/copy-text";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRoute, Link } from "wouter";
 import { motion, useReducedMotion } from "framer-motion";
 import { Navbar } from "@/components/layout/Navbar";
@@ -176,8 +176,16 @@ export default function OrderConfirmation() {
   // Open at the very top, and stay there while the page settles (the order loads, iOS finishes its toolbar dance),
   // so the seal is never hidden under the navbar. Only for the first moments after opening: never fights the user.
   const openedAt = useMemo(() => Date.now(), []);
+  // The moment she scrolls, touches or presses anything herself, the page is hers: it is not moved again.
+  const hers = useRef(false);
   useEffect(() => {
-    const toTop = () => { if (Date.now() - openedAt < 1500) window.scrollTo({ top: 0, left: 0, behavior: "instant" as ScrollBehavior }); };
+    const take = () => { hers.current = true; };
+    const signs = ["wheel", "touchmove", "mousedown", "keydown"];
+    signs.forEach((sign) => window.addEventListener(sign, take, { capture: true, passive: true }));
+    return () => signs.forEach((sign) => window.removeEventListener(sign, take, true));
+  }, []);
+  useEffect(() => {
+    const toTop = () => { if (!hers.current && Date.now() - openedAt < 1500) window.scrollTo({ top: 0, left: 0, behavior: "instant" as ScrollBehavior }); };
     toTop();
     const timers = [40, 160, 400, 800].map((ms) => window.setTimeout(toTop, ms));
     return () => timers.forEach((t) => window.clearTimeout(t));
