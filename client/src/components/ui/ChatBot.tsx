@@ -1,3 +1,4 @@
+import { lockPage } from "@/lib/page-lock";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { ArrowUp, Check, MessageCircle, RotateCcw, ShoppingBag, X } from "lucide-react";
@@ -158,10 +159,12 @@ export default function ChatBot() {
     vv?.addEventListener("scroll", update);
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    const release = lockPage();
     return () => {
       vv?.removeEventListener("resize", update);
       vv?.removeEventListener("scroll", update);
       document.body.style.overflow = previous;
+      release();
     };
   }, [open, isPhone]);
 

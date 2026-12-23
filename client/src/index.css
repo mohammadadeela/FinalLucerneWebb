@@ -138,6 +138,28 @@ html.admin-theme {
     /* Remove 300ms tap delay on mobile */
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
+    /* The page reaches the edges of the screen (viewport-fit=cover, so a side panel covers the
+       whole height on an iPhone). Turned sideways, the text stays clear of the notch. */
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+  /* While a panel is open over the page (the phone menu, the cart, the chat), the page behind
+     it holds still. On a touch screen the lock goes on <html>, which is what scrolls: on an
+     iPhone a page that keeps moving behind the panel slides Safari's bars in and out, and the
+     panel is left with an empty band along its bottom. A desktop keeps its scrollbar. */
+  @media (hover: none) and (pointer: coarse) {
+    html.page-locked,
+    html.page-locked body {
+      overflow: hidden;
+      overscroll-behavior: none;
+    }
+  }
+  /* Nothing scrolls sideways, without making the body a scroller of its own: Safari on iPhone
+     sizes what is pinned to the screen (the menu, the cart panel) by the page itself. */
+  @supports (overflow-x: clip) {
+    body {
+      overflow-x: clip;
+    }
   }
   [dir="rtl"] body {
     font-family: var(--font-arabic);
@@ -505,4 +527,15 @@ html:not(.admin-theme) video:not([controls])::-webkit-media-controls-enclosure {
   display: none !important;
   -webkit-appearance: none;
   opacity: 0 !important;
+}
+
+/* ── Side panels (the phone menu, the cart) ──
+   A panel and the dimmed page behind it carry on past the bottom of the screen. On an iPhone,
+   Safari's bar can slide away while a panel is open and the screen grows for a moment before the
+   page is laid out again: what shows there is more of the panel, never a band of the page. */
+.panel-runs-on {
+  box-shadow: 0 12rem 0 0 hsl(var(--background)), 0 25px 50px -12px rgb(0 0 0 / 0.25);
+}
+.backdrop-runs-on {
+  bottom: -12rem;
 }

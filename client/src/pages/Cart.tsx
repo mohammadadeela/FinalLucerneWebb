@@ -410,7 +410,7 @@ export function CartContents({ mode, onNavigate }: { mode: "drawer" | "page"; on
     return (
       <>
         <div className="relative flex min-h-0 flex-1 flex-col">
-          <div ref={listRef} onScroll={checkMore} className="flex-1 overflow-y-auto overflow-x-hidden px-4 pb-4 sm:px-5">
+          <div ref={listRef} onScroll={checkMore} className="flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-4 pb-4 sm:px-5">
             <div className="pt-3 sm:pt-4">{offers}</div>
             {soldOutNote}
             {lines}

@@ -1,3 +1,4 @@
+import { lockPage } from "@/lib/page-lock";
 import { useEffect } from "react";
 import { useLocation } from "wouter";
 import { AnimatePresence, motion } from "framer-motion";
@@ -26,10 +27,12 @@ export function CartDrawer() {
     if (!open) return;
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    const release = lockPage();
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
     window.addEventListener("keydown", onKey);
     return () => {
       document.body.style.overflow = previous;
+      release();
       window.removeEventListener("keydown", onKey);
     };
   }, [open, setOpen]);
@@ -42,7 +45,7 @@ export function CartDrawer() {
       {open && (
         <div className="fixed inset-0 z-[80]" dir={isAr ? "rtl" : "ltr"}>
           <motion.div
-            className="absolute inset-0 bg-black/45 backdrop-blur-[2px]"
+            className="backdrop-runs-on absolute inset-0 bg-black/45 backdrop-blur-[2px]"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -52,7 +55,7 @@ export function CartDrawer() {
             role="dialog"
             aria-modal="true"
             aria-label={t.cart.title}
-            className={`sima-skin absolute top-0 flex h-full w-[86vw] max-w-[420px] flex-col overflow-hidden bg-background shadow-2xl right-0 rounded-l-[1.75rem]`}
+            className={`sima-skin panel-runs-on absolute top-0 flex h-full w-[86vw] max-w-[420px] flex-col overflow-hidden bg-background right-0 rounded-l-[1.75rem]`}
             initial={{ x: from }}
             animate={{ x: 0 }}
             exit={{ x: from }}
