@@ -1,3 +1,4 @@
+import { SwipeRow } from "@/components/ui/RowBar";
 import { useSiteSettings } from "@/hooks/use-site-settings";
 import { useState, useMemo, useEffect, useRef, type ElementType } from "react";
 import { SlidersHorizontal, ImageIcon } from "lucide-react";
@@ -261,7 +262,7 @@ export default function CategoryPage({ title, subtitle, categoryIds, heroImage, 
               <div className="relative">
                 {/* Edge fade hint – mobile only, accounts for RTL */}
                 <div className={`absolute inset-y-0 ${ar ? 'left-0 bg-gradient-to-r' : 'right-0 bg-gradient-to-l'} from-background to-transparent w-10 z-10 pointer-events-none sm:hidden`} />
-                <div
+                <SwipeRow bar="!mt-1.5 sm:hidden"
                   className="flex gap-3 sm:gap-5 md:gap-7 overflow-x-auto sm:overflow-visible sm:flex-wrap sm:justify-center py-2 px-1 scrollbar-hide snap-x snap-mandatory"
                   data-testid="subcategory-circles"
                 >
@@ -292,7 +293,7 @@ export default function CategoryPage({ title, subtitle, categoryIds, heroImage, 
                       </span>
                     </button>
                   ))}
-                </div>
+                </SwipeRow>
               </div>
             </div>
           </section>

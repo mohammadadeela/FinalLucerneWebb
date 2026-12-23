@@ -368,6 +368,7 @@ export default function ChatBot() {
       {!open && !chatHidden && (
         <div
           ref={fab.setRef}
+          data-floating="chat"
           {...fab.handlers}
           style={{ left: 24, bottom: igVisible ? 96 : 24, width: FAB, height: FAB, touchAction: "none" }}
           className={`fixed z-[60] select-none transition-opacity duration-200 ${cartOpen ? "opacity-0 pointer-events-none" : ""}`}

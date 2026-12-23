@@ -238,6 +238,13 @@ function ThemeController() {
   return null;
 }
 
+/** Things that belong to the shop only (the chat assistant): never shown in the admin area or POS. */
+function StorefrontOnly({ children }: { children: ReactNode }) {
+  const [location] = useLocation();
+  if (location.startsWith("/admin")) return null;
+  return <>{children}</>;
+}
+
 function InstagramButton() {
   const [location] = useLocation();
   const dismissed = useFloatingWidgets((s) => s.hidden.instagram);
@@ -265,6 +272,7 @@ function InstagramButton() {
   return (
     <div
       ref={drag.setRef}
+      data-floating="instagram"
       {...drag.handlers}
       className={`fixed z-50 group select-none transition-opacity duration-200 ${cartOpen ? "opacity-0 pointer-events-none" : ""}`}
       aria-hidden={cartOpen || undefined}
@@ -400,7 +408,9 @@ function App() {
           <ProductImagePreloader />
           <Router />
 
-          <ChatBot />
+          <StorefrontOnly>
+            <ChatBot />
+          </StorefrontOnly>
           <InstagramButton />
           <DismissTarget />
           <CartDrawer />

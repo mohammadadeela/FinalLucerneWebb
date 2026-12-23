@@ -279,7 +279,7 @@ export default function Auth() {
   const queryClient = useQueryClient();
 
   // Login form
-  const [loginEmail, setLoginEmail] = useState(() => localStorage.getItem("auth_remember") === "true" ? (localStorage.getItem("auth_saved_email") || "") : "");
+  const [loginEmail, setLoginEmail] = useState(() => localStorage.getItem("auth_remember") !== "false" ? (localStorage.getItem("auth_saved_email") || "") : "");
   const [loginPassword, setLoginPassword] = useState("");
 
   // Signup multi-step state
@@ -295,7 +295,7 @@ export default function Auth() {
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
 
-  const [rememberMe, setRememberMe] = useState(() => localStorage.getItem("auth_remember") === "true");
+  const [rememberMe, setRememberMe] = useState(() => localStorage.getItem("auth_remember") !== "false");
 
   // Remembers which sign-in method this browser last used successfully, so
   // returning customers see a hint like "You signed in with Google last
@@ -945,7 +945,7 @@ export default function Auth() {
         localStorage.setItem("auth_remember", "true");
         localStorage.setItem("auth_saved_email", loginEmail);
       } else {
-        localStorage.removeItem("auth_remember");
+        localStorage.setItem("auth_remember", "false");
         localStorage.removeItem("auth_saved_email");
       }
       toast({ title: t.auth.welcomeBackToast });

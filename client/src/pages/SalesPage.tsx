@@ -1,3 +1,4 @@
+import { SwipeRow } from "@/components/ui/RowBar";
 import { useState, useMemo, useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useReturnState } from "@/lib/navigationMemory";
@@ -361,7 +362,7 @@ export default function SalesPage() {
 
         {/* ── Category pills ── */}
         {saleCategories.length > 0 && (
-          <div
+          <SwipeRow
             className="flex gap-2 mb-6 overflow-x-auto pb-1"
             style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}
             data-testid="category-filter-bar"
@@ -387,7 +388,7 @@ export default function SalesPage() {
                 {ar ? cat.nameAr || cat.name : cat.name}
               </button>
             ))}
-          </div>
+          </SwipeRow>
         )}
 
         {/* ── Results bar ── */}

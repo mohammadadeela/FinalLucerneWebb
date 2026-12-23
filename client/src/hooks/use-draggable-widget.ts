@@ -47,6 +47,9 @@ interface Gesture {
 export function useDraggableWidget(widget: FloatingWidget, size: number) {
   const node = useRef<HTMLDivElement | null>(null);
   const offset = useRef({ x: 0, y: 0 }); // CSS px away from the resting corner
+  // Where she left it. The button may be pushed in to stay on a smaller screen, and goes back
+  // here when the screen grows again. (0, 0) is its own corner, which needs no pushing.
+  const placed = useRef({ x: 0, y: 0 });
   const gesture = useRef<Gesture | null>(null);
   const suppressClick = useRef(false);
 
@@ -75,6 +78,25 @@ export function useDraggableWidget(widget: FloatingWidget, size: number) {
     const minY = EDGE - g.baseTop;
     const maxY = Math.max(minY, window.innerHeight - s - EDGE - g.baseTop);
     return { x: Math.min(Math.max(x, minX), maxX), y: Math.min(Math.max(y, minY), maxY) };
+  };
+
+  /* Dropped on the other floating button: it settles just above it, or below it when there is
+     no room above, so one never covers the other. */
+  const clearOfOther = (g: Gesture) => {
+    const other = document.querySelector<HTMLElement>(`[data-floating]:not([data-floating="${widget}"])`);
+    if (!other) return;
+    const r = other.getBoundingClientRect();
+    if (!r.width) return;
+    const s = size * g.zoom;
+    const gap = 12;
+    const x = offset.current.x * g.zoom;
+    const y = offset.current.y * g.zoom;
+    const left = g.baseLeft + x;
+    const top = g.baseTop + y;
+    if (left >= r.right + 4 || left + s <= r.left - 4 || top >= r.bottom + 4 || top + s <= r.top - 4) return;
+    const above = r.top - gap - s;
+    const next = clamp(g, g.zoom, x, (above >= EDGE ? above : r.bottom + gap) - g.baseTop);
+    offset.current = { x: next.x / g.zoom, y: next.y / g.zoom };
   };
 
   /* Where the button has to sit (CSS px offset) for its centre to be on the X. */
@@ -202,6 +224,8 @@ export function useDraggableWidget(widget: FloatingWidget, size: number) {
       return;
     }
     store.setDragging(false);
+    clearOfOther(g);
+    placed.current = { ...offset.current };
     el.style.zIndex = "";
     el.style.transition = REST_TRANSITION;
     paint(offset.current, 1);
@@ -212,10 +236,17 @@ export function useDraggableWidget(widget: FloatingWidget, size: number) {
     const onResize = () => {
       const el = node.current;
       if (!el || gesture.current) return;
+      // In its own corner it is always on screen. Pushing it there by the window's height put it
+      // over the button above it when a phone's keyboard or bars made the window shorter.
+      if (placed.current.x === 0 && placed.current.y === 0) {
+        offset.current = { x: 0, y: 0 };
+        paint(offset.current);
+        return;
+      }
       const zoom = pageZoom();
       const rect = el.getBoundingClientRect();
       const base = { baseLeft: rect.left - offset.current.x * zoom, baseTop: rect.top - offset.current.y * zoom };
-      const c = clamp(base, zoom, offset.current.x * zoom, offset.current.y * zoom);
+      const c = clamp(base, zoom, placed.current.x * zoom, placed.current.y * zoom);
       offset.current = { x: c.x / zoom, y: c.y / zoom };
       paint(offset.current);
     };

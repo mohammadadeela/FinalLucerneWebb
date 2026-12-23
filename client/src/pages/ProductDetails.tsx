@@ -1,3 +1,4 @@
+import { RowBar, SwipeRow } from "@/components/ui/RowBar";
 import { completeTheLook, peopleAlsoBuy as alsoBuyMix } from "@/lib/outfitMatch";
 import { useCartDrawer } from "@/store/use-cart-drawer";
 import { useParams, useLocation } from "wouter";
@@ -1321,6 +1322,7 @@ data-testid={`related-product-${p.id}`}
 </div>
 ))}
 </div>
+<RowBar row={sliderRef} />
 </div>
 </section>
 );
@@ -2389,7 +2391,7 @@ idx === safeIdx
 {/* Mobile thumbnail strip — dot-style replaced by swipe;
 keep strip for explicit tap navigation but make it compact */}
 {allMedia.length > 1 && (
-<div
+<SwipeRow
 className="sm:hidden flex gap-2 overflow-x-auto py-1 px-0.5 scrollbar-hide scroll-smooth snap-x snap-proximity"
 style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}
 >
@@ -2420,7 +2422,7 @@ isThumbnail
 )}
 </button>
 ))}
-</div>
+</SwipeRow>
 )}
 </div>
 
@@ -2436,7 +2438,7 @@ isThumbnail
 </span>
 </div>
 {/* one scrolling row of swatches, each with its colour name underneath; the swatches are a thumb-sized 48px */}
-<div className="flex items-start gap-3 pt-1.5 pb-2.5 -mx-4 px-4 overflow-x-auto scrollbar-hide snap-x" role="radiogroup" aria-label={t.product.color}>
+<SwipeRow className="flex items-start gap-3 pt-1.5 pb-2.5 -mx-4 px-4 overflow-x-auto scrollbar-hide snap-x" role="radiogroup" aria-label={t.product.color}>
 {variants.map((v, idx) => {
 const name = translateColorName(v.name, isAr ? "ar" : "en");
 const selected = selectedColorIdx === idx;
@@ -2478,7 +2480,7 @@ draggable={false}
 </button>
 );
 })}
-</div>
+</SwipeRow>
 </div>
 )}
 
