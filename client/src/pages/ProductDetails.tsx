@@ -1,3 +1,4 @@
+import { copyText } from "@/lib/copy-text";
 import { RowBar, SwipeRow } from "@/components/ui/RowBar";
 import { completeTheLook, peopleAlsoBuy as alsoBuyMix } from "@/lib/outfitMatch";
 import { useCartDrawer } from "@/store/use-cart-drawer";
@@ -2803,9 +2804,9 @@ url: window.location.href,
 })
 .catch(() => {});
 } else {
-navigator.clipboard
-.writeText(window.location.href)
-.then(() => {
+copyText(window.location.href)
+.then((ok) => {
+if (!ok) return;
 setShareCopied(true);
 setTimeout(() => setShareCopied(false), 2500);
 });

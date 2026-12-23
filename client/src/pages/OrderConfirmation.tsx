@@ -1,3 +1,4 @@
+import { copyText } from "@/lib/copy-text";
 import { useEffect, useMemo, useState } from "react";
 import { useRoute, Link } from "wouter";
 import { motion, useReducedMotion } from "framer-motion";
@@ -148,12 +149,7 @@ export default function OrderConfirmation() {
   };
 
   const copyRef = async () => {
-    try {
-      await navigator.clipboard.writeText(orderRef);
-      setCopied(true);
-    } catch {
-      /* clipboard may be blocked — the number is also selectable on screen */
-    }
+    if (await copyText(orderRef)) setCopied(true);
   };
 
   const payLabel = !order ? "" : /cash/i.test(order.paymentMethod)
@@ -264,14 +260,21 @@ export default function OrderConfirmation() {
                     <button
                       type="button"
                       onClick={copyRef}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-border px-3.5 py-2 text-xs font-semibold hover:bg-muted transition-colors"
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold transition-colors duration-200 ${
+                        copied ? "border-emerald-600/30 bg-emerald-50 text-emerald-700" : "border-border hover:bg-muted"
+                      }`}
+                      aria-live="polite"
                       data-testid="button-copy-order"
                     >
                       {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
                       {copied ? (ar ? "تم النسخ" : "Copied") : (ar ? "نسخ الرقم" : "Copy")}
                     </button>
                   </div>
-                  <p className="mt-2 text-xs text-muted-foreground ltr-num">{placedAt.toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" })}</p>
+                  <p className="mt-2 text-xs text-muted-foreground" data-testid="text-order-date">
+                    {placedAt.toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric" })}
+                    {" · "}
+                    {placedAt.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" })}
+                  </p>
                 </div>
 
                 <div className="border-t-2 border-dashed border-border mx-4" aria-hidden />
@@ -286,7 +289,7 @@ export default function OrderConfirmation() {
                           )}
                           <div className="min-w-0">
                             <p className="font-medium truncate">{shopProductName(item.product)}</p>
-                            <p className="text-xs text-muted-foreground"><span className="ltr-num">{[item.size, item.color ? translateColorName(item.color, ar ? "ar" : "en") : ""].filter(Boolean).join(" · ")} × {item.quantity}</span></p>
+                            <p className="text-xs text-muted-foreground">{[item.color ? translateColorName(item.color, ar ? "ar" : "en") : "", item.size ? (ar ? `مقاس ${item.size}` : `Size ${item.size}`) : "", ar ? `العدد ${item.quantity}` : `Qty ${item.quantity}`].filter(Boolean).join(" · ")}</p>
                           </div>
                         </div>
                         {item.originalPrice && parseFloat(item.originalPrice) > parseFloat(item.price) + 0.004 ? (

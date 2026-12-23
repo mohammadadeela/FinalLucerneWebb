@@ -1,3 +1,4 @@
+import { copyText } from "@/lib/copy-text";
 import { useState } from "react";
 import { MapPin, Clock, Phone, Navigation, Copy, Check } from "lucide-react";
 import { SiWaze, SiGooglemaps } from "react-icons/si";
@@ -27,11 +28,9 @@ export default function OurLocation() {
   const phoneDigits = phone.replace(/\D/g, "");
 
   const copyAddress = async () => {
-    try {
-      await navigator.clipboard.writeText(address);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
-    } catch { /* clipboard not available — nothing to do */ }
+    if (!(await copyText(address))) return;
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1800);
   };
 
   const row = "flex items-start gap-3 rounded-2xl bg-white p-4 sm:p-5";

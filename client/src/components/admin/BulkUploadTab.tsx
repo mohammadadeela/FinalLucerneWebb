@@ -1,3 +1,4 @@
+import { copyText } from "@/lib/copy-text";
 import { useState, useRef, useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -1835,7 +1836,7 @@ export function BulkUploadTab() {
     }
     const text = urls.join("\n");
     try {
-      await navigator.clipboard.writeText(text);
+      if (!(await copyText(text))) throw new Error("copy failed");
       toast({ title: `Copied ${urls.length} URL${urls.length > 1 ? "s" : ""}`,
         description: "Plain links copied, one per line — ready to paste anywhere." });
     } catch {

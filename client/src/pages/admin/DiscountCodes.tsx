@@ -1,3 +1,4 @@
+import { copyText } from "@/lib/copy-text";
 import { useState } from "react";
 import { format } from "date-fns";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -404,7 +405,7 @@ export default function DiscountCodes() {
   };
 
   const copyCode = (code: string) => {
-    navigator.clipboard.writeText(code);
+    void copyText(code);
     toast({ title: ar ? "تم نسخ الكود" : "Code copied" });
   };
 

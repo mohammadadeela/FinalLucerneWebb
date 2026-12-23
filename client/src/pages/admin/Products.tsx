@@ -1,3 +1,4 @@
+import { copyText } from "@/lib/copy-text";
 import { prepareProductPhotoDownload, type PhotoExportMode } from "@/lib/productPhotoDownload";
 import { isProductNumber } from "@/lib/productNumber";
 import { downloadProductMedia, productVideoRefs } from "@/lib/productMediaDownload";
@@ -6622,7 +6623,7 @@ export default function Products() {
                   setStockPopupNewSize("");
                 }
               }}
-              placeholder={language === "ar" ? "مقاس جديد (مثل XL، 41...)" : "New size (e.g. XL, 41...)"}
+              placeholder={language === "ar" ? "مقاس جديد، مثل XL أو 41" : "New size (e.g. XL, 41...)"}
               className="flex-1 h-9 px-3 border border-border rounded-md bg-background text-sm focus:outline-none focus:ring-1 focus:ring-primary"
             />
             <button
@@ -10456,7 +10457,7 @@ export default function Products() {
                           <button
                             type="button"
                             onClick={() => {
-                              navigator.clipboard.writeText(url);
+                              void copyText(url);
                               setCopiedUrl(url);
                               setTimeout(() => setCopiedUrl(null), 2000);
                             }}

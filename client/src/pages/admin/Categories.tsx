@@ -573,7 +573,7 @@ export default function AdminCategories() {
             </div>
             <div className="space-y-1.5">
               <Label className="text-sm font-medium">{isAr ? "الرابط (slug)" : "Slug"}</Label>
-              <Input value={editCatForm.slug} onChange={e => setEditCatForm({ ...editCatForm, slug: e.target.value })} className="font-mono text-sm" dir="ltr" placeholder={isAr ? "يُولّد تلقائياً" : "Auto-generated from English name"} data-testid="input-edit-cat-slug" />
+              <Input value={editCatForm.slug} onChange={e => setEditCatForm({ ...editCatForm, slug: e.target.value })} className={`font-mono text-sm ${isAr ? "placeholder:text-right" : ""}`} dir="ltr" placeholder={isAr ? "يُولّد تلقائياً" : "Auto-generated from English name"} data-testid="input-edit-cat-slug" />
             </div>
             <div className="space-y-1.5">
               <Label className="text-sm font-medium">{isAr ? "دليل المقاسات (Find My Size)" : "Size Guide (Find My Size)"}</Label>
@@ -619,7 +619,7 @@ export default function AdminCategories() {
             </div>
             <div className="space-y-1.5">
               <Label className="text-sm font-medium">{isAr ? "الرابط (slug)" : "Slug"}</Label>
-              <Input value={catForm.slug} onChange={e => setCatForm({ ...catForm, slug: e.target.value })} className="font-mono text-sm" dir="ltr" placeholder={isAr ? "يُولّد تلقائياً" : "Auto-generated from English name"} data-testid="input-cat-slug" />
+              <Input value={catForm.slug} onChange={e => setCatForm({ ...catForm, slug: e.target.value })} className={`font-mono text-sm ${isAr ? "placeholder:text-right" : ""}`} dir="ltr" placeholder={isAr ? "يُولّد تلقائياً" : "Auto-generated from English name"} data-testid="input-cat-slug" />
             </div>
             <div className="space-y-1.5">
               <Label className="text-sm font-medium">{isAr ? "الصورة (اختياري)" : "Image (optional)"}</Label>

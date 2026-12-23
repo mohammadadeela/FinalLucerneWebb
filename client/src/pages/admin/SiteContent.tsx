@@ -393,7 +393,7 @@ function ImageUploadField({
         <Input
           value={value}
           onChange={(e) => onChangeImage(e.target.value)}
-          placeholder={tx("https://... أو ارفع صورة", "https://... or upload an image")}
+          placeholder={tx("رابط الصورة، أو ارفع صورة", "https://... or upload an image")}
           className="flex-1 text-sm h-9"
           data-testid="input-hero-image-url"
         />
@@ -664,7 +664,7 @@ function VideoUploadField({
         <Input
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          placeholder={tx("https://... أو ارفع فيديو (mp4, webm, mov)", "https://... or upload a video (mp4, webm, mov)")}
+          placeholder={tx("رابط الفيديو، أو ارفع فيديو", "https://... or upload a video (mp4, webm, mov)")}
           className="flex-1 text-sm h-9"
           data-testid="input-hero-video-url"
         />
@@ -1088,7 +1088,7 @@ function SimpleImageUpload({ value, onChange, label, withCrop = false, promptCon
           <Input
             value={value}
             onChange={(e) => onChange(e.target.value)}
-            placeholder={tx("https://... أو ارفع صورة", "https://... or upload an image")}
+            placeholder={tx("رابط الصورة، أو ارفع صورة", "https://... or upload an image")}
             className="flex-1 text-xs h-8"
           />
           <Button

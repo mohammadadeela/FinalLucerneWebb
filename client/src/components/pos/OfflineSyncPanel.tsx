@@ -1,3 +1,4 @@
+import { copyText } from "@/lib/copy-text";
 import { useCallback, useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, CloudOff, Copy, Loader2, RefreshCw, Trash2, X } from "lucide-react";
@@ -114,7 +115,7 @@ export default function OfflineSyncPanel() {
           <p className="mt-2 flex items-start gap-1.5 text-xs text-red-700" data-testid="offline-sale-error"><AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />{s.lastError}</p>
           <div className="mt-2 flex flex-wrap gap-2">
             <button type="button" onClick={() => void retrySale(s.clientRef).then(() => sync())} className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-xs font-semibold hover:bg-muted" data-testid={`button-retry-sale-${s.offlineNumber}`}><RefreshCw className="w-3 h-3" />{T.retry}</button>
-            <button type="button" onClick={() => void navigator.clipboard?.writeText(describeSale(s))} className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-xs font-semibold hover:bg-muted" data-testid={`button-copy-sale-${s.offlineNumber}`}><Copy className="w-3 h-3" />{T.copy}</button>
+            <button type="button" onClick={() => void copyText(describeSale(s))} className="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-xs font-semibold hover:bg-muted" data-testid={`button-copy-sale-${s.offlineNumber}`}><Copy className="w-3 h-3" />{T.copy}</button>
             <button type="button" onClick={() => { if (window.confirm(T.confirmDel)) void dismissSale(s.clientRef); }} className="inline-flex items-center gap-1 rounded-lg border border-red-200 text-red-700 px-2.5 py-1.5 text-xs font-semibold hover:bg-red-50" data-testid={`button-delete-sale-${s.offlineNumber}`}><Trash2 className="w-3 h-3" />{T.del}</button>
           </div>
         </>
