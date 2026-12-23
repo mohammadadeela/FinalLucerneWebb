@@ -1,11 +1,7 @@
-import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { RowBar, useRowHint } from "@/components/ui/RowBar";
+import { RowBar } from "@/components/ui/RowBar";
 import { recallOnReturn, registerSnapshot } from "@/lib/navigationMemory";
-
-/** Arrows drawn somewhere else (in the section's title) move the row with this. */
-export type RailHandle = { move: (dir: "prev" | "next") => void };
-export type RailEdges = { atStart: boolean; atEnd: boolean };
 
 type RailSpot = { x: number; rtl: boolean };
 
@@ -20,16 +16,14 @@ export function Rail({
   scrollClassName = "",
   ariaLabel,
   testId,
-  handle,
-  onEdges,
+  phoneBar,
 }: {
   children: ReactNode;
   className?: string;
   scrollClassName?: string;
   ariaLabel?: string;
   testId?: string;
-  handle?: Ref<RailHandle>;
-  onEdges?: (edges: RailEdges) => void;
+  phoneBar?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [atStart, setAtStart] = useState(true);
@@ -121,18 +115,12 @@ export function Rail({
     anim.current = requestAnimationFrame(tick);
   };
 
-  useImperativeHandle(handle, () => ({ move: scrollByDir }));
-  useEffect(() => {
-    onEdges?.({ atStart, atEnd });
-  }, [atStart, atEnd, onEdges]);
-  useRowHint(ref);
-
   const arrow =
     "hidden sm:flex absolute top-[38%] z-50 h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-border/70 bg-white text-foreground shadow-[0_8px_24px_-10px_rgba(74,24,43,0.45)] transition-all duration-200 hover:bg-blush hover:text-berry-deep";
 
   return (
     <div className={`relative isolate ${className}`}>
-      {!handle && !atStart && (
+      {!atStart && (
         <button
           type="button"
           onClick={() => scrollByDir("prev")}
@@ -143,7 +131,7 @@ export function Rail({
           <ChevronLeft className="h-4 w-4 rtl:-scale-x-100" />
         </button>
       )}
-      {!handle && !atEnd && (
+      {!atEnd && (
         <button
           type="button"
           onClick={() => scrollByDir("next")}
@@ -164,7 +152,7 @@ export function Rail({
       >
         {children}
       </div>
-      <RowBar row={ref} />
+      {phoneBar && <RowBar row={ref} className="sm:hidden" />}
     </div>
   );
 }

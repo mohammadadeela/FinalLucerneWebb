@@ -5,7 +5,7 @@ import { ProductCard } from "@/components/ui/ProductCard";
 import { ProductWatermark } from "@/components/ui/ProductWatermark";
 import { AutoplayVideo } from "@/components/ui/AutoplayVideo";
 import { HeroSlider, type HeroSlide } from "@/components/home/HeroSlider";
-import { Rail, type RailEdges, type RailHandle } from "@/components/home/Rail";
+import { Rail } from "@/components/home/Rail";
 import { CategoryGlyph } from "@/components/home/CategoryGlyph";
 import { PromoSlider, type PromoSlide } from "@/components/home/PromoSlider";
 import {
@@ -23,7 +23,7 @@ import {
   ArrowLeft,
 } from "lucide-react";
 import { motion } from "framer-motion";
-import { useEffect, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useLanguage } from "@/i18n";
 import { useSiteSettings, getSetting } from "@/hooks/use-site-settings";
 import { useQuery } from "@tanstack/react-query";
@@ -162,17 +162,14 @@ function ProductRail({
   more,
   compact,
   mobileGrid,
-  handle,
-  onEdges,
-  itemClass = RAIL_ITEM,
+  phoneBar,
 }: {
   products: any[];
   testId?: string;
   compact?: boolean;
   mobileGrid?: boolean;
-  handle?: Ref<RailHandle>;
-  onEdges?: (edges: RailEdges) => void;
-  itemClass?: string;
+  /** On a phone, a slim track under the row shows where she is in it. */
+  phoneBar?: boolean;
   lead?: ReactNode;
   more?: { href: string; label: string; tone?: "default" | "sale" };
 }) {
@@ -206,21 +203,20 @@ function ProductRail({
         className={mobileGrid ? "hidden sm:block" : ""}
         scrollClassName="gap-2.5 sm:gap-3 pb-1"
         testId={testId}
-        handle={handle}
-        onEdges={onEdges}
+        phoneBar={phoneBar}
       >
         {lead && (
-          <div role="listitem" className={itemClass}>
+          <div role="listitem" className={RAIL_ITEM}>
             {lead}
           </div>
         )}
         {railProducts.map((product, index) => (
-          <div key={product.id} role="listitem" className={itemClass}>
+          <div key={product.id} role="listitem" className={RAIL_ITEM}>
             <ProductCard product={product} priority={index < 2} compact={compact} />
           </div>
         ))}
         {more && (
-          <div role="listitem" className={`${itemClass} !flex-auto`}>
+          <div role="listitem" className={`${RAIL_ITEM} !flex-auto`}>
             <Link
               href={more.href}
               className={`group flex h-full min-h-[12rem] flex-col items-center justify-center gap-3 rounded-[1.15rem] border border-dashed p-4 text-center transition-colors duration-300 ${
@@ -256,54 +252,6 @@ function RailSkeleton() {
           <div className="h-3.5 w-1/4 rounded bg-muted" />
         </div>
       ))}
-    </div>
-  );
-}
-
-/** The best sellers: the first three on their podium, and beside them (under them on a phone) a
- *  row of the rest. "See all" and the arrows sit in the title's line and move that row. */
-function BestSellersHeader({ texts, href, linkLabel, rail, edges }: {
-  texts: string[];
-  href: string;
-  linkLabel: string;
-  rail: RefObject<RailHandle | null>;
-  edges: RailEdges;
-}) {
-  const [idx, setIdx] = useState(0);
-  useEffect(() => {
-    if (texts.length < 2) return;
-    const id = window.setInterval(() => setIdx((v) => v + 1), 4200);
-    return () => window.clearInterval(id);
-  }, [texts.length]);
-  const title = texts.length ? texts[idx % texts.length] : "";
-  const arrow =
-    "hidden h-10 w-10 items-center justify-center rounded-full bg-white text-berry shadow-sm ring-1 ring-berry/10 transition-colors duration-200 hover:bg-berry hover:text-white disabled:pointer-events-none disabled:opacity-40 sm:flex";
-  return (
-    <div className="mb-3 flex min-h-[2.75rem] items-center justify-between gap-3 px-1 sm:mb-5" data-testid="banner-best-sellers">
-      <h2 className="min-w-0 flex-1 overflow-hidden py-1">
-        <span
-          key={`${texts.length > 1 ? idx : 0}-${title}`}
-          className={`display-latin keep-tracking block truncate text-start font-semibold uppercase leading-none text-berry text-[min(1.35rem,5.4vw)] sm:text-[2.1rem] ${texts.length > 1 ? "news-rise" : ""}`}
-          style={{ ["--tracking" as any]: "0.08em" }}
-        >
-          {title}
-        </span>
-      </h2>
-      <div className="flex shrink-0 items-center gap-2">
-        <Link href={href} className="whitespace-nowrap px-1 py-2 text-[13px] font-semibold text-berry underline-offset-4 hover:underline sm:px-2 sm:text-sm" data-testid="link-best-sellers-all">
-          {linkLabel}
-        </Link>
-        {!(edges.atStart && edges.atEnd) && (
-          <>
-            <button type="button" className={arrow} disabled={edges.atStart} onClick={() => rail.current?.move("prev")} aria-label="Previous" data-testid="best-sellers-prev">
-              <ArrowLeft className="h-[18px] w-[18px] rtl:-scale-x-100" />
-            </button>
-            <button type="button" className={arrow} disabled={edges.atEnd} onClick={() => rail.current?.move("next")} aria-label="Next" data-testid="best-sellers-next">
-              <ArrowRight className="h-[18px] w-[18px] rtl:-scale-x-100" />
-            </button>
-          </>
-        )}
-      </div>
     </div>
   );
 }
@@ -444,8 +392,6 @@ const TILE_TINTS = ["hsl(var(--blush))"];
 /* ──────────────────────────────────── page ──────────────────────────────────────── */
 
 export default function Home() {
-  const bestRail = useRef<RailHandle>(null);
-  const [bestEdges, setBestEdges] = useState<RailEdges>({ atStart: true, atEnd: true });
   const phoneView = useIsMobile();
   const { data: bestSellersData, isLoading: isBestSellersLoading } =
     useBestSellers(20);
@@ -1045,12 +991,10 @@ export default function Home() {
           <Section>
             {/* Same pink panel as the "most wanted" block */}
             <div className="overflow-hidden rounded-[1.5rem] bg-blush p-3 sm:rounded-[1.75rem] sm:p-5">
-            <BestSellersHeader
+            <AnimatedBanner
+              plain
               texts={bannerTexts(g("home_banner_best_texts"), ["BEST SELLERS", "MOST LOVED", "TOP PICKS", "FAVOURITES"])}
-              href="/shop"
-              linkLabel={pick("عرض الكل", "See all")}
-              rail={bestRail}
-              edges={bestEdges}
+              testId="banner-best-sellers"
             />
 
             {isBestSellersLoading ? (
@@ -1059,9 +1003,9 @@ export default function Home() {
               <>
                 <div
                   className={
-                    hasPodium && bestSellerRest.length >= 2
-                      ? "lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:items-center lg:gap-7 xl:gap-9"
-                      : ""
+                    hasPodium && bestSellerRest.length >= 4
+                      ? "lg:grid lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] lg:items-center lg:gap-10 xl:gap-14"
+                      : "lg:mx-auto lg:max-w-4xl"
                   }
                 >
                   {hasPodium && (
@@ -1118,20 +1062,63 @@ export default function Home() {
                   </div>
                   )}
 
-                  {/* The rest: a row that swipes, moved by the arrows in the title's line. */}
-                  {bestSellerRest.length > 0 && (
-                    <div className={`min-w-0 ${hasPodium ? "mt-5 sm:mt-7" : ""} ${hasPodium && bestSellerRest.length >= 2 ? "lg:mt-0" : ""}`}>
-                      <ProductRail
-                        products={bestSellerRest}
-                        testId="rail-bestsellers"
-                        handle={bestRail}
-                        onEdges={setBestEdges}
-                        itemClass={hasPodium && bestSellerRest.length >= 2 ? "flex-none snap-start w-[44%] sm:w-[calc((100%-1.5rem)/3)]" : RAIL_ITEM}
-                        more={{ href: "/shop", label: pick("كل المنتجات", "Shop everything") }}
-                      />
-                    </div>
+                  {/* Desktop: ranks 4–9 as a compact chart beside the podium */}
+                  {hasPodium && bestSellerRest.length >= 4 && (
+                    <ol className="hidden grid-cols-2 gap-x-5 gap-y-3 lg:grid">
+                      {bestSellerRest.slice(0, 6).map((product: any, i: number) => (
+                        <li key={product.id}>
+                          <Link
+                            href={`/product/${product.id}`}
+                            className="group flex items-center gap-3.5 rounded-2xl border border-transparent bg-card p-2 pe-4 ring-1 ring-black/[0.05] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_18px_40px_-26px_rgba(74,24,43,0.5)]"
+                            data-testid={`link-bestseller-rank-${i + 4}`}
+                          >
+                            <span className="relative block h-[5.5rem] w-[4.25rem] shrink-0 overflow-hidden rounded-xl bg-[hsl(var(--sand))]">
+                              <BannerImage
+                                src={product.mainImage}
+                                alt={product.name}
+                                width={200}
+                                className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                              />
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="line-clamp-2 block text-[15px] font-medium leading-snug transition-colors group-hover:text-berry">
+                                {product.name}
+                              </span>
+                              <span className="mt-1 flex items-baseline gap-2 text-sm">
+                                {product.discountPrice ? (
+                                  <>
+                                    <span className="ltr-num font-semibold text-[#9B1C1C]">
+                                      ₪ {Number(product.discountPrice).toFixed(0)}
+                                    </span>
+                                    <span className="ltr-num text-xs text-muted-foreground/70 line-through">
+                                      ₪ {Number(product.price).toFixed(0)}
+                                    </span>
+                                  </>
+                                ) : (
+                                  <span className="ltr-num font-semibold">
+                                    ₪ {Number(product.price).toFixed(0)}
+                                  </span>
+                                )}
+                              </span>
+                            </span>
+                          </Link>
+                        </li>
+                      ))}
+                    </ol>
                   )}
                 </div>
+
+                {/* Phones / tablets (and short lists): the rest as a swipeable rail */}
+                {bestSellerRest.length > 0 && (
+                  <div className={`mt-7 sm:mt-9 ${hasPodium && bestSellerRest.length >= 4 ? "lg:hidden" : ""}`}>
+                    <ProductRail
+                      products={bestSellerRest}
+                      testId="rail-bestsellers"
+                      phoneBar
+                      more={{ href: "/shop", label: pick("كل المنتجات", "Shop everything") }}
+                    />
+                  </div>
+                )}
               </>
             )}
             </div>

@@ -1,4 +1,3 @@
-import { SwipeRow } from "@/components/ui/RowBar";
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { SlidersHorizontal, ShoppingBag } from "lucide-react";
 import { Navbar } from "@/components/layout/Navbar";
@@ -237,7 +236,7 @@ export default function Shop() {
 
         {/* Category tabs — one scrollable row on every screen size */}
         <div className="mb-4 sm:mb-6 -mx-4 px-4 sm:mx-0 sm:px-0">
-          <SwipeRow bar="!mt-1 lg:hidden"
+          <div
             className="flex gap-2 overflow-x-auto pb-2 snap-x snap-proximity"
             style={{ scrollbarWidth: "none", msOverflowStyle: "none", WebkitOverflowScrolling: "touch" }}
           >
@@ -264,7 +263,7 @@ export default function Shop() {
                 {language === "ar" ? (cat.nameAr || cat.name) : cat.name}
               </button>
             ))}
-          </SwipeRow>
+          </div>
         </div>
 
         <div className="flex flex-col lg:flex-row lg:gap-8">

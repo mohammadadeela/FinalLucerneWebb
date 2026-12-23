@@ -1,5 +1,4 @@
 import { copyText } from "@/lib/copy-text";
-import { RowBar, SwipeRow } from "@/components/ui/RowBar";
 import { completeTheLook, peopleAlsoBuy as alsoBuyMix } from "@/lib/outfitMatch";
 import { useCartDrawer } from "@/store/use-cart-drawer";
 import { useParams, useLocation } from "wouter";
@@ -1291,7 +1290,7 @@ disabled={atStart}
 className="absolute start-2 sm:start-3 lg:start-4 top-[40%] -translate-y-1/2 z-50 flex h-11 w-11 items-center justify-center rounded-full border border-border/70 bg-white text-foreground shadow-[0_8px_24px_-10px_rgba(74,24,43,0.45)] transition-all duration-200 hover:bg-blush hover:text-berry-deep active:scale-95 disabled:opacity-0 disabled:pointer-events-none"
 aria-label="Previous products"
 >
-<ChevronRight className="h-5 w-5" />
+<ChevronLeft className="h-5 w-5 rtl:-scale-x-100" />
 </button>
 
 <button
@@ -1301,7 +1300,7 @@ disabled={atEnd}
 className="absolute end-2 sm:end-3 lg:end-4 top-[40%] -translate-y-1/2 z-50 flex h-11 w-11 items-center justify-center rounded-full border border-border/70 bg-white text-foreground shadow-[0_8px_24px_-10px_rgba(74,24,43,0.45)] transition-all duration-200 hover:bg-blush hover:text-berry-deep active:scale-95 disabled:opacity-0 disabled:pointer-events-none"
 aria-label="Next products"
 >
-<ChevronLeft className="h-5 w-5" />
+<ChevronRight className="h-5 w-5 rtl:-scale-x-100" />
 </button>
 
 <div
@@ -1323,7 +1322,6 @@ data-testid={`related-product-${p.id}`}
 </div>
 ))}
 </div>
-<RowBar row={sliderRef} />
 </div>
 </section>
 );
@@ -2392,7 +2390,7 @@ idx === safeIdx
 {/* Mobile thumbnail strip — dot-style replaced by swipe;
 keep strip for explicit tap navigation but make it compact */}
 {allMedia.length > 1 && (
-<SwipeRow
+<div
 className="sm:hidden flex gap-2 overflow-x-auto py-1 px-0.5 scrollbar-hide scroll-smooth snap-x snap-proximity"
 style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}
 >
@@ -2423,7 +2421,7 @@ isThumbnail
 )}
 </button>
 ))}
-</SwipeRow>
+</div>
 )}
 </div>
 
@@ -2439,7 +2437,7 @@ isThumbnail
 </span>
 </div>
 {/* one scrolling row of swatches, each with its colour name underneath; the swatches are a thumb-sized 48px */}
-<SwipeRow className="flex items-start gap-3 pt-1.5 pb-2.5 -mx-4 px-4 overflow-x-auto scrollbar-hide snap-x" role="radiogroup" aria-label={t.product.color}>
+<div className="flex items-start gap-3 pt-1.5 pb-2.5 -mx-4 px-4 overflow-x-auto scrollbar-hide snap-x" role="radiogroup" aria-label={t.product.color}>
 {variants.map((v, idx) => {
 const name = translateColorName(v.name, isAr ? "ar" : "en");
 const selected = selectedColorIdx === idx;
@@ -2481,7 +2479,7 @@ draggable={false}
 </button>
 );
 })}
-</SwipeRow>
+</div>
 </div>
 )}
 
