@@ -37,8 +37,8 @@ export function CartDrawer() {
     };
   }, [open, setOpen]);
 
-  // It always opens from the right, in both languages.
-  const from = "100%";
+  // It opens from the side its icon is on: the left in Arabic, the right in English.
+  const from = isAr ? "-100%" : "100%";
 
   return (
     <AnimatePresence>
@@ -55,7 +55,7 @@ export function CartDrawer() {
             role="dialog"
             aria-modal="true"
             aria-label={t.cart.title}
-            className={`sima-skin panel-runs-on absolute top-0 flex h-full w-[86vw] max-w-[420px] flex-col overflow-hidden bg-background right-0 rounded-l-[1.75rem]`}
+            className={`sima-skin panel-runs-on absolute top-0 flex h-full w-[86vw] max-w-[420px] flex-col overflow-hidden bg-background ${isAr ? "left-0 rounded-r-[1.75rem]" : "right-0 rounded-l-[1.75rem]"}`}
             initial={{ x: from }}
             animate={{ x: 0 }}
             exit={{ x: from }}
