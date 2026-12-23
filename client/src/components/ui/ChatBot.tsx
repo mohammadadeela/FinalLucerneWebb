@@ -1,3 +1,4 @@
+import { glideTo } from "@/lib/glide";
 import { lockPage } from "@/lib/page-lock";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
@@ -178,7 +179,7 @@ export default function ChatBot() {
 
   useEffect(() => {
     const list = listRef.current;
-    if (list) list.scrollTo({ top: list.scrollHeight, behavior: "smooth" });
+    if (list) glideTo(list, { top: list.scrollHeight });
   }, [messages, waiting, open, viewport?.height]);
 
   // While the answer is being written the list follows it without the smooth animation,

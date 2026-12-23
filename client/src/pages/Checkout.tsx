@@ -1,3 +1,4 @@
+import { glideTo } from "@/lib/glide";
 import { normalizeGuestEmail, guestEmailSuggestion } from "@shared/guest-email";
 import { useState, useEffect, useRef } from "react";
 import { optimizeCloudinaryUrl, blurCloudinaryUrl } from "@/lib/utils";
@@ -1573,7 +1574,7 @@ export default function Checkout() {
                     <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-card to-transparent" />
                     <button
                       type="button"
-                      onClick={() => { const el = orderListRef.current; el?.scrollTo({ top: el.scrollHeight, behavior: "smooth" }); }}
+                      onClick={() => { const el = orderListRef.current; glideTo(el, { top: el?.scrollHeight }); }}
                       aria-label={language === "ar" ? "عرض باقي المنتجات" : "Show more items"}
                       className="absolute bottom-1 left-1/2 flex h-9 -translate-x-1/2 items-center gap-1.5 rounded-full bg-foreground px-3.5 text-xs font-semibold text-background shadow-md transition-transform hover:scale-105 active:scale-95"
                       data-testid="button-order-list-more"

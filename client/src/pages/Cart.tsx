@@ -1,3 +1,4 @@
+import { glideBy } from "@/lib/glide";
 import { useState, useEffect, useRef } from "react";
 import { useLocation } from "wouter";
 import { QuickAddCard } from "@/components/cart/QuickAddCard";
@@ -421,7 +422,7 @@ export function CartContents({ mode, onNavigate }: { mode: "drawer" | "page"; on
               <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-background to-transparent" />
               <button
                 type="button"
-                onClick={() => listRef.current?.scrollBy({ top: listRef.current.clientHeight * 0.7, behavior: "smooth" })}
+                onClick={() => glideBy(listRef.current, { top: (listRef.current?.clientHeight ?? 0) * 0.7 })}
                 className="absolute bottom-2 left-1/2 flex h-9 -translate-x-1/2 items-center gap-1.5 rounded-full bg-foreground px-4 text-[12.5px] font-semibold text-background shadow-lg"
                 data-testid="button-cart-more"
               >

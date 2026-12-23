@@ -1,3 +1,4 @@
+import { glideBy } from "@/lib/glide";
 import { copyText } from "@/lib/copy-text";
 import { completeTheLook, peopleAlsoBuy as alsoBuyMix } from "@/lib/outfitMatch";
 import { useCartDrawer } from "@/store/use-cart-drawer";
@@ -1222,12 +1223,11 @@ const direction = isRTL ? -1 : 1;
 
 // Move one complete visible page. Because the card widths are calculated
 // from the viewport, every resting position shows complete cards only.
-el.scrollBy({
+glideBy(el, {
 left:
 dir === "next"
 ? direction * el.clientWidth
 : -direction * el.clientWidth,
-behavior: "smooth",
 });
 };
 
@@ -1580,7 +1580,7 @@ if (!el) return;
 const firstThumb = el.querySelector<HTMLElement>("button");
 const gap = parseFloat(getComputedStyle(el).rowGap || "8") || 8;
 const step = firstThumb ? firstThumb.offsetHeight + gap : 160;
-el.scrollBy({ top: dir === "up" ? -step : step, behavior: "smooth" });
+glideBy(el, { top: dir === "up" ? -step : step });
 }, []);
 
 const variants: ColorVariant[] = useMemo(() => {
