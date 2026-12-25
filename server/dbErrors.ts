@@ -7,3 +7,8 @@ export function pgErrorCode(err: any): string {
 export function isDuplicate(err: unknown): boolean {
   return pgErrorCode(err) === "23505";
 }
+
+/** Something that is no id where an id belongs: letters ("/api/products/abc"), or a number longer than any id. */
+export function isNoSuchId(err: unknown): boolean {
+  return ["22P02", "22003"].includes(pgErrorCode(err));
+}

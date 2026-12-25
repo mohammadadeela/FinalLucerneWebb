@@ -14,6 +14,7 @@ import { createServer } from "http";
 import { WebhookHandlers } from "./webhookHandlers";
 import { verifyEmailConnection, sendMonthlyBackupEmail } from "./email";
 import { db, withRetry } from "./db";
+import { isNoSuchId } from "./dbErrors";
 import { sql } from "drizzle-orm";
 import fs from "fs";
 import path from "path";
@@ -654,6 +655,11 @@ async function ensureProductSchemaAndLegacyData() {
   });
 
   app.use((err: any, req: Request, res: Response, next: NextFunction) => {
+    // Robots try addresses like /api/products/bulk-edit all day: nothing is there, and nothing broke.
+    if ((req.method === "GET" || req.method === "HEAD") && isNoSuchId(err) && !res.headersSent) {
+      return res.status(404).json({ success: false, message: "Not found" });
+    }
+
     const status = err.status || err.statusCode || 500;
     const message = status >= 500 ? "internal_server_error" : (err.message || "request_failed");
 
