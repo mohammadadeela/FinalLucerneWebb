@@ -219,7 +219,7 @@ function BarcodeCamera({ ar, title, onCode, onPhoto, onClose }: CameraProps) {
           )}
         </div>
 
-        <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center px-8">
+        <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center px-5">
           {problem ? (
             <div className="max-w-xs text-center" role="alert" data-testid="camera-problem">
               <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-white/10"><CameraOff className="h-7 w-7" /></span>
@@ -232,7 +232,7 @@ function BarcodeCamera({ ar, title, onCode, onPhoto, onClose }: CameraProps) {
               {/* Nothing lies over the picture inside the frame but the thin line to put on the barcode */}
               <div ref={frame} className={`relative w-full max-w-[min(24rem,72vh)] rounded-[1.25rem] shadow-[0_0_0_100vmax_rgba(0,0,0,.42)] transition-colors duration-100 ${caught ? "text-green-500" : unknown ? "text-red-500" : "text-white"}`} data-scan={caught ? "caught" : state !== "on" ? "starting" : unknown ? "unknown" : "looking"} data-code={caught || undefined} data-testid="camera-frame">
                 <span className="block pb-[66%]" />
-                {CORNERS.map((corner) => <span key={corner} className={`absolute h-9 w-9 border-current drop-shadow-[0_0_1.5px_rgba(0,0,0,.6)] ${corner}`} />)}
+                {!caught && CORNERS.map((corner) => <span key={corner} className={`absolute h-9 w-9 border-current drop-shadow-[0_0_1.5px_rgba(0,0,0,.6)] ${corner}`} />)}
                 {state === "on" && !caught && <span className="absolute inset-x-[7%] top-1/2 -mt-px h-0.5 rounded-full bg-red-500" />}
                 {caught && (
                   <>
