@@ -120,6 +120,7 @@ import {
   isColorNamed,
   nameOfColorCode,
   swatchesOf,
+  swatchStyle,
   type ColorFamily,
   type ColorMember,
 } from "@/lib/colorFamilies";
@@ -8561,11 +8562,7 @@ export default function Products() {
                       >
                         <span
                           className={`w-8 h-8 rounded-full flex-shrink-0 border-2 ${isLight ? "border-gray-300" : "border-transparent"} ${isExpanded ? "ring-2 ring-offset-1 ring-primary" : ""}`}
-                          style={
-                            family.swatch
-                              ? { backgroundImage: family.swatch }
-                              : { backgroundColor: family.hex }
-                          }
+                          style={swatchStyle(family)}
                         />
                         <span className="text-[10px] leading-tight text-center max-w-[52px]">
                           {language === "ar" ? family.nameAr : family.nameEn}

@@ -64,6 +64,7 @@ export const COLOR_FAMILIES: ColorFamily[] = [
     nameAr: "ذهبي",
     nameEn: "Gold",
     hex: "#D4AF37",
+    swatch: "linear-gradient(135deg, #FFF3C4 0%, #E3C35A 40%, #BF9730 100%)",
     members: [
       { nameEn: "Gold", nameAr: "ذهبي", hex: "#D4AF37" },
       { nameEn: "Gold", nameAr: "دهبي", hex: "#D4AF37", aliasOnly: true },
@@ -78,7 +79,7 @@ export const COLOR_FAMILIES: ColorFamily[] = [
     nameAr: "فضي",
     nameEn: "Silver",
     hex: "#C0C0C0",
-    swatch: "linear-gradient(135deg, #F4F4F4 0%, #C0C0C0 45%, #8A8A8A 100%)",
+    swatch: "linear-gradient(135deg, #FFFFFF 0%, #D9DCE1 40%, #ABAFB7 100%)",
     members: [
       { nameEn: "Silver", nameAr: "فضي", hex: "#C0C0C0" },
       { nameEn: "Silver", nameAr: "سلفر", hex: "#C0C0C0", aliasOnly: true },
@@ -568,6 +569,11 @@ export const productInColors = (product: ColoredProduct, picked: readonly string
   const own = productColorFamilies(product);
   return picked.some((key) => own.has(key));
 };
+
+/** How a family's circle is painted. A metal's light runs over the whole circle, its thin edge included: a
+ *  gradient that starts at the edge begins again under it, and showed as a square inside the circle. */
+export const swatchStyle = (family: { hex: string; swatch?: string }): { background: string } =>
+  ({ background: family.swatch ? `${family.swatch} border-box` : family.hex });
 
 export interface GroupedColor { familyKey: string; nameAr: string; nameEn: string; hex: string; swatch?: string }
 

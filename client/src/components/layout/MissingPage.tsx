@@ -12,9 +12,9 @@ import { useLanguage } from "@/i18n";
    such an address with a real "not found" as well, so Google doesn't list it (shared/sitePaths.ts). */
 
 const WORDS = {
-  page: { ar: ["هذه الصفحة غير موجودة", "ربما تغيّر عنوانها. تابعي التسوق من هنا."], en: ["This page isn't here", "It may have moved. Carry on shopping from here."] },
+  page: { ar: ["هذه الصفحة غير موجودة", "تابعي التسوق من هنا."], en: ["This page isn't here", "Carry on shopping from here."] },
   product: { ar: ["هذا المنتج لم يعد متوفراً", "اختاري من أحدث القطع، أو تصفّحي المتجر كاملاً."], en: ["This product is no longer available", "Pick from the newest pieces, or see the whole shop."] },
-  category: { ar: ["هذا القسم غير موجود", "ربما تغيّر عنوانه. تابعي التسوق من هنا."], en: ["This section isn't here", "It may have moved. Carry on shopping from here."] },
+  category: { ar: ["هذا القسم غير موجود", "تابعي التسوق من هنا."], en: ["This section isn't here", "Carry on shopping from here."] },
 } as const;
 
 export function MissingPage({ what = "page" }: { what?: keyof typeof WORDS }) {

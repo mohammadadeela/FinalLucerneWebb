@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { Slider } from "@/components/ui/slider";
 import { useLanguage } from "@/i18n";
-import type { GroupedColor } from "@/lib/colorFamilies";
+import { swatchStyle, type GroupedColor } from "@/lib/colorFamilies";
 
 const SIZES = [
   "XXS",
@@ -171,7 +171,7 @@ export function FilterPanel({
   const swatches: { key: string; label: string; style: React.CSSProperties; light: boolean }[] = groupedColors.map((g) => ({
     key: g.familyKey,
     label: language === "ar" ? g.nameAr : g.nameEn,
-    style: g.swatch ? { backgroundImage: g.swatch } : { backgroundColor: g.hex },
+    style: swatchStyle(g),
     light: isLightHex(g.hex),
   }));
 

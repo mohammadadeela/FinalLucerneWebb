@@ -1,5 +1,5 @@
 import { Check } from "lucide-react";
-import { COLOR_FAMILIES, colorFamiliesOf, familiesInName, nameOfColorCode, type ColorFamily } from "@/lib/colorFamilies";
+import { COLOR_FAMILIES, colorFamiliesOf, familiesInName, nameOfColorCode, swatchStyle, type ColorFamily } from "@/lib/colorFamilies";
 
 /* Which colours of the shop's filter a piece is found under. The colour's name picks its own (جملي → بني)
    and that one can't be taken off; a piece in several colours gets the others here. Pressing one before the
@@ -60,7 +60,7 @@ export function ColorFilterChips({ variant, ar, testId, onChange, small }: {
               className={`inline-flex items-center gap-1.5 rounded-full border transition-all ${small ? "px-2 py-1 text-[11px]" : "px-2.5 py-1 text-xs"} ${on ? "border-foreground bg-foreground text-background shadow-sm" : "border-border bg-background hover:border-foreground/50"} ${fixed ? "cursor-default" : ""}`}
               data-testid={`button-${testId}-color-tag-${family.key}`}
             >
-              <span className={`h-3.5 w-3.5 rounded-full border ${isLight(family.hex) ? "border-gray-300" : "border-transparent"}`} style={family.swatch ? { backgroundImage: family.swatch } : { backgroundColor: family.hex }} />
+              <span className={`h-3.5 w-3.5 rounded-full border ${isLight(family.hex) ? "border-gray-300" : "border-transparent"}`} style={swatchStyle(family)} />
               {ar ? family.nameAr : family.nameEn}
               {fixed && <Check className="h-3 w-3" strokeWidth={3} />}
             </button>
