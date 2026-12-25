@@ -135,7 +135,7 @@ function BarcodeCamera({ ar, title, onCode, onPhoto, onClose }: CameraProps) {
     /** It is there: the picture stops, the frame closes over the code, and the camera makes way for what it is. */
     const hold = (code: Found, copy: NonNullable<ReturnType<typeof take>>, act: () => void) => {
       over = true;
-      const { home } = copy, { turn } = code, size = Math.min(1.1, Math.max(0.5, (code.wide * copy.scale) / home.width));
+      const { home } = copy, { turn } = code, size = Math.min(1.1, (window.innerWidth - 16) / (home.width * 1.14), Math.max(0.5, (code.wide * copy.scale) / home.width));
       // Over the code, and never beyond the screen's edge.
       const w = home.width * size * 1.14, h = home.height * size * 1.2, cos = Math.abs(Math.cos(turn)), sin = Math.abs(Math.sin(turn));
       const within = (at: number, long: number, room: number) => (long >= room ? room / 2 : Math.min(room - long / 2, Math.max(long / 2, at)));
