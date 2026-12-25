@@ -117,7 +117,7 @@ export function ProductVideoDialog({
     } catch (err: any) {
       toast({
         title: tr("تعذر بدء التوليد", "Could not start"),
-        description: err?.noKey ? tr("مفتاح GEMINI_API_KEY غير موجود على السيرفر", "GEMINI_API_KEY is missing on the server") : err?.message,
+        description: err?.noKey ? tr("مفتاح GEMINI_API_KEY غير موجود على الخادم", "GEMINI_API_KEY is missing on the server") : err?.message,
         variant: "destructive",
       });
     } finally {
@@ -321,15 +321,15 @@ export function ProductVideoDialog({
                         <span className="block text-xs font-medium">{tr("كل الألوان في فيديو واحد", "All colours in one video")}</span>
                         <span className="mt-0.5 block text-[11px] leading-relaxed text-muted-foreground">
                           {combine
-                            ? tr("شغّال: فيديو واحد للمنتج تظهر فيه الألوان المختارة كلها بوضوح، وينزل عليها كلها.", "On: one video per product showing all the chosen colours clearly, placed on each of them.")
-                            : tr("مطفي: فيديو منفصل لكل لون مختار، من صورته.", "Off: a separate video for each chosen colour, from its own photo.")}
+                            ? tr("مفعّل: فيديو واحد للمنتج تظهر فيه جميع الألوان المختارة بوضوح، ويُضاف إليها جميعاً.", "On: one video per product showing all the chosen colours clearly, placed on each of them.")
+                            : tr("غير مفعّل: فيديو منفصل لكل لون مختار، من صورته.", "Off: a separate video for each chosen colour, from its own photo.")}
                         </span>
                       </span>
                       <Switch className="mt-0.5 shrink-0" checked={combine} onCheckedChange={setCombine} data-testid="switch-video-combine" />
                     </label>
                   )}
                   <p className="text-[11px] leading-relaxed text-muted-foreground">
-                    {tr("الفيديو ينزل على المنتج في الموقع تلقائياً. ما عجبك؟ احذفه من تبويب الفيديوهات.", "The video goes onto the product automatically. Don't like one? Delete it in the Videos tab.")}
+                    {tr("يُضاف الفيديو إلى المنتج في الموقع تلقائياً، ويمكن حذفه من تبويب الفيديوهات.", "The video goes onto the product automatically. Don't like one? Delete it in the Videos tab.")}
                   </p>
                   <Button type="button" className="h-11 w-full gap-2" disabled={!count || starting} onClick={start} data-testid="button-video-generate">
                     {starting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Clapperboard className="h-4 w-4" />}

@@ -33,13 +33,13 @@ export async function openProductCost(productId: number, password: string): Prom
 }
 
 export function costProblemText(answer: { problem: string; minutes?: number }, ar: boolean): string {
-  if (answer.problem === "wrong") return ar ? "كلمة السر غير صحيحة" : "Wrong password";
+  if (answer.problem === "wrong") return ar ? "كلمة المرور غير صحيحة" : "Wrong password";
   if (answer.problem === "wait") {
     return ar ? `محاولات كثيرة. جرّب بعد ${answer.minutes} دقيقة` : `Too many tries. Try again in ${answer.minutes} min`;
   }
   if (answer.problem === "unset") {
     return ar
-      ? "كلمة سر التكلفة غير مضبوطة على السيرفر: أضف COST_PASSWORD إلى ملف ‎.env ثم أعد تشغيل الموقع"
+      ? "كلمة مرور التكلفة غير مضبوطة على الخادم: أضف COST_PASSWORD إلى ملف ‎.env ثم أعد تشغيل الموقع"
       : "The cost password isn't set on the server: add COST_PASSWORD to the .env file, then restart the site";
   }
   if (answer.problem === "offline") return ar ? "تعذّر الاتصال" : "Connection problem";

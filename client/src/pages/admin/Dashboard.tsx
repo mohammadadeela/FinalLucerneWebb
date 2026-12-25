@@ -73,7 +73,7 @@ interface StaffUser { id: number; email: string; fullName: string | null; role: 
 type Group = "sales" | "returns" | "products" | "orders" | "users" | "categories" | "discounts" | "auth" | "settings" | "other";
 const GROUP_LABEL: Record<Group, { ar: string; en: string }> = {
   sales: { ar: "المبيعات", en: "Sales" },
-  returns: { ar: "ترجيع وتبديل", en: "Returns & exchanges" },
+  returns: { ar: "إرجاع وتبديل", en: "Returns & exchanges" },
   products: { ar: "المنتجات", en: "Products" },
   orders: { ar: "الطلبات", en: "Orders" },
   users: { ar: "المستخدمون", en: "Users" },
@@ -84,13 +84,13 @@ const GROUP_LABEL: Record<Group, { ar: string; en: string }> = {
   other: { ar: "أخرى", en: "Other" },
 };
 const ACTIONS: Record<string, { ar: string; en: string; group: Group; icon: any; tone: string; danger?: boolean }> = {
-  "pos.sale": { ar: "بيع على الكاشير", en: "POS sale", group: "sales", icon: Banknote, tone: "green" },
-  "pos.return": { ar: "ترجيع", en: "Return", group: "returns", icon: Undo2, tone: "red", danger: true },
+  "pos.sale": { ar: "بيع في نقطة البيع", en: "POS sale", group: "sales", icon: Banknote, tone: "green" },
+  "pos.return": { ar: "إرجاع", en: "Return", group: "returns", icon: Undo2, tone: "red", danger: true },
   "pos.exchange": { ar: "تبديل", en: "Exchange", group: "returns", icon: ArrowLeftRight, tone: "blue" },
   "pos.swap_item": { ar: "تبديل قطعة", en: "Swapped a piece", group: "returns", icon: ArrowLeftRight, tone: "blue" },
-  "pos.return_undo": { ar: "تراجع عن ترجيع", en: "Undid a return", group: "returns", icon: Undo2, tone: "amber", danger: true },
-  "pos.delete_invoices": { ar: "حذف فواتير كاشير", en: "Deleted POS invoices", group: "sales", icon: Trash2, tone: "red", danger: true },
-  "pos.update_invoice": { ar: "تعديل فاتورة كاشير", en: "Edited POS invoice", group: "sales", icon: Banknote, tone: "amber" },
+  "pos.return_undo": { ar: "تراجع عن إرجاع", en: "Undid a return", group: "returns", icon: Undo2, tone: "amber", danger: true },
+  "pos.delete_invoices": { ar: "حذف فواتير نقطة البيع", en: "Deleted POS invoices", group: "sales", icon: Trash2, tone: "red", danger: true },
+  "pos.update_invoice": { ar: "تعديل فاتورة نقطة البيع", en: "Edited POS invoice", group: "sales", icon: Banknote, tone: "amber" },
   "pos.transfer": { ar: "تحويل فواتير", en: "Invoice transfer", group: "sales", icon: Banknote, tone: "slate" },
   "product.create": { ar: "إضافة منتج", en: "Added product", group: "products", icon: Package, tone: "green" },
   "product.update": { ar: "تعديل منتج", en: "Edited product", group: "products", icon: Package, tone: "amber" },
@@ -191,7 +191,7 @@ export default function Dashboard() {
     const a = effectiveAction(r);
     const meta = ACTIONS[a];
     if (a === "auth.login_failed") return ar ? "دخول فاشل" : "failed sign-in";
-    if (a === "pos.return") return ar ? "ترجيع" : "return";
+    if (a === "pos.return") return ar ? "إرجاع" : "return";
     if (meta?.danger) return ar ? "إجراء حساس" : "sensitive";
     if (a === "pos.sale" && Number(r.details?.discount) > 0) return ar ? `خصم ${money(Number(r.details.discount))}` : `discount ${money(Number(r.details.discount))}`;
     if (r.status >= 400) return ar ? "فشل" : "failed";
@@ -312,7 +312,7 @@ export default function Dashboard() {
             {ar ? "سجل النشاط" : "Activity log"}
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
-            {ar ? "كل ما قام به المدراء والموظفون — مبيعات، ترجيع، تعديلات، ودخول." : "Everything admins and employees did — sales, returns, edits and sign-ins."}
+            {ar ? "جميع ما قام به المديرون والموظفون: مبيعات، إرجاع، تعديلات، ودخول." : "Everything admins and employees did — sales, returns, edits and sign-ins."}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -347,9 +347,9 @@ export default function Dashboard() {
 
       {/* KPIs */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 mb-6">
-        <Kpi label={ar ? "مبيعات الكاشير" : "POS sales"} value={money(till.amount)} sub={invoiceCount(till.sales, ar)} icon={Banknote} tone="green" onClick={() => setGroupFilter("sales")} />
+        <Kpi label={ar ? "مبيعات نقطة البيع" : "POS sales"} value={money(till.amount)} sub={invoiceCount(till.sales, ar)} icon={Banknote} tone="green" onClick={() => setGroupFilter("sales")} />
         <Kpi label={ar ? "نقدي / بطاقة" : "Cash / card"} value={`${money(till.cash)}`} sub={`${ar ? "بطاقة" : "card"} ${money(till.card)}`} icon={CreditCard} tone="blue" />
-        <Kpi label={ar ? "ترجيع / تبديل" : "Returns / exchanges"} value={ar ? `${kpi.exchanges} / ${kpi.returns}` : `${kpi.returns} / ${kpi.exchanges}`} icon={Undo2} tone={kpi.returns > 0 ? "red" : "slate"} onClick={() => setGroupFilter("returns")} />
+        <Kpi label={ar ? "إرجاع / تبديل" : "Returns / exchanges"} value={ar ? `${kpi.exchanges} / ${kpi.returns}` : `${kpi.returns} / ${kpi.exchanges}`} icon={Undo2} tone={kpi.returns > 0 ? "red" : "slate"} onClick={() => setGroupFilter("returns")} />
         <Kpi label={ar ? "تعديلات منتجات" : "Product changes"} value={String(kpi.products)} icon={Package} tone="amber" onClick={() => setGroupFilter("products")} />
         <Kpi label={ar ? "تحديثات طلبات" : "Order updates"} value={String(kpi.orders)} icon={ShoppingCart} tone="blue" onClick={() => setGroupFilter("orders")} />
         <Kpi label={ar ? "يستحق الانتباه" : "Needs attention"} value={String(kpi.attention)} sub={kpi.failedLogins ? `${kpi.failedLogins} ${ar ? "دخول فاشل" : "failed sign-ins"}` : undefined} icon={AlertTriangle} tone={kpi.attention > 0 ? "red" : "slate"} onClick={() => setGroupFilter("attention")} />
@@ -386,7 +386,7 @@ export default function Dashboard() {
                 <div className="flex items-center gap-2 mt-1.5 text-[11px]">
                   <span className="text-muted-foreground">{actionCount(s?.actions ?? 0, ar)}</span>
                   {sold && <span className="text-emerald-700 dark:text-emerald-400 font-semibold">{sold.sales} {ar ? "بيع" : "sales"} · <span className="ltr-num">{money(sold.amount)}</span></span>}
-                  {s && s.returns > 0 && <span className="text-red-600">{s.returns} {ar ? "ترجيع" : "ret."}</span>}
+                  {s && s.returns > 0 && <span className="text-red-600">{s.returns} {ar ? "إرجاع" : "ret."}</span>}
                   {s && s.failed > 0 && <span className="text-red-600 font-semibold">{s.failed} {ar ? "دخول فاشل" : "failed"}</span>}
                 </div>
               </button>
@@ -500,9 +500,9 @@ function Kpi({ label, value, sub, icon: Icon, tone, onClick }: { label: string; 
 /** What the log keeps as a code, in words. */
 const IN_WORDS: Record<string, [string, string]> = {
   pending: ["بالانتظار", "Pending"], readyforpickup: ["جاهز للاستلام", "Ready for pickup"], ontheway: ["بالطريق", "On the way"], delivered: ["تم التسليم", "Delivered"], cancelled: ["ملغي", "Cancelled"],
-  admin: ["أدمن", "Admin"], employee: ["موظف", "Employee"], customer: ["زبونة", "Customer"],
-  too_many_attempts: ["محاولات كثيرة", "Too many tries"], locked: ["الدخول موقّف شوي", "Locked for a while"], account_blocked: ["الحساب محظور", "Account blocked"], google_account: ["حساب Google", "Google account"],
-  wrong_credentials: ["كلمة سر غلط", "Wrong password"], invalid_password: ["كلمة سر غلط", "Wrong password"], invalid_credentials: ["كلمة سر غلط", "Wrong password"], email_not_found: ["إيميل غير مسجل", "Unknown email"], "not found": ["مش موجود", "Not found"],
+  admin: ["مدير", "Admin"], employee: ["موظف", "Employee"], customer: ["عميل", "Customer"],
+  too_many_attempts: ["محاولات كثيرة", "Too many tries"], locked: ["الدخول متوقف مؤقتاً", "Locked for a while"], account_blocked: ["الحساب محظور", "Account blocked"], google_account: ["حساب Google", "Google account"],
+  wrong_credentials: ["كلمة مرور غير صحيحة", "Wrong password"], invalid_password: ["كلمة مرور غير صحيحة", "Wrong password"], invalid_credentials: ["كلمة مرور غير صحيحة", "Wrong password"], email_not_found: ["بريد إلكتروني غير مسجل", "Unknown email"], "not found": ["غير موجود", "Not found"],
 };
 const inWords = (code: unknown, ar: boolean) => IN_WORDS[String(code).toLowerCase()]?.[ar ? 0 : 1] ?? String(code);
 

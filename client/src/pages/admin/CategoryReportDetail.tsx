@@ -177,7 +177,7 @@ export default function CategoryReportDetail() {
   const paymentCards = [
     { label: isAr ? "الموقع — دفع عند التسليم" : "Website — Cash", value: fmt(website.cash), icon: Banknote, color: "text-teal-600", bg: "bg-teal-50 dark:bg-teal-950/30" },
     { label: isAr ? "الموقع — بطاقة/إلكتروني" : "Website — Card", value: fmt(website.card), icon: CreditCard, color: "text-sky-600", bg: "bg-sky-50 dark:bg-sky-950/30" },
-    { label: isAr ? "نقطة البيع — كاش" : "POS — Cash", value: fmt(pos.cash), icon: Banknote, color: "text-amber-600", bg: "bg-amber-50 dark:bg-amber-950/30" },
+    { label: isAr ? "نقطة البيع — نقدي" : "POS — Cash", value: fmt(pos.cash), icon: Banknote, color: "text-amber-600", bg: "bg-amber-50 dark:bg-amber-950/30" },
     { label: isAr ? "نقطة البيع — بطاقة" : "POS — Card", value: fmt(pos.card), icon: CreditCard, color: "text-pink-600", bg: "bg-pink-50 dark:bg-pink-950/30" },
   ];
 
@@ -185,7 +185,7 @@ export default function CategoryReportDetail() {
     switch (name) {
       case "websiteCash": return isAr ? "الموقع — دفع عند التسليم" : "Website — Cash";
       case "websiteCard": return isAr ? "الموقع — بطاقة/إلكتروني" : "Website — Card";
-      case "posCash": return isAr ? "نقطة البيع — كاش" : "POS — Cash";
+      case "posCash": return isAr ? "نقطة البيع — نقدي" : "POS — Cash";
       case "posCard": return isAr ? "نقطة البيع — بطاقة" : "POS — Card";
       default: return name;
     }
@@ -262,7 +262,7 @@ export default function CategoryReportDetail() {
                   </tr>
                 ))}
                 <tr className="bg-muted/40 font-bold">
-                  <td className="py-3 px-3">{isAr ? "المجموع (كل منتج مرة وحدة)" : "Total (each product once)"}</td>
+                  <td className="py-3 px-3">{isAr ? "المجموع (كل منتج مرة واحدة)" : "Total (each product once)"}</td>
                   <td className="py-3 px-3 text-end text-amber-600 dark:text-amber-400">{fmt(capital.paidUpCapital)}</td>
                   <td className="py-3 px-3 text-end">{capital.productCount}</td>
                   <td className="py-3 px-3 text-end">{capital.totalUnits}</td>
@@ -284,7 +284,7 @@ export default function CategoryReportDetail() {
           {isAr ? "طريقة الدفع — الموقع ونقطة البيع" : "Payment Method — Website & POS"}
         </h2>
         <p className="text-sm text-muted-foreground mb-5">
-          {isAr ? "الكاش والبطاقة لكل قناة على حدة" : "Cash and card shown separately for each channel"}
+          {isAr ? "النقدي والبطاقة لكل قناة على حدة" : "Cash and card shown separately for each channel"}
         </p>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {paymentCards.map((card) => (
@@ -301,7 +301,7 @@ export default function CategoryReportDetail() {
         </div>
         <div className="grid grid-cols-2 gap-4 mt-4 pt-4 border-t border-border text-sm">
           <div>
-            <span className="text-muted-foreground">{isAr ? "إجمالي الكاش: " : "Total Cash: "}</span>
+            <span className="text-muted-foreground">{isAr ? "إجمالي النقدي: " : "Total Cash: "}</span>
             <span className="ltr-num font-semibold text-teal-600 dark:text-teal-400">{fmt(combinedCash)}</span>
           </div>
           <div>
@@ -373,7 +373,7 @@ export default function CategoryReportDetail() {
         </h2>
         <p className="text-sm text-muted-foreground mb-6">
           {isAr
-            ? "آخر ١٢ أسبوعاً — الموقع (كاش/بطاقة) ونقطة البيع (كاش/بطاقة) كل على حدة"
+            ? "آخر ١٢ أسبوعاً — الموقع (نقدي/بطاقة) ونقطة البيع (نقدي/بطاقة) كل على حدة"
             : "Last 12 weeks — Website (cash/card) and POS (cash/card) shown separately"}
         </p>
         {weeklyPaymentData.length === 0 ? (
@@ -409,7 +409,7 @@ export default function CategoryReportDetail() {
         </h2>
         <p className="text-sm text-muted-foreground mb-6">
           {isAr
-            ? "آخر ١٢ شهراً — الموقع (كاش/بطاقة) ونقطة البيع (كاش/بطاقة) كل على حدة"
+            ? "آخر ١٢ شهراً — الموقع (نقدي/بطاقة) ونقطة البيع (نقدي/بطاقة) كل على حدة"
             : "Last 12 months — Website (cash/card) and POS (cash/card) shown separately"}
         </p>
         {monthlyPaymentData.length === 0 ? (

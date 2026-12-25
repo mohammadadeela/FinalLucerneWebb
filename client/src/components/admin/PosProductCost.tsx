@@ -98,7 +98,7 @@ export function PosProductCost({ productId, ar }: { productId: number; ar: boole
           }}
           style={{ WebkitTextSecurity: "disc" } as CSSProperties}
           className="h-9 w-24 rounded-xl border-2 border-border bg-background px-2 text-center text-sm outline-none focus:border-foreground/50"
-          placeholder={ar ? "كلمة السر" : "Password"}
+          placeholder={ar ? "كلمة المرور" : "Password"}
           data-testid="pos-cost-password"
         />
         <button

@@ -4,14 +4,13 @@ import { format } from "date-fns";
 import { AlertTriangle, Check, ChevronLeft, ChevronRight, Loader2, Minus, Package, Plus, RotateCcw, Truck, Undo2, X } from "lucide-react";
 import type { ColorVariant, Product } from "@shared/schema";
 import { invoiceLines, isDeliverySale, isPosCancelled, posMethod } from "@shared/posMath";
-import { invoiceRevision, planReturn, standingReturns, type PaidBy, type PieceReturn, type ReturnRequest } from "@shared/posReturn";
+import { invoiceRevision, planReturn, standingReturns, type PieceReturn, type ReturnRequest } from "@shared/posReturn";
 import { useToast } from "@/hooks/use-toast";
 import { isNetworkError } from "@/lib/connection";
 import { translateColorName } from "@/lib/colorFamilies";
 import { pieceCount } from "@/lib/counted";
 import { itemName } from "@/lib/productNames";
 import { optimizeCloudinaryUrl } from "@/lib/utils";
-import { BackBy } from "@/components/pos/PayWindow";
 
 /**
  * Pieces of an invoice that come back (admins only).
@@ -63,7 +62,7 @@ function PieceText({ line, ar, children }: { line: any; ar: boolean; children?: 
 }
 
 /** Sends a return (or its undoing) and gives the changed invoice back, or an error in plain words. */
-async function send(order: any, path: "return" | "return/undo", body: { pieces?: ReturnRequest[]; paidBy?: PaidBy }, ar: boolean): Promise<any> {
+async function send(order: any, path: "return" | "return/undo", body: { pieces?: ReturnRequest[] }, ar: boolean): Promise<any> {
   const t = (a: string, e: string) => (ar ? a : e);
   let res: Response;
   try {
@@ -74,19 +73,19 @@ async function send(order: any, path: "return" | "return/undo", body: { pieces?:
       body: JSON.stringify({ ...body, seen: invoiceRevision(order) }),
     });
   } catch (err) {
-    throw new Error(isNetworkError(err) ? t("ما في اتصال بالإنترنت. جرّب لما يرجع.", "No connection. Try again when it is back.") : String((err as any)?.message || err));
+    throw new Error(isNetworkError(err) ? t("لا يوجد اتصال بالإنترنت. أعد المحاولة عند عودته.", "No connection. Try again when it is back.") : String((err as any)?.message || err));
   }
   const data = await res.json().catch(() => ({}));
   if (res.ok) return data;
   const said: Record<string, string> = {
-    return_out_of_stock: t(`${data?.piece ? `${data.piece}: ` : ""}انباعت بعد ما رجعت، والموجود منها ${Number(data?.available) || 0}`, `${data?.piece ? `${data.piece}: ` : ""}sold since it came back (${Number(data?.available) || 0} left)`),
-    return_changed: t("الفاتورة تغيّرت من شاشة ثانية. سكّر النافذة وافتحها من جديد.", "The invoice was changed on another screen. Close this and open it again."),
-    return_none: t("ما في إشي يتراجع عنه بهالفاتورة.", "There is nothing to undo on this invoice."),
-    return_exchanged: t("انعمل تبديل على هالفاتورة بفاتورة ثانية، فما بترجع من هون.", "This invoice was exchanged on a second one, so it can't be returned here."),
-    return_admin_only: t("الترجيع للأدمن بس.", "Only an admin can take pieces back."),
-    return_order_not_found: t("الفاتورة مش موجودة.", "Invoice not found."),
+    return_out_of_stock: t(`${data?.piece ? `${data.piece}: ` : ""}بيعت بعد إرجاعها، والمتوفر منها ${Number(data?.available) || 0}`, `${data?.piece ? `${data.piece}: ` : ""}sold since it came back (${Number(data?.available) || 0} left)`),
+    return_changed: t("تغيّرت الفاتورة من شاشة أخرى. أغلق النافذة ثم افتحها من جديد.", "The invoice was changed on another screen. Close this and open it again."),
+    return_none: t("لا يوجد ما يمكن التراجع عنه في هذه الفاتورة.", "There is nothing to undo on this invoice."),
+    return_exchanged: t("تم تبديل هذه الفاتورة بفاتورة أخرى، لذلك لا يمكن إرجاعها من هنا.", "This invoice was exchanged on a second one, so it can't be returned here."),
+    return_admin_only: t("الإرجاع متاح للمدير فقط.", "Only an admin can take pieces back."),
+    return_order_not_found: t("الفاتورة غير موجودة.", "Invoice not found."),
   };
-  throw new Error(said[String(data?.message)] || t("ما زبطت، جرّب مرة ثانية.", "That didn't work, try again."));
+  throw new Error(said[String(data?.message)] || t("تعذّر تنفيذ العملية، يرجى المحاولة مرة أخرى.", "That didn't work, try again."));
 }
 
 /** Pieces that couldn't go back into stock: their colour or product was deleted since. */
@@ -98,7 +97,7 @@ export function PieceReturnDialog({ order, products, ar, onClose, onDone }: {
   ar: boolean;
   onClose: () => void;
   /** The changed invoice, as the server has it, and at the shop what to hand back. */
-  onDone: (updated: any, money?: { change: number; cardBack: number; note: string }) => void;
+  onDone: (updated: any, money?: { change: number; cardBack: number }) => void;
 }) {
   const { toast } = useToast();
   const qc = useQueryClient();
@@ -111,14 +110,11 @@ export function PieceReturnDialog({ order, products, ar, onClose, onDone }: {
   // A delivery comes back whole most times; at the shop she says which piece (with a single one there is nothing to choose).
   const [back, setBack] = useState<Record<number, number>>(() => Object.fromEntries(lines.map((l) => [l.index, delivery || all === 1 ? l.out : 0])));
   const [saving, setSaving] = useState(false);
-  // Paid by card and given back in cash.
-  const [inCash, setInCash] = useState(false);
-  const paidBy = inCash && !delivery && posMethod(invoice) !== "cash" ? "cash" as const : undefined;
   const wanted = lines.map((l) => ({ index: l.index, quantity: back[l.index] ?? 0 }));
   const plan = useMemo(() => {
-    try { return planReturn(invoice, wanted, paidBy); } catch { return null; }
+    try { return planReturn(invoice, wanted); } catch { return null; }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [invoice, back, paidBy]);
+  }, [invoice, back]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -135,29 +131,26 @@ export function PieceReturnDialog({ order, products, ar, onClose, onDone }: {
     if (!plan || saving) return;
     setSaving(true);
     try {
-      const updated = await send(invoice, "return", { ...(plan.whole ? {} : { pieces: wanted.filter((w) => w.quantity > 0) }), paidBy }, ar);
+      const updated = await send(invoice, "return", plan.whole ? {} : { pieces: wanted.filter((w) => w.quantity > 0) }, ar);
       const event = standingReturns(updated).pop(), missing = leftOut(event);
       // At the shop the next window says it all, unless a piece could not go back into stock.
       if (delivery || missing.length) toast({
-        title: plan.whole && delivery ? t(`تم إلغاء طلب التوصيل #${invoice.id}`, `Delivery #${invoice.id} cancelled`) : t(`رجعت ${pieceCount(plan.pieces, true)} من ${delivery ? "الطلب" : "الفاتورة"} #${invoice.id}`, `${pieceCount(plan.pieces, false)} of #${invoice.id} taken back`),
+        title: plan.whole && delivery ? t(`تم إلغاء طلب التوصيل #${invoice.id}`, `Delivery #${invoice.id} cancelled`) : t(`تم إرجاع ${pieceCount(plan.pieces, true, true)} من ${delivery ? "الطلب" : "الفاتورة"} #${invoice.id}`, `${pieceCount(plan.pieces, false)} of #${invoice.id} taken back`),
         description: missing.length
-          ? t(`هاي ما رجعت للمخزون لأنها انحذفت من المنتجات: ${missing.map((it) => [itemName(it.name ?? "", it.productId), it.size].filter(Boolean).join(" ")).join("، ")}`, `Not back in stock, no longer among the products: ${missing.map((it) => [itemName(it.name ?? "", it.productId), it.size].filter(Boolean).join(" ")).join(", ")}`)
-          : plan.pieces === 1 ? t("القطعة رجعت للمخزون", "The piece is back in stock") : plan.pieces > 1 ? t("القطع رجعت للمخزون", "The pieces are back in stock") : undefined,
+          ? t(`لم تُعَد هذه القطع إلى المخزون لأنها محذوفة من المنتجات: ${missing.map((it) => [itemName(it.name ?? "", it.productId), it.size].filter(Boolean).join(" ")).join("، ")}`, `Not back in stock, no longer among the products: ${missing.map((it) => [itemName(it.name ?? "", it.productId), it.size].filter(Boolean).join(" ")).join(", ")}`)
+          : plan.pieces === 1 ? t("أُعيدت القطعة إلى المخزون", "The piece is back in stock") : plan.pieces > 1 ? t("أُعيدت القطع إلى المخزون", "The pieces are back in stock") : undefined,
       });
       const card = parseFloat(event?.card ?? "0") || 0, all = parseFloat(event?.amount ?? plan.amount) || 0;
-      onDone(updated, delivery ? undefined : {
-        change: all - card, cardBack: card,
-        note: plan.pieces > 0 ? t(`${pieceCount(plan.pieces, true)} رجعت للمخزون.`, `${pieceCount(plan.pieces, false)} back in stock.`) : "",
-      });
+      onDone(updated, delivery ? undefined : { change: all - card, cardBack: card });
     } catch (err: any) {
-      toast({ title: t("ما انحفظ الترجيع", "The return was not saved"), description: err?.message, variant: "destructive" });
+      toast({ title: t("تعذّر حفظ الإرجاع", "The return was not saved"), description: err?.message, variant: "destructive" });
       // Opened again, the invoice is as it is now (it may have been changed on another screen).
       qc.invalidateQueries({ queryKey: ["/api/pos/orders"] });
       setSaving(false);
     }
   };
 
-  const title = delivery ? t("رجع طلب التوصيل", "A delivery came back") : t("مرتجع من الفاتورة", "Return on invoice");
+  const title = delivery ? t("إرجاع طلب توصيل", "A delivery came back") : t("مرتجع من الفاتورة", "Return on invoice");
   const byCard = plan ? parseFloat(plan.card) || 0 : 0;
   const step = "flex h-11 w-11 items-center justify-center rounded-xl border border-border bg-background transition-colors hover:bg-muted disabled:opacity-35";
   return (
@@ -183,8 +176,8 @@ export function PieceReturnDialog({ order, products, ar, onClose, onDone }: {
         </div>
 
         <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain p-4 sm:p-5">
-          {all > 1 && <p className="pb-0.5 text-sm leading-relaxed text-muted-foreground">{delivery ? t("القطعة اللي ضلّت مع الزبونة شيل عنها الإشارة.", "Untick any piece the customer kept.") : t("حدد شو رجّعت الزبونة.", "Mark what the customer brought back.")}</p>}
-          {all === 0 && <p className="py-3 text-center text-sm leading-relaxed text-muted-foreground">{t("قطعها رجعت للمخزون من قبل. ضل بس تنشال من المبيعات.", "Its pieces are back in stock already. It only has to leave the sales.")}</p>}
+          {all > 1 && <p className="pb-0.5 text-sm leading-relaxed text-muted-foreground">{delivery ? t("أزل التحديد عن القطعة التي بقيت مع العميل.", "Untick any piece the customer kept.") : t("حدد القطع التي أعادها العميل.", "Mark what the customer brought back.")}</p>}
+          {all === 0 && <p className="py-3 text-center text-sm leading-relaxed text-muted-foreground">{t("أُعيدت قطعها إلى المخزون سابقاً، وبقي استبعادها من المبيعات.", "Its pieces are back in stock already. It only has to leave the sales.")}</p>}
           {lines.map((l) => {
             const n = back[l.index] ?? 0;
             const set = (value: number) => setBack((prev) => ({ ...prev, [l.index]: Math.max(0, Math.min(l.out, value)) }));
@@ -209,7 +202,7 @@ export function PieceReturnDialog({ order, products, ar, onClose, onDone }: {
               <div key={l.index} className={`${look} flex-wrap sm:flex-nowrap`} data-testid={`delivery-return-line-${l.index}`}>
                 {body}
                 <span className="flex w-full shrink-0 items-center justify-between gap-1.5 sm:w-auto sm:justify-end">
-                  <span className="text-xs text-muted-foreground sm:hidden">{t("كم وحدة رجعت؟", "How many came back?")}</span>
+                  <span className="text-xs text-muted-foreground sm:hidden">{t("كم قطعة أُعيدت؟", "How many came back?")}</span>
                   <span className="flex items-center gap-1">
                     <button type="button" className={step} disabled={saving || n <= 0} onClick={() => set(n - 1)} aria-label={t("أقل", "Fewer")} data-testid={`delivery-return-minus-${l.index}`}><Minus className="h-4 w-4" /></button>
                     <span className="w-12 text-center text-sm font-bold ltr-num" data-testid={`delivery-return-count-${l.index}`}>{n} / {l.out}</span>
@@ -224,19 +217,18 @@ export function PieceReturnDialog({ order, products, ar, onClose, onDone }: {
         <div className="shrink-0 border-t border-border bg-muted/20 px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-3.5 sm:px-5 sm:pb-5">
           <dl className="mb-3.5 grid grid-cols-2 gap-2.5 text-center">
             <div className="rounded-2xl bg-background px-2 py-2.5 ring-1 ring-border">
-              <dt className="text-xs text-muted-foreground">{t("بترجع للمخزون", "Back into stock")}</dt>
+              <dt className="text-xs text-muted-foreground">{t("تُعاد إلى المخزون", "Back into stock")}</dt>
               <dd className="mt-1 text-base font-bold leading-tight" data-testid="delivery-return-pieces">{plan && plan.pieces > 0 ? pieceCount(plan.pieces, ar) : t("ولا قطعة", "None")}</dd>
             </div>
             <div className="rounded-2xl bg-background px-2 py-2.5 ring-1 ring-border">
-              <dt className="text-xs text-muted-foreground">{!delivery ? t("بترجع للزبونة", "Goes back to the customer") : !plan || plan.whole ? t("بتنشال من المبيعات", "Leaves the sales") : t("بضل على الفاتورة", "Stays on the invoice")}</dt>
+              <dt className="text-xs text-muted-foreground">{!delivery ? t("يُعاد للعميل", "Goes back to the customer") : !plan || plan.whole ? t("تُستبعد من المبيعات", "Leaves the sales") : t("يبقى على الفاتورة", "Stays on the invoice")}</dt>
               <dd className="mt-1 text-base font-bold leading-tight" data-testid="delivery-return-money"><span className="ltr-num">{money(!plan ? 0 : !delivery || plan.whole ? plan.amount : plan.remaining)}</span></dd>
             </div>
           </dl>
-          {!delivery && plan && parseFloat(plan.amount) > 0 && posMethod(invoice) !== "cash" && (
-            <div className="-mt-1.5 mb-3.5">
-              <BackBy order={invoice} cash={inCash} ar={ar} onChange={setInCash} />
-              {posMethod(invoice) === "split" && byCard > 0 && <p className="mt-2 text-center text-xs text-muted-foreground" data-testid="return-by-card">{t("منها", "of it")} <span className="ltr-num font-semibold">{money(byCard)}</span> {t("عالبطاقة", "to the card")}</p>}
-            </div>
+          {!delivery && plan && byCard > 0 && (
+            <p className="-mt-1 mb-3 text-center text-xs text-muted-foreground" data-testid="return-by-card">
+              {posMethod(invoice) === "card" ? t("كانت مدفوعة بالبطاقة", "It was paid by card") : t(`منها ${money(byCard)} كانت بالبطاقة`, `${money(byCard)} of it was paid by card`)}
+            </p>
           )}
           <div className="flex gap-2.5">
             <button
@@ -247,7 +239,7 @@ export function PieceReturnDialog({ order, products, ar, onClose, onDone }: {
               data-testid="button-confirm-delivery-return"
             >
               {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-              {!plan ? t("اختار شو رجع", "Choose what came back") : plan.whole && delivery ? t("إلغاء الطلب", "Cancel the order") : plan.pieces === 0 ? t("شيلها من المبيعات", "Take it out of the sales") : t(`ترجيع ${pieceCount(plan.pieces, true)}`, `Take back ${pieceCount(plan.pieces, false)}`)}
+              {!plan ? t("اختر القطع المُعادة", "Choose what came back") : plan.whole && delivery ? t("إلغاء الطلب", "Cancel the order") : plan.pieces === 0 ? t("استبعادها من المبيعات", "Take it out of the sales") : t(`إرجاع ${pieceCount(plan.pieces, true, true)}`, `Take back ${pieceCount(plan.pieces, false)}`)}
             </button>
             {/* "رجوع", never "إلغاء": next to "cancel the order" that word would say two things. */}
             <button type="button" onClick={onClose} disabled={saving} className="h-12 rounded-2xl border border-border bg-background px-5 text-sm font-semibold transition-colors hover:bg-muted">{t("رجوع", "Back")}</button>
@@ -280,10 +272,10 @@ export function PieceReturnNote({ order, products, ar, onDone }: { order: any; p
     setSaving(true);
     try {
       const updated = await send(order, "return/undo", {}, ar);
-      toast({ title: last?.whole ? t(`${delivery ? "الطلب" : "الفاتورة"} #${order.id} ${delivery ? "رجع" : "رجعت"} للمبيعات`, `#${order.id} counts again`) : t(`القطع رجعت على الفاتورة #${order.id}`, `The pieces are on invoice #${order.id} again`) });
+      toast({ title: last?.whole ? t(`${delivery ? "أُعيد الطلب" : "أُعيدت الفاتورة"} #${order.id} إلى المبيعات`, `#${order.id} counts again`) : t(`أُعيدت القطع إلى الفاتورة #${order.id}`, `The pieces are on invoice #${order.id} again`) });
       onDone(updated);
     } catch (err: any) {
-      toast({ title: t("ما زبط التراجع", "It could not be undone"), description: err?.message, variant: "destructive" });
+      toast({ title: t("تعذّر التراجع", "It could not be undone"), description: err?.message, variant: "destructive" });
       qc.invalidateQueries({ queryKey: ["/api/pos/orders"] });
     } finally {
       setSaving(false);
@@ -291,7 +283,7 @@ export function PieceReturnNote({ order, products, ar, onDone }: { order: any; p
   };
   const undoing = asking ? (
     <div className="mt-3 rounded-xl bg-background p-3 ring-1 ring-border" data-testid="delivery-return-undo-ask">
-      <p className="text-sm leading-relaxed">{t("القطع بتنخصم من المخزون مرة ثانية. متأكد؟", "The pieces go out of stock again. Are you sure?")}</p>
+      <p className="text-sm leading-relaxed">{t("ستُخصم القطع من المخزون مرة أخرى. هل تريد المتابعة؟", "The pieces go out of stock again. Are you sure?")}</p>
       <div className="mt-2.5 flex gap-2">
         <button type="button" onClick={undo} disabled={saving} className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-foreground px-3 text-sm font-bold text-background disabled:opacity-60" data-testid="button-confirm-undo-delivery-return">
           {saving && <Loader2 className="h-4 w-4 animate-spin" />}
@@ -303,7 +295,7 @@ export function PieceReturnNote({ order, products, ar, onDone }: { order: any; p
   ) : (
     <button type="button" onClick={() => setAsking(true)} className="mt-3 inline-flex h-10 items-center gap-2 rounded-xl border border-border bg-background px-3.5 text-[13px] font-semibold transition-colors hover:bg-muted" data-testid="button-undo-delivery-return">
       <RotateCcw className="h-4 w-4" />
-      {last?.whole && delivery ? t("تراجع عن الإلغاء", "Undo the cancellation") : t("تراجع عن الترجيع", "Undo this return")}
+      {last?.whole && delivery ? t("تراجع عن الإلغاء", "Undo the cancellation") : t("التراجع عن الإرجاع", "Undo this return")}
     </button>
   );
 
@@ -311,9 +303,9 @@ export function PieceReturnNote({ order, products, ar, onDone }: { order: any; p
     <div className="m-4 mb-2 space-y-2.5">
       {last?.whole && isPosCancelled(order) && (
         <div className="rounded-2xl border border-red-200 bg-red-50 p-3.5 dark:border-red-900 dark:bg-red-950/25" data-testid="delivery-cancelled-note">
-          <p className="flex items-center gap-2 text-[15px] font-bold text-red-700 dark:text-red-300"><Undo2 className="h-4 w-4 shrink-0" />{delivery ? t("الطلب رجع وانلغى", "It came back and was cancelled") : t("الفاتورة رجعت كلها", "Everything on it was returned")}</p>
+          <p className="flex items-center gap-2 text-[15px] font-bold text-red-700 dark:text-red-300"><Undo2 className="h-4 w-4 shrink-0" />{delivery ? t("أُعيد الطلب وأُلغي", "It came back and was cancelled") : t("أُعيدت الفاتورة بالكامل", "Everything on it was returned")}</p>
           <p className="mt-1 text-[13px] leading-relaxed text-foreground/75">
-            {delivery ? t("مش محسوب بالمبيعات والأرباح.", "It counts in no sales or profit.") : <>{t("مش محسوبة بالمبيعات والأرباح. رجع للزبونة", "It counts in no sales or profit. Given back:")} <span className="ltr-num font-semibold">{money(last.amount)}</span></>}
+            {delivery ? t("غير محتسب ضمن المبيعات والأرباح.", "It counts in no sales or profit.") : <>{t("غير محتسبة ضمن المبيعات والأرباح. المُعاد للعميل:", "It counts in no sales or profit. Given back:")} <span className="ltr-num font-semibold">{money(last.amount)}</span></>}
           </p>
           <p className="mt-1 text-xs text-muted-foreground"><span className="ltr-num">{when(last.at)}</span>{last.byName && <> · <bdi>{last.byName}</bdi></>}</p>
           {undoing}
@@ -321,7 +313,7 @@ export function PieceReturnNote({ order, products, ar, onDone }: { order: any; p
       )}
       {parts.length + before.length > 0 && (
         <div className="rounded-2xl border border-orange-200 bg-orange-50/60 p-3.5 dark:border-orange-900 dark:bg-orange-950/15" data-testid="delivery-part-back-note">
-          <p className="flex items-center gap-2 text-sm font-bold text-orange-800 dark:text-orange-200"><Undo2 className="h-4 w-4 shrink-0" />{delivery ? t("رجع من هالطلب", "Came back from this order") : t("رجع من هالفاتورة", "Returned from this invoice")}</p>
+          <p className="flex items-center gap-2 text-sm font-bold text-orange-800 dark:text-orange-200"><Undo2 className="h-4 w-4 shrink-0" />{delivery ? t("المُعاد من هذا الطلب", "Came back from this order") : t("المُعاد من هذه الفاتورة", "Returned from this invoice")}</p>
           {parts.map((event, i) => (
             <div key={i} className="mt-2.5 space-y-2">
               {event.items.map((it, k) => (
@@ -331,7 +323,7 @@ export function PieceReturnNote({ order, products, ar, onDone }: { order: any; p
                   <span className="shrink-0 rounded-full bg-orange-100 px-2 py-0.5 text-xs font-bold text-orange-800 ltr-num dark:bg-orange-900 dark:text-orange-100">× {it.quantity}</span>
                 </div>
               ))}
-              <p className="text-xs text-muted-foreground"><span className="ltr-num">{when(event.at)}</span>{event.byName && <> · <bdi>{event.byName}</bdi></>} · {delivery ? t("نزل عن الفاتورة", "off the invoice") : t("رجع للزبونة", "given back")} <span className="ltr-num">{money(event.amount)}</span></p>
+              <p className="text-xs text-muted-foreground"><span className="ltr-num">{when(event.at)}</span>{event.byName && <> · <bdi>{event.byName}</bdi></>} · {delivery ? t("خُصم من الفاتورة", "off the invoice") : t("المُعاد للعميل", "given back")} <span className="ltr-num">{money(event.amount)}</span></p>
             </div>
           ))}
           {before.map((l) => (
@@ -347,7 +339,7 @@ export function PieceReturnNote({ order, products, ar, onDone }: { order: any; p
       {missing.length > 0 && (
         <p className="flex items-start gap-2 rounded-2xl bg-amber-50 p-3 text-[13px] leading-relaxed text-amber-900 dark:bg-amber-950/30 dark:text-amber-200" data-testid="delivery-return-missing">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>{t("ما رجعت للمخزون لأن المنتج أو لونه انحذف. زيدها بإيدك:", "Not back in stock because the product or its colour was deleted. Add by hand:")} {missing.map((it) => [itemName(it.name ?? "", it.productId), it.size, it.color].filter(Boolean).join(" · ")).join(ar ? "، " : ", ")}</span>
+          <span>{t("لم تُعَد إلى المخزون لأن المنتج أو لونه محذوف. يرجى إضافتها يدوياً:", "Not back in stock because the product or its colour was deleted. Add by hand:")} {missing.map((it) => [itemName(it.name ?? "", it.productId), it.size, it.color].filter(Boolean).join(" · ")).join(ar ? "، " : ", ")}</span>
         </p>
       )}
     </div>
@@ -359,7 +351,7 @@ export function DeliveryPickList({ orders, products, ar, onPick }: { orders: any
   const Next = ar ? ChevronLeft : ChevronRight;
   return (
     <div data-testid="delivery-pick-list">
-      <p className="mb-2.5 flex items-center gap-2 text-sm font-bold"><Truck className="h-4 w-4 text-orange-600" />{ar ? "رجع طلب توصيل؟ اختاره من هون" : "A delivery came back? Pick it here"}</p>
+      <p className="mb-2.5 flex items-center gap-2 text-sm font-bold"><Truck className="h-4 w-4 text-orange-600" />{ar ? "هل أُعيد طلب توصيل؟ اختره من هنا" : "A delivery came back? Pick it here"}</p>
       <div className="max-h-[46dvh] space-y-2 overflow-y-auto overscroll-contain pe-0.5">
         {orders.map((order) => {
           const items: any[] = Array.isArray(order.items) ? order.items : [];

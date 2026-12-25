@@ -36,9 +36,9 @@ export function ColorFilterChips({ variant, ar, testId, onChange, small }: {
     <div className="space-y-2">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="text-xs font-medium">{ar ? "بأي لون بتنلاقى بالفلتر" : "Found in the filter under"}</p>
+          <p className="text-xs font-medium">{ar ? "الألوان التي تظهر ضمنها في التصفية" : "Found in the filter under"}</p>
           <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
-            {ar ? "بمشي لحاله مع اسم اللون. زيد لون تاني بس إذا القطعة بأكثر من لون." : "It follows the colour's name. Add another only when the piece has more than one colour."}
+            {ar ? "يُحدَّد تلقائياً من اسم اللون. أضف لوناً آخر فقط إذا كانت القطعة بأكثر من لون." : "It follows the colour's name. Add another only when the piece has more than one colour."}
           </p>
         </div>
         {shown.some((key) => !named.includes(key)) && (

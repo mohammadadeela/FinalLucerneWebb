@@ -68,13 +68,13 @@ export function orderProblem(err: any, ar: boolean): string {
   const say = (a: string, e: string) => (ar ? a : e);
   switch (err?.message) {
     case "out_of_stock":
-      return say(`المخزون ما بكفي: ${err.piece} (الموجود ${err.available})`, `Not enough in stock: ${err.piece} (${err.available} left)`);
-    case "order_cancelled": return say("الطلب ملغي، ما بصير يتعدّل", "This order is cancelled and can't be changed");
+      return say(`المخزون غير كافٍ: ${err.piece} (المتوفر ${err.available})`, `Not enough in stock: ${err.piece} (${err.available} left)`);
+    case "order_cancelled": return say("الطلب ملغى، ولا يمكن تعديله", "This order is cancelled and can't be changed");
     case "cannot_remove_last_item": return say("لا يمكن حذف آخر منتج في الطلب", "Can't remove the last item in an order");
-    case "order_not_found": return say("الطلب مش موجود", "Order not found");
-    case "order_item_not_found": return say("هاي القطعة مش بالطلب", "This piece is no longer in the order");
-    case "product_not_found": return say("المنتج مش موجود", "Product not found");
-    default: return say("ما زبطت، جرّبي مرة ثانية", "Something went wrong. Please try again");
+    case "order_not_found": return say("الطلب غير موجود", "Order not found");
+    case "order_item_not_found": return say("هذه القطعة غير موجودة في الطلب", "This piece is no longer in the order");
+    case "product_not_found": return say("المنتج غير موجود", "Product not found");
+    default: return say("تعذّر تنفيذ العملية، يرجى المحاولة مرة أخرى", "Something went wrong. Please try again");
   }
 }
 

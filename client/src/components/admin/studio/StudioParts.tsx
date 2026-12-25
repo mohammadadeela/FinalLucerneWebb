@@ -468,9 +468,9 @@ export function JobList({ jobs, isAr, onClear }: { jobs: StudioJob[]; isAr: bool
               {job.status === "done" && job.result?.note === "shortened" && tr(" · أقصر من المطلوب بسبب خطأ في أحد الأجزاء", " · shorter than asked: one part failed")}
               {job.status === "error" &&
                 (job.noKey
-                  ? tr("مفتاح GEMINI_API_KEY غير موجود على السيرفر", "GEMINI_API_KEY is missing on the server")
+                  ? tr("مفتاح GEMINI_API_KEY غير موجود على الخادم", "GEMINI_API_KEY is missing on the server")
                   : job.noCredit
-                    ? tr("رصيد Gemini خلص. اشحنه من Google AI Studio ثم حاول. تم إيقاف الباقي.", "Gemini balance is empty. Top it up in Google AI Studio, then retry. The rest was stopped.")
+                    ? tr("نفد رصيد Gemini. اشحنه من Google AI Studio ثم أعد المحاولة. تم إيقاف الباقي.", "Gemini balance is empty. Top it up in Google AI Studio, then retry. The rest was stopped.")
                     : job.stopped
                       ? tr("لم يبدأ: تم إيقاف الباقي بعد تكرار الأخطاء حتى لا يُخصم شيء.", "Not started: the rest was stopped after repeated errors so nothing is charged.")
                       : job.message)}

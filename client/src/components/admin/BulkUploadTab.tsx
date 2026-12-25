@@ -2076,7 +2076,7 @@ export function BulkUploadTab() {
           <div>
             <h2 className="font-semibold text-base">Bulk Upload from R2</h2>
             <p className="text-xs text-muted-foreground">
-              {tx("كل شيء هنا محفوظ تلقائياً: تقدر تترك الصفحة أو المتصفح وترجع لنفس الخطوة.",
+              {tx("يُحفظ كل شيء هنا تلقائياً: يمكنك مغادرة الصفحة أو المتصفح والعودة إلى الخطوة نفسها.",
                 "Everything here is saved as you go: you can leave the page or the browser and come back to the same step.")}
             </p>
           </div>
@@ -2601,7 +2601,7 @@ export function BulkUploadTab() {
             <div className="text-center">
               <h3 className="font-bold text-lg">Analyzing images with AI…</h3>
               <p className="text-muted-foreground text-sm mt-1">
-                {tx("كل نتيجة تُحفظ فور وصولها، تقدر تترك الصفحة وترجع.", "Each result is saved as it arrives; you can leave this page and come back.")}
+                {tx("تُحفظ كل نتيجة فور وصولها، ويمكنك مغادرة الصفحة والعودة لاحقاً.", "Each result is saved as it arrives; you can leave this page and come back.")}
               </p>
             </div>
             <div className="w-56 bg-muted rounded-full h-1.5 overflow-hidden">

@@ -62,7 +62,7 @@ export default function BulkAIGenerate({ items, label: labelProp, note }: { item
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.url) {
           if (data?.noKey) stopped = true; // nothing else can work without the key
-          throw new Error(data?.noKey ? tx("مفتاح الذكاء الاصطناعي غير موجود على السيرفر", "The AI key is missing on the server") : data?.message || tx("فشل التوليد", "Generation failed"));
+          throw new Error(data?.noKey ? tx("مفتاح الذكاء الاصطناعي غير موجود على الخادم", "The AI key is missing on the server") : data?.message || tx("فشل التوليد", "Generation failed"));
         }
         await it.apply(data);
         setState((s) => ({ ...s, [it.key]: "ok" }));
@@ -93,7 +93,7 @@ export default function BulkAIGenerate({ items, label: labelProp, note }: { item
       {open && (
         <div className="space-y-3 border-t border-primary/15 px-4 py-3">
           <p className="text-[11px] text-muted-foreground text-start">
-            {tx("أزيلي العلامة عن أي صورة لا تريدين توليدها، ثم ابدئي. تُولَّد الصور واحدة تلو الأخرى وتستبدل الصورة الحالية لكل عنصر. ", "Untick any image you don't want generated, then start. Images are generated one after another and replace each item's current image. ")}{note}
+            {tx("أزل العلامة عن أي صورة لا تريد توليدها، ثم ابدأ. تُولَّد الصور واحدة تلو الأخرى وتحل محل الصورة الحالية لكل عنصر. ", "Untick any image you don't want generated, then start. Images are generated one after another and replace each item's current image. ")}{note}
           </p>
           <div className="flex items-center justify-end gap-3 text-[11px]">
             <button type="button" className="text-primary underline underline-offset-2" onClick={() => setAll(false)} disabled={running}>{tx("إلغاء تحديد الكل", "Deselect all")}</button>

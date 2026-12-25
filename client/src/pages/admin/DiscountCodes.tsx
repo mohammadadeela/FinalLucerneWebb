@@ -298,7 +298,7 @@ export default function DiscountCodes() {
       toast({ title: ar ? `تم حذف ${ids.length} كود` : `Deleted ${ids.length} code(s)` });
       setSelectedIds(new Set());
     } catch {
-      toast({ title: ar ? "فشل الحذف" : "Delete failed", description: ar ? "جرّب كمان مرة." : "Please try again.", variant: "destructive" });
+      toast({ title: ar ? "فشل الحذف" : "Delete failed", description: ar ? "يرجى المحاولة مرة أخرى." : "Please try again.", variant: "destructive" });
     }
     queryClient.invalidateQueries({ queryKey: ["/api/admin/discount-codes"] });
     setBulkLoading(false);
@@ -1163,7 +1163,7 @@ export default function DiscountCodes() {
             </AlertDialogTitle>
             <AlertDialogDescription>
               {ar
-                ? "الزبونات اللي معهم الكود ما بيقدروا يستعملوه بعدها. إذا بدك توقفه بس، عدّله وشيل «مفعّل»."
+                ? "لن يتمكن العملاء الذين لديهم الكود من استخدامه بعد ذلك. لإيقافه مؤقتاً فقط، عدّله وألغِ خيار «مفعّل»."
                 : "Customers who have it can't use it any more. To pause it instead, edit it and untick “Active”."}
             </AlertDialogDescription>
           </AlertDialogHeader>

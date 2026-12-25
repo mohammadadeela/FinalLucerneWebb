@@ -95,7 +95,7 @@ const SIGNALS: [Intent, string[]][] = [
 
   /* 9 ── size guide */
   ["size_help", [
-    "دليل المقاسات","جدول المقاسات","كيف اختار المقاس","المقاس الصح","ما هو مقاسي","مقاسات المتجر",
+    "دليل المقاسات","جدول المقاسات","كيف اختار المقاس","المقاس الصح","ما هو مقاسي","معرفه مقاسي","اعرف مقاسي","اكتشف مقاسي","مقاسات المتجر",
     "size guide","size chart","what size","how to choose size","measurements","sizing","fit guide",
   ]],
 
@@ -156,7 +156,7 @@ const SIGNALS: [Intent, string[]][] = [
 
   /* 19 ── product navigation — intentionally LAST */
   ["product_navigation", [
-    "بدي","أريد","اريد","عندكم","فيكم","ابي","ابغى","ودي","شوفي","بحث","بدور","بشوف",
+    "بدي","أريد","اريد","عندكم","لديكم","فيكم","ما الجديد","ابي","ابغى","ودي","شوفي","بحث","بدور","بشوف",
     "show","need","want","looking","find","search","browse","view","have you","i want",
     "فستان","فساتين","حذاء","احذيه","كعب","صندل","بلوزه","بنطلون","تنوره","عبايه","جاكيت","تنورة",
     "dress","shoe","shoes","heel","heels","sandal","sandals","top","tops","pants","skirt","abaya","jacket","blouse",

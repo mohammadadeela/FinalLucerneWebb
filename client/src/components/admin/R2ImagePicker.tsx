@@ -114,7 +114,7 @@ export function R2ImagePickerDialog({
         </DialogHeader>
         <p className="-mt-2 text-xs text-muted-foreground">
           {ar
-            ? "اضغط على الصورة لاختيارها، وعلى العدسة لرؤيتها كبيرة. تقدر تختار أكثر من صورة، والأولى تصير الرئيسية إذا ما في صور."
+            ? "اضغط على الصورة لاختيارها، وعلى العدسة لتكبيرها. يمكنك اختيار أكثر من صورة، وتصبح الأولى هي الرئيسية إن لم توجد صور."
             : "Tap a photo to choose it, or the lens to see it large. You can choose more than one; the first becomes the main photo if there is none yet."}
         </p>
 
@@ -186,7 +186,7 @@ export function R2ImagePickerDialog({
                         {ar ? "إعادة المحاولة" : "Try again"}
                       </Button>
                     </div>
-                  ) : ar ? "ما في صور بمكتبة R2 بعد." : "No photos in the R2 library yet."}
+                  ) : ar ? "لا توجد صور في مكتبة R2 بعد." : "No photos in the R2 library yet."}
                 </div>
               )}
             </div>

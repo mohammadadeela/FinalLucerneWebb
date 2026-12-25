@@ -32,7 +32,7 @@ export function SwapTickAll({ all, ticked, ar, onChange }: { all: number[]; tick
   const every = all.length > 0 && all.every((i) => ticked.includes(i));
   return (
     <div className="flex items-center justify-between gap-3 rounded-xl bg-blue-50 py-1.5 pe-1.5 ps-3.5 dark:bg-blue-950/20" data-testid="swap-tick-all-bar">
-      <p className="text-xs font-semibold leading-snug text-blue-900 dark:text-blue-100">{ar ? "علّم أكتر من قطعة وبدّلهم مرة وحدة" : "Tick several pieces to swap them at once"}</p>
+      <p className="text-xs font-semibold leading-snug text-blue-900 dark:text-blue-100">{ar ? "حدد أكثر من قطعة وبدّلها دفعة واحدة" : "Tick several pieces to swap them at once"}</p>
       <button
         type="button"
         onClick={() => onChange(every ? [] : all)}

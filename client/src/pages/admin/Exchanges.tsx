@@ -159,7 +159,7 @@ export default function AdminExchanges() {
       }
       toast({
         title: decided ? (ar ? "تم الرد على هذا الطلب من قبل" : "This request was already answered") : ar ? "تعذّر التحديث" : "Failed",
-        description: decided ? (ar ? "القائمة تحدّثت، وبتشوفي فيها شو كان الرد." : "The list is up to date now and shows the answer.") : ar ? "جرّبي مرة ثانية." : "Please try again.",
+        description: decided ? (ar ? "تم تحديث القائمة، ويظهر فيها الرد المُسجَّل." : "The list is up to date now and shows the answer.") : ar ? "يرجى المحاولة مرة أخرى." : "Please try again.",
         variant: "destructive",
       });
     },
@@ -290,7 +290,7 @@ export default function AdminExchanges() {
               <p className="font-semibold">{ar ? "ملاحظة الاستبدال" : "Exchange Notice"}</p>
               <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
                 {ar
-                  ? "هذا النص يظهر للعميلة في صفحة الاستبدال. اتركيه فارغاً لإخفائه."
+                  ? "يظهر هذا النص للعميلة في صفحة الاستبدال. اترك الحقل فارغاً لإخفائه."
                   : "This text appears to customers on the exchange page. Leave empty to hide it."}
               </p>
             </div>
@@ -328,7 +328,7 @@ export default function AdminExchanges() {
               <p className="font-semibold">{ar ? "التصنيفات المستثناة من الاستبدال" : "Categories Excluded from Exchange"}</p>
               <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
                 {ar
-                  ? "اختاري التصنيفات والتصنيفات الفرعية التي لا يمكن للعميلة استبدالها."
+                  ? "اختر التصنيفات والتصنيفات الفرعية التي لا يمكن للعميلة استبدالها."
                   : "Pick which categories and subcategories customers cannot exchange."}
               </p>
               <p className="text-xs text-muted-foreground mt-1">

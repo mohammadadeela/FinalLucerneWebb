@@ -50,7 +50,6 @@ import {
   Calendar as CalendarIcon,
   Undo2,
   PauseCircle,
-  PlayCircle,
   Download,
   FileSpreadsheet,
   Split,
@@ -96,7 +95,8 @@ import OfflineSyncPanel from "@/components/pos/OfflineSyncPanel";
 import InvoiceSwapDialog from "@/components/pos/InvoiceSwapDialog";
 import { SwapTick, SwapTickAll, SwapTicked } from "@/components/pos/SwapTicks";
 import { DeliveryPickList, PieceReturnDialog, PieceReturnNote } from "@/components/pos/PieceReturn";
-import { MoneyDone, PayWindow, type Done, type Payment, type PayMethod } from "@/components/pos/PayWindow";
+import { HeldBadge, HeldInvoices, type HeldInvoice } from "@/components/pos/HeldInvoices";
+import { MoneyDone, type Done } from "@/components/pos/MoneyDone";
 import { pieceColour } from "@/lib/colorFamilies";
 import { counted, pieceCount } from "@/lib/counted";
 import { isMobileOS, isPhone } from "@/lib/device";
@@ -368,6 +368,7 @@ interface PosCartItem {
 interface HeldCart {
   id: number;
   cart: PosCartItem[];
+  total: number;
   discountType: "percent" | "fixed";
   discountValue: string;
   note: string;
@@ -813,6 +814,9 @@ function formatPosCustomRangeLabel(
 }
 
 let heldIdCounter = 1;
+
+/** A list that opens on the last piece of the invoice is scrolled to, so all of it can be pressed. */
+const showWhole = (list: HTMLElement | null) => list?.scrollIntoView({ block: "nearest" });
 
 /* ═══════════════════════════════════════════════════════════════════════ */
 /* ── Add-to-cart sound (generated tone, no audio file needed) ─────────── */
@@ -1633,7 +1637,7 @@ function PosInvoicesColumn({
                         : "Delivery"
                       : f === "cancelled"
                         ? ar
-                          ? "رجعت"
+                          ? "مُعادة"
                           : "Came back"
                       : ar
                         ? "مختلط"
@@ -1728,12 +1732,12 @@ function PosInvoicesColumn({
                     </span>
                     {isCancelled ? (
                       <span className="flex items-center gap-0.5 rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-bold text-red-700 dark:bg-red-950 dark:text-red-300" data-testid={`badge-cancelled-${testIdPrefix}-${order.id}`}>
-                        {isDeliverySale(order) ? (ar ? "ملغي · رجع" : "Cancelled · came back") : ar ? "رجعت كلها" : "Returned"}
+                        {isDeliverySale(order) ? (ar ? "ملغي · رجع" : "Cancelled · came back") : ar ? "مُعادة بالكامل" : "Returned"}
                       </span>
                     ) : (standingReturns(order).length > 0 || saleOf(order).lines.some((l) => l.returned > 0)) && (
                       <span className="flex items-center gap-0.5 rounded-full bg-orange-100 px-1.5 py-0.5 text-[9px] font-bold text-orange-800 dark:bg-orange-950 dark:text-orange-300" data-testid={`badge-part-back-${testIdPrefix}-${order.id}`}>
                         <Undo2 className="w-2.5 h-2.5" />
-                        {ar ? "رجع منها" : "Part came back"}
+                        {ar ? "المُعاد منها" : "Part came back"}
                       </span>
                     )}
                     {(order.saleChannel ?? order.sale_channel) === "delivery" && (
@@ -1807,7 +1811,7 @@ function PosInvoicesColumn({
                       className="text-[11px] text-muted-foreground mt-0.5 truncate"
                       data-testid={`text-cashier-${testIdPrefix}-${order.id}`}
                     >
-                      {ar ? "كاشير: " : "Cashier: "}
+                      {ar ? "الكاشير: " : "Cashier: "}
                       <span className="font-semibold text-foreground/80">{getPosOrderCashierName(order)}</span>
                     </p>
                   )}
@@ -1879,7 +1883,7 @@ function PosInvoicesColumn({
           <div className="flex items-center justify-between px-4 py-3 text-sm font-semibold">
             <span className="text-muted-foreground">
               {ar ? "إجمالي الفواتير المعروضة" : "Filtered invoices total"}
-              {cancelledCount > 0 && <span className="text-xs font-normal"> {ar ? `(بدون ${cancelledCount} رجعت)` : `(without ${cancelledCount} that came back)`}</span>}
+              {cancelledCount > 0 && <span className="text-xs font-normal"> {ar ? `(باستثناء ${cancelledCount} مُعادة)` : `(without ${cancelledCount} that came back)`}</span>}
             </span>
             <span className="text-base font-bold ltr-num">₪{visibleTotal.toFixed(2)}</span>
           </div>
@@ -1966,12 +1970,17 @@ export default function POS() {
   const [heldCarts, setHeldCarts] = useState<HeldCart[]>([]);
 
   /* Payment */
-  // The payment window, and the way of paying it opens on.
-  const [paying, setPaying] = useState<PayMethod | null>(null);
+  const [paymentMethod, setPaymentMethod] = useState<
+    "cash" | "card" | "split" | null
+  >(null);
+  const [cashReceived, setCashReceived] = useState("");
+  const [cardReceived, setCardReceived] = useState("");
   // What to hand back after a sale, an exchange or a return: it closes by itself.
   const [done, setDone] = useState<Done | null>(null);
   const [completing, setCompleting] = useState(false);
   const completingRef = useRef(false);
+  // The pieces of the sale that has just closed: pressed in that very moment, "hold" must not put them aside again.
+  const soldCart = useRef<PosCartItem[] | null>(null);
   // The last sale stays in the empty invoice, to print it again or read its change.
   const [completedOrder, setCompletedOrder] = useState<CompletedOrder | null>(
     null,
@@ -2070,7 +2079,7 @@ export default function POS() {
   // The invoice whose pieces came back, being taken in (admin only).
   const [pieceReturn, setPieceReturn] = useState<any | null>(null);
   const swapOpenRef = useRef(false);
-  swapOpenRef.current = !!swapTarget || !!pieceReturn || !!paying;
+  swapOpenRef.current = !!swapTarget || !!pieceReturn;
 
   /* Collapsible cart extras */
   const [showNote, setShowNote] = useState(false);
@@ -2098,6 +2107,8 @@ export default function POS() {
   const invoiceKeys = useRef({ last: 0, quick: 0 });
   const invoiceLookup = useRef(0);
   const printFrameRef = useRef<HTMLIFrameElement | null>(null);
+  const cashRef = useRef<HTMLInputElement>(null);
+  const cardRef = useRef<HTMLInputElement>(null);
   const cartEndRef = useRef<HTMLDivElement>(null);
 
   /* Queries */
@@ -2390,9 +2401,9 @@ export default function POS() {
                     }`}
                   >
                     {swapDiff > 0.005 ? (
-                      <>{ar ? "دفع الزبون" : "Paid by the customer"} <span className="ltr-num">₪{swapDiff.toFixed(2)}</span></>
+                      <>{ar ? "دفع العميل" : "Paid by the customer"} <span className="ltr-num">₪{swapDiff.toFixed(2)}</span></>
                     ) : swapDiff < -0.005 ? (
-                      <>{ar ? "رجع للزبون" : "Back to customer"} <span className="ltr-num">₪{Math.abs(swapDiff).toFixed(2)}</span></>
+                      <>{ar ? "يُعاد للعميل" : "Back to customer"} <span className="ltr-num">₪{Math.abs(swapDiff).toFixed(2)}</span></>
                     ) : ar ? "لا يوجد فرق في السعر" : "No price difference"}
                   </span>
                 </div>
@@ -3171,6 +3182,17 @@ export default function POS() {
     return roundMoney(Math.min(v, cartSubtotal));
   }, [cartSubtotal, discountType, discountValue]);
   const cartTotal = roundMoney(Math.max(0, cartSubtotal - discountAmount));
+  const cashAmt = parseFloat(cashReceived) || 0;
+  const cardAmt = parseFloat(cardReceived) || 0;
+  const splitTotal = cashAmt + cardAmt;
+  const changeAmount =
+    paymentMethod === "split"
+      ? Math.max(0, splitTotal - cartTotal)
+      : Math.max(0, cashAmt - cartTotal);
+  // The same values under other names, for completeSale, which replaces them for delivery orders.
+  const paymentMethodChoice = paymentMethod;
+  const cashAmtEntered = cashAmt;
+  const changeEntered = changeAmount;
 
   /* ── Broadcast cart to customer screen (deferred so UI stays snappy) ── */
   // After a sale her screen shows the thanks and her change; the empty invoice behind it must not wipe that.
@@ -3370,57 +3392,27 @@ export default function POS() {
   const removeItem = (idx: number) =>
     setCart((prev) => prev.filter((_, i) => i !== idx));
 
-  /* ── Change the color of an item already sitting in the cart ────────
-     Keeps the current size when the new color still has stock in it;
-     otherwise falls back to the first size that does. Caps quantity to
-     whatever's available in the new color, and merges into an existing
-     identical cart line (same product/size/new color) if one exists,
-     the same way adding a duplicate item does. */
-  const changeCartItemColor = (idx: number, newColorName: string) => {
-    setCart((prev) => {
-      const item = prev[idx];
-      if (!item || item.color === newColorName) return prev;
-      const colorVariants =
-        (item.product.colorVariants as ColorVariant[] | undefined) || [];
-      const cv = colorVariants.find((c) => c.name === newColorName);
-      let newSize = item.size;
-      if (cv) {
-        const inv = cv.sizeInventory as Record<string, number> | undefined;
-        const sizes = (item.product.sizes as string[]) || [];
-        if (item.size && inv && (inv[item.size] ?? 0) <= 0) {
-          newSize = sizes.find((sz) => (inv?.[sz] ?? 0) > 0) || undefined;
-        }
-      }
-      const avail = getAvailableStock(item.product, newSize, newColorName);
-      if (avail <= 0) {
-        toast({
-          title: ar ? "المخزون نفد لهذا اللون" : "Out of stock for this color",
-          variant: "destructive",
-        });
-        return prev;
-      }
-      const newQty = Math.min(item.quantity, avail);
-      const mergeIdx = prev.findIndex(
-        (it, i) =>
-          i !== idx &&
-          it.product.id === item.product.id &&
-          it.size === newSize &&
-          it.color === newColorName,
-      );
-      if (mergeIdx >= 0) {
-        const merged = [...prev];
-        merged[mergeIdx] = {
-          ...merged[mergeIdx],
-          quantity: merged[mergeIdx].quantity + newQty,
-        };
-        merged.splice(idx, 1);
-        return merged;
-      }
-      const updated = [...prev];
-      updated[idx] = { ...item, color: newColorName, size: newSize, quantity: newQty };
-      return updated;
-    });
+  /* ── Change the colour of a piece on the invoice ───────────────────
+     It keeps its size when the new colour has it; otherwise it takes the first size that colour
+     has, and the cashier is told. The quantity is what is left of it, and an equal line on the
+     invoice takes it in, the same way adding a duplicate does. */
+  const changeCartItemColor = (idx: number, color: string) => {
     setColorEditIdx(null);
+    const item = cart[idx];
+    if (!item || item.color === color) return;
+    const left = (size?: string) => getAvailableStock(item.product, size, color);
+    const size = !item.size || left(item.size) > 0 ? item.size : ((item.product.sizes as string[] | undefined) || []).find((s) => left(s) > 0);
+    const quantity = item.size && !size ? 0 : Math.min(item.quantity, left(size));
+    if (quantity <= 0) {
+      toast({ title: ar ? "نفد هذا اللون من المخزون" : "Out of stock in this colour", variant: "destructive" });
+      return;
+    }
+    setCart((prev) => {
+      const same = prev.findIndex((it, i) => i !== idx && it.product.id === item.product.id && it.size === size && it.color === color);
+      if (same < 0) return prev.map((it, i) => (i === idx ? { ...it, color, size, quantity } : it));
+      return prev.map((it, i) => (i === same ? { ...it, quantity: it.quantity + quantity } : it)).filter((_, i) => i !== idx);
+    });
+    if (size !== item.size) toast({ title: ar ? `المقاس ${item.size} غير متوفر بهذا اللون، وتم اختيار المقاس ${size}` : `Size ${item.size} is not left in this colour: size ${size} was chosen` });
   };
 
   useEffect(() => {
@@ -3552,7 +3544,7 @@ export default function POS() {
       // The till was just opened and its products are still coming: the code waits for them.
       if (products.length === 0 && (productsPending || productsFailed)) {
         waitingCode.current = { code: rawCode, byNumber: allowProductNumber };
-        toast({ title: ar ? "لحظة، المنتجات لسا بتحمّل" : "One moment, the products are still loading", duration: 2500 });
+        toast({ title: ar ? "يرجى الانتظار، جارٍ تحميل المنتجات" : "One moment, the products are still loading", duration: 2500 });
         return;
       }
       // Search cached products list by barcode — instant, no network round-trip.
@@ -3565,7 +3557,7 @@ export default function POS() {
       if (!found && !byNumber) {
         toast({
           title: ar ? "لم يُعثر على المنتج" : "Product not found",
-          description: ar ? `ما في منتج بهاد الرقم: ${rawCode.trim()}` : `No product has this code: ${rawCode.trim()}`,
+          description: ar ? `لا يوجد منتج بهذا الرقم: ${rawCode.trim()}` : `No product has this code: ${rawCode.trim()}`,
           variant: "destructive",
         });
         return;
@@ -3601,23 +3593,25 @@ export default function POS() {
   );
 
   /* ── Hold & Recall ───────────────────────────────────────────────── */
+  /** The invoice being worked on, as it goes on hold. */
+  const currentInvoice = (): HeldCart => ({
+    id: heldIdCounter++,
+    cart: [...cart],
+    total: cartTotal,
+    discountType,
+    discountValue,
+    note,
+    isDelivery,
+    deliveryRegion,
+    deliveryCity,
+    deliveryCustomer,
+    time: new Date(),
+  });
   const holdCart = () => {
-    if (cart.length === 0) return;
-    setHeldCarts((prev) => [
-      ...prev,
-      {
-        id: heldIdCounter++,
-        cart: [...cart],
-        discountType,
-        discountValue,
-        note,
-        isDelivery,
-        deliveryRegion,
-        deliveryCity,
-        deliveryCustomer,
-        time: new Date(),
-      },
-    ]);
+    if (cart.length === 0 || cart === soldCart.current || completingRef.current) return;
+    const open = currentInvoice();
+    setHeldCarts((prev) => [...prev, open]);
+    setPhoneSide("products");
     setCart([]);
     setDiscountValue("");
     setNote("");
@@ -3625,16 +3619,18 @@ export default function POS() {
     setDeliveryRegion("");
     setDeliveryCity("");
     setDeliveryCustomer("");
-    toast({ title: ar ? "تم تعليق الفاتورة" : "Cart held" });
+    setPaymentMethod(null);
+    setCashReceived("");
+    setCardReceived("");
+    toast({ title: ar ? "تم تعليق الفاتورة" : "Cart held", duration: 1500 });
   };
   const recallCart = (id: number) => {
     const held = heldCarts.find((h) => h.id === id);
-    if (!held) return;
-    if (
-      cart.length > 0 &&
-      !confirm(ar ? "استبدال الفاتورة الحالية؟" : "Replace current cart?")
-    )
-      return;
+    if (!held || completingRef.current) return;
+    // The invoice that is open isn't lost: it goes on hold, in the place of the one that comes back.
+    const open = cart.length > 0 && cart !== soldCart.current ? currentInvoice() : null;
+    setHeldCarts((prev) => prev.flatMap((h) => (h.id !== id ? [h] : open ? [open] : [])));
+    setPhoneSide("invoice");
     setCart(held.cart);
     setDiscountType(held.discountType);
     setDiscountValue(held.discountValue);
@@ -3643,9 +3639,26 @@ export default function POS() {
     setDeliveryRegion(held.deliveryRegion || "");
     setDeliveryCity(held.deliveryCity || "");
     setDeliveryCustomer(held.deliveryCustomer || "");
-    setHeldCarts((prev) => prev.filter((h) => h.id !== id));
-    toast({ title: ar ? "تم استرجاع الفاتورة" : "Cart recalled" });
+    setPaymentMethod(null);
+    setCashReceived("");
+    setCardReceived("");
+    toast({ title: open ? (ar ? "تم استرجاع الفاتورة وتعليق الفاتورة الحالية" : "It is back, and the open one is on hold") : ar ? "تم استرجاع الفاتورة" : "Cart recalled", duration: 1500 });
   };
+  // The last one put aside stands first.
+  const heldInvoices = useMemo<HeldInvoice[]>(
+    () => heldCarts.map((h) => ({
+      id: h.id,
+      photos: Array.from(new Set(h.cart.map((i) => getProductImage(i.product, i.color)).filter(Boolean))),
+      names: Array.from(new Set(h.cart.map((i) => pName(i.product)))),
+      pieces: h.cart.reduce((n, i) => n + i.quantity, 0),
+      total: h.total,
+      time: h.time,
+    })).reverse(),
+    [heldCarts, ar],
+  );
+  /** Their list, open over the invoice being worked on. A piece added to that one puts it away. */
+  const [heldOpen, setHeldOpen] = useState(false);
+  useEffect(() => setHeldOpen(false), [cart, heldCarts]);
 
   /* ── Auto-scroll cart to bottom when new item added ─────────────── */
   useEffect(() => {
@@ -3854,7 +3867,7 @@ export default function POS() {
     const isExchangeInvoice = isExchangeOrder(order.note);
     const sellerHtml =
       order.sellerRole === "employee" && order.sellerName
-        ? `<div class="cashier">كاشير: <b>${escHtml(order.sellerName)}</b></div>`
+        ? `<div class="cashier">الكاشير: <b>${escHtml(order.sellerName)}</b></div>`
         : "";
     const noteHtml = order.note
       ? `<div class="${isExchangeInvoice ? "order-note exchange-note" : "order-note"}">${escHtml(order.note).replace(/\n/g, "<br>")}</div>`
@@ -3946,10 +3959,10 @@ ${noteHtml}
   ${order.discountAmount > 0 ? `<div class="totals-divider"></div><div class="totals-row"><span>المجموع الفرعي</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${order.subtotal.toFixed(2)}</span></div><div class="totals-row discount"><span>خصم</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">- ₪${order.discountAmount.toFixed(2)}</span></div>` : ""}
   <div class="totals-final"><span class="label">الإجمالي</span><span class="amount" style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${order.total.toFixed(2)}</span></div>
   ${splitHtml}
-  ${order.paymentMethod === "cash" && order.change > 0.004 ? `<div class="cash-row"><span>المبلغ المدفوع</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${order.cashReceived.toFixed(2)}</span></div><div class="change-row"><span class="label">الباقي للزبون</span><span class="amount" style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${order.change.toFixed(2)}</span></div>` : ""}
+  ${order.paymentMethod === "cash" && order.cashReceived > 0 ? `<div class="cash-row"><span>المبلغ المدفوع</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${order.cashReceived.toFixed(2)}</span></div><div class="change-row"><span class="label">الباقي للعميل</span><span class="amount" style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${order.change.toFixed(2)}</span></div>` : ""}
 </div>
 <div class="inv-barcode">${renderBarcodeSvg(String(order.offlineNumber ?? order.id), { height: 40, width: 1.8, fontSize: 12 })}</div>
-<div class="ftr"><div class="ftr-dots">· · · · · · · · · · · ·</div><div class="ftr-thanks">شكراً لتسوقكم</div><div class="ftr-brand">LUCERNE BOUTIQUE</div>${isExchangeInvoice ? `<div class="ftr-policy exchange-lock">أي منتج في فاتورة التبديل هذه لا يمكن تبديله مرة أخرى</div>` : `<div class="ftr-policy strong">يجب إحضار هذه الفاتورة لإتمام أي عملية تبديل</div><div class="ftr-policy">مدة التبديل: يومان (٤٨ ساعة) من تاريخ الشراء فقط</div>`}<div class="ftr-policy">القطع الرسمية لا تبدل &nbsp;·&nbsp; الفساتين لا تبدل &nbsp;·&nbsp; العبايات لا تبدل &nbsp;·&nbsp; لا يوجد ترجيع لجميع القطع</div></div>
+<div class="ftr"><div class="ftr-dots">· · · · · · · · · · · ·</div><div class="ftr-thanks">شكراً لتسوقكم</div><div class="ftr-brand">LUCERNE BOUTIQUE</div>${isExchangeInvoice ? `<div class="ftr-policy exchange-lock">أي منتج في فاتورة التبديل هذه لا يمكن تبديله مرة أخرى</div>` : `<div class="ftr-policy strong">يجب إحضار هذه الفاتورة لإتمام أي عملية تبديل</div><div class="ftr-policy">مدة التبديل: يومان (٤٨ ساعة) من تاريخ الشراء فقط</div>`}<div class="ftr-policy">القطع الرسمية لا تُبدَّل &nbsp;·&nbsp; الفساتين لا تُبدَّل &nbsp;·&nbsp; العبايات لا تُبدَّل &nbsp;·&nbsp; لا يوجد إرجاع لجميع القطع</div></div>
 <div class="ftr-qr"><div class="ftr-qr-title">امسح الرمز</div><div class="ftr-qr-sub">لتتسوق عبر موقعنا الإلكتروني</div><div class="ftr-qr-code">${RECEIPT_SITE_QR_SVG}</div><div class="ftr-qr-url">${RECEIPT_SITE_HOST}</div></div>
 </body></html>`;
 
@@ -4000,7 +4013,7 @@ ${noteHtml}
       // Counted after midnight: the drawer is still last night's.
       if (dayIsEmpty(day) && now.getHours() < 6) day = daySummary(orders, waiting, subDays(now, 1), inScope);
       if (dayIsEmpty(day)) {
-        toast({ title: ar ? "لسا ما في مبيعات اليوم" : "No sales today yet" });
+        toast({ title: ar ? "لا توجد مبيعات اليوم بعد" : "No sales today yet" });
         return;
       }
       // The browser cuts a long page itself; the till's printer gets one paper after the other.
@@ -4023,7 +4036,7 @@ ${noteHtml}
       [tx("المجموع الفرعي", "Subtotal")]: saleOf(o).gross.toFixed(2),
       [tx("الخصم", "Discount")]: soldDiscount(o).toFixed(2),
       [tx("الإجمالي", "Total")]: saleOf(o).kept.toFixed(2),
-      [tx("رجع منها", "Returned")]: returnedValue(o).toFixed(2),
+      [tx("المُعاد منها", "Returned")]: returnedValue(o).toFixed(2),
       [tx("ملاحظة", "Note")]: o.note || "",
       [tx("المنتجات", "Items")]: (o.items || [])
         .map((i: any) => `${itemName(i.name, i.productId)}×${i.quantity}`)
@@ -4050,12 +4063,30 @@ ${noteHtml}
   };
 
   /* ── Complete sale ───────────────────────────────────────────────── */
-  const completeSale = async (payment?: Payment) => {
+  const completeSale = async () => {
     // A delivery order is paid to the courier later, so nothing is asked at the till: it is
     // saved as cash for the exact total (no "received" amount, no change) and no receipt prints.
     const delivery = isDelivery;
-    const { method: paymentMethod, cash: cashAmt, card: cardAmt, change: changeAmount } = delivery || !payment ? { method: "cash" as const, cash: cartTotal, card: 0, change: 0 } : payment;
-    if (cart.length === 0 || completingRef.current || (!delivery && !payment)) return;
+    const paymentMethod = delivery ? ("cash" as const) : paymentMethodChoice;
+    const cashAmt = delivery ? cartTotal : cashAmtEntered;
+    const changeAmount = delivery ? 0 : changeEntered;
+    if (cart.length === 0 || !paymentMethod || completingRef.current) return;
+    if (paymentMethod === "cash" && cashAmt < cartTotal) {
+      toast({
+        title: ar ? "المبلغ المدفوع أقل من الإجمالي" : "Insufficient amount",
+        variant: "destructive",
+      });
+      return;
+    }
+    if (paymentMethod === "split" && Math.abs(splitTotal - cartTotal) > 0.01) {
+      toast({
+        title: ar
+          ? `مجموع الدفع لا يتطابق مع الإجمالي (₪${cartTotal.toFixed(2)})`
+          : `Split amounts must equal ₪${cartTotal.toFixed(2)}`,
+        variant: "destructive",
+      });
+      return;
+    }
     completingRef.current = true;
     setCompleting(true);
     // One unique id per sale, sent with the request. If the connection dies mid-request we can't know whether the
@@ -4120,6 +4151,7 @@ ${noteHtml}
           undefined,
         sellerRole: getPosOrderSellerRole(order) || currentUser?.role || undefined,
       };
+      soldCart.current = cart;
       setCompletedOrder(finished);
       setPhoneSide("products");
       /* Broadcast completion to customer screen */
@@ -4153,7 +4185,9 @@ ${noteHtml}
     setDeliveryRegion("");
     setDeliveryCity("");
     setDeliveryCustomer("");
-      setPaying(null);
+      setPaymentMethod(null);
+      setCashReceived("");
+      setCardReceived("");
       qc.invalidateQueries({ queryKey: ["/api/products"] });
       qc.invalidateQueries({ queryKey: ["/api/pos/orders"] });
       qc.invalidateQueries({ queryKey: ["/api/stats"] });
@@ -4166,7 +4200,7 @@ ${noteHtml}
         note: [
           paymentMethod === "card" ? (ar ? "مدفوعة بالبطاقة." : "Paid by card.") : "",
           paymentMethod === "split" ? (ar ? `نقدي ₪${cashAmt.toFixed(2)} وبطاقة ₪${cardAmt.toFixed(2)}.` : `Cash ₪${cashAmt.toFixed(2)} and card ₪${cardAmt.toFixed(2)}.`) : "",
-          offlineNumber ? (ar ? "ما في اتصال: محفوظة على الجهاز وبترتفع لحالها لما يرجع." : "No connection: saved on this device, it uploads by itself when it is back.") : "",
+          offlineNumber ? (ar ? "لا يوجد اتصال: حُفظت على الجهاز وستُرسل تلقائياً عند عودته." : "No connection: saved on this device, it uploads by itself when it is back.") : "",
         ].filter(Boolean).join(" ") || undefined,
         onPrint: delivery ? undefined : () => triggerPrint(finished),
       });
@@ -4216,15 +4250,13 @@ ${noteHtml}
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         const stockError = res.status === 409;
-        // The invoice has to be looked at first: a size that ran out, a price that changed.
-        setPaying(null);
         toast({
           title: stockError
             ? (ar ? "مخزون غير كافٍ" : "Out of Stock")
             : (ar ? "فشل في إتمام البيع" : "Sale failed"),
           description:
             body.message === "split_mismatch"
-              ? (ar ? `النقدي والبطاقة لازم يكونوا مع بعض ₪${cartTotal.toFixed(2)}.` : `Cash and card must add up to ₪${cartTotal.toFixed(2)}.`)
+              ? (ar ? `يجب أن يساوي مجموع النقدي والبطاقة ₪${cartTotal.toFixed(2)}.` : `Cash and card must add up to ₪${cartTotal.toFixed(2)}.`)
               : body.message || undefined,
           variant: "destructive",
         });
@@ -4328,15 +4360,15 @@ ${noteHtml}
       const order = await res.json().catch(() => null);
       if (lookup !== invoiceLookup.current) return;
       if (!res.ok || !order?.id) {
-        toast({ title: ar ? "الفاتورة غير موجودة" : "Invoice not found", description: ar ? `ما في فاتورة رقمها ${code}` : `There is no invoice ${code}`, variant: "destructive" });
+        toast({ title: ar ? "الفاتورة غير موجودة" : "Invoice not found", description: ar ? `لا توجد فاتورة بالرقم ${code}` : `There is no invoice ${code}`, variant: "destructive" });
         return;
       }
       if (isPosCancelled(order)) {
-        toast({ title: ar ? `الفاتورة #${order.id} رجعت من قبل` : `Invoice #${order.id} came back before`, description: ar ? "كل قطعها رجعت للمخزون." : "All its pieces are back in stock.", variant: "destructive" });
+        toast({ title: ar ? `أُعيدت الفاتورة #${order.id} سابقاً` : `Invoice #${order.id} came back before`, description: ar ? "أُعيدت جميع قطعها إلى المخزون." : "All its pieces are back in stock.", variant: "destructive" });
         return;
       }
       if (hasExchangeInvoice(order)) {
-        toast({ title: ar ? `الفاتورة #${order.id} عليها تبديل قديم` : `Invoice #${order.id} has an old exchange`, description: ar ? "انعمل التبديل بفاتورة ثانية، فما بترجع من هون." : "It was made on a second invoice, so it can't be returned here.", variant: "destructive" });
+        toast({ title: ar ? `الفاتورة #${order.id} عليها تبديل قديم` : `Invoice #${order.id} has an old exchange`, description: ar ? "تم التبديل بفاتورة أخرى، لذلك لا يمكن إرجاعها من هنا." : "It was made on a second invoice, so it can't be returned here.", variant: "destructive" });
         return;
       }
       setReturnMode(false);
@@ -4344,7 +4376,7 @@ ${noteHtml}
       setPieceReturn(order);
     } catch (err: any) {
       if (lookup !== invoiceLookup.current) return;
-      toast({ title: ar ? "ما زبط البحث" : "The search didn't work", description: isNetworkError(err) ? (ar ? "ما في اتصال بالإنترنت. جرّب لما يرجع." : "No connection. Try again when it is back.") : err?.message, variant: "destructive" });
+      toast({ title: ar ? "تعذّر البحث" : "The search didn't work", description: isNetworkError(err) ? (ar ? "لا يوجد اتصال بالإنترنت. أعد المحاولة عند عودته." : "No connection. Try again when it is back.") : err?.message, variant: "destructive" });
     }
   }, [returnSearch, ar, toast, stopInvoiceLookup]);
 
@@ -4373,11 +4405,11 @@ ${noteHtml}
       const order = await res.json().catch(() => null);
       if (lookup !== invoiceLookup.current) return;
       if (!res.ok || !order?.id) {
-        if (!quiet) toast({ title: ar ? "الفاتورة غير موجودة" : "Invoice not found", description: ar ? `ما في فاتورة رقمها ${code}` : `There is no invoice ${code}`, variant: "destructive" });
+        if (!quiet) toast({ title: ar ? "الفاتورة غير موجودة" : "Invoice not found", description: ar ? `لا توجد فاتورة بالرقم ${code}` : `There is no invoice ${code}`, variant: "destructive" });
         return;
       }
       if (isPosCancelled(order)) {
-        toast({ title: ar ? `الفاتورة #${order.id} رجعت` : `Invoice #${order.id} came back`, description: ar ? "كل قطعها رجعت للمحل، فما في إشي يتبدّل منها." : "All its pieces came back to the shop, so there is nothing to exchange.", variant: "destructive" });
+        toast({ title: ar ? `أُعيدت الفاتورة #${order.id}` : `Invoice #${order.id} came back`, description: ar ? "أُعيدت جميع قطعها إلى المتجر، ولا يوجد ما يمكن تبديله منها." : "All its pieces came back to the shop, so there is nothing to exchange.", variant: "destructive" });
         return;
       }
       // The invoice was asked for (not found while she still types its number): the keyboard makes way for its pieces.
@@ -4388,7 +4420,7 @@ ${noteHtml}
       setDressOverrideItems(new Set());
     } catch (err: any) {
       if (lookup !== invoiceLookup.current) return;
-      toast({ title: ar ? "ما زبط البحث" : "The search didn't work", description: isNetworkError(err) ? (ar ? "ما في اتصال بالإنترنت. جرّب لما يرجع." : "No connection. Try again when it is back.") : err?.message, variant: "destructive" });
+      toast({ title: ar ? "تعذّر البحث" : "The search didn't work", description: isNetworkError(err) ? (ar ? "لا يوجد اتصال بالإنترنت. أعد المحاولة عند عودته." : "No connection. Try again when it is back.") : err?.message, variant: "destructive" });
     }
   }, [exchangeSearch, ar, toast, stopInvoiceLookup]);
 
@@ -4399,73 +4431,78 @@ ${noteHtml}
      is active, so a scan always works — even if the cursor is sitting in
      the product search box, the notes field, or anywhere else — without
      ever interfering with normal, much slower human typing. */
-  useEffect(() => {
-    if (activeTab !== "pos") return;
+  // The listener is set once and asks for the newest of what follows: set again at every change of the page, it
+  // lost a scan that came in that very moment (the products read anew after a sale, the change's window closing).
+  const scanSoFar = useRef({ text: "", at: 0 });
+  const onScanKey = useRef<(e: KeyboardEvent) => void>(() => {});
+  onScanKey.current = (e) => {
+    const scan = scanSoFar.current;
     const SCAN_GAP_MS = 45; // max ms between keystrokes to still count as a scanner
     const MIN_SCAN_LENGTH = 3;
-    let buffer = "";
-    let lastTime = 0;
+    if (activeTab !== "pos") {
+      scan.text = "";
+      return;
+    }
+    // The swap-on-invoice dialog handles its own scans (the scan picks the
+    // replacement piece) — never add that scan to the cart behind it.
+    if (swapOpenRef.current) {
+      scan.text = "";
+      return;
+    }
+    // Leave real keyboard shortcuts (Ctrl/Cmd/Alt combos) alone.
+    if (e.ctrlKey || e.metaKey || e.altKey) {
+      scan.text = "";
+      return;
+    }
+    // OS key-repeat (holding a key down) fires the same key over and
+    // over just a few ms apart — that can look exactly like a barcode
+    // scan to the timing check below. A real scanner never repeats a
+    // key like this, so treat any repeat event as ordinary human typing
+    // and reset the buffer, instead of letting it silently build up and
+    // hijack the next Enter press in whatever field is focused.
+    if (e.repeat) {
+      scan.text = "";
+      return;
+    }
+    const gap = e.timeStamp - scan.at; // when the key was pressed, not when a busy page got to it
+    scan.at = e.timeStamp;
 
-    const onKeyDown = (e: KeyboardEvent) => {
-      // The swap-on-invoice dialog handles its own scans (the scan picks the
-      // replacement piece) — never add that scan to the cart behind it.
-      if (swapOpenRef.current) {
-        buffer = "";
-        return;
-      }
-      // Leave real keyboard shortcuts (Ctrl/Cmd/Alt combos) alone.
-      if (e.ctrlKey || e.metaKey || e.altKey) {
-        buffer = "";
-        return;
-      }
-      // OS key-repeat (holding a key down) fires the same key over and
-      // over just a few ms apart — that can look exactly like a barcode
-      // scan to the timing check below. A real scanner never repeats a
-      // key like this, so treat any repeat event as ordinary human typing
-      // and reset the buffer, instead of letting it silently build up and
-      // hijack the next Enter press in whatever field is focused.
-      if (e.repeat) {
-        buffer = "";
-        return;
-      }
-      const gap = e.timeStamp - lastTime; // when the key was pressed, not when a busy page got to it
-      lastTime = e.timeStamp;
-
-      if (e.key === "Enter") {
-        if (buffer.length >= MIN_SCAN_LENGTH) {
-          e.preventDefault();
-          e.stopPropagation();
-          const scanned = buffer;
-          buffer = "";
-          // Route the scan based on what's currently open:
-          //  - Exchange/Return mode with no invoice loaded yet → the scan is
-          //    the printed invoice's barcode, so look that invoice up.
-          //  - Exchange mode with an invoice loaded → nothing: the new piece is
-          //    chosen in the swap window, which reads its own scans.
-          //  - Otherwise → the scan is a product being added to the cart.
-          if (exchangeMode && !exchangeOrder) {
-            setExchangeSearch(scanned);
-            searchExchange(scanned);
-          } else if (returnMode) {
-            setReturnSearch(scanned);
-            searchReturn(scanned);
-          } else if (!exchangeMode) {
-            processBarcode(scanned);
-          }
-        } else {
-          buffer = "";
+    if (e.key === "Enter") {
+      if (scan.text.length >= MIN_SCAN_LENGTH) {
+        e.preventDefault();
+        e.stopPropagation();
+        const scanned = scan.text;
+        scan.text = "";
+        // Route the scan based on what's currently open:
+        //  - Exchange/Return mode with no invoice loaded yet → the scan is
+        //    the printed invoice's barcode, so look that invoice up.
+        //  - Exchange mode with an invoice loaded → nothing: the new piece is
+        //    chosen in the swap window, which reads its own scans.
+        //  - Otherwise → the scan is a product being added to the cart.
+        if (exchangeMode && !exchangeOrder) {
+          setExchangeSearch(scanned);
+          searchExchange(scanned);
+        } else if (returnMode) {
+          setReturnSearch(scanned);
+          searchReturn(scanned);
+        } else if (!exchangeMode) {
+          processBarcode(scanned);
         }
-        return;
+      } else {
+        scan.text = "";
       }
+      return;
+    }
 
-      // Only accumulate single printable characters (letters/digits/symbols).
-      if (e.key.length !== 1) return;
-      buffer = gap <= SCAN_GAP_MS ? buffer + e.key : e.key;
-    };
-
+    // Only accumulate single printable characters (letters/digits/symbols).
+    if (e.key.length !== 1) return;
+    scan.text = gap <= SCAN_GAP_MS ? scan.text + e.key : e.key;
+  };
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => onScanKey.current(e);
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [activeTab, processBarcode, exchangeMode, exchangeOrder, searchExchange, returnMode, searchReturn]);
+  }, []);
 
   /* ── Dashboard computed ──────────────────────────────────────────── */
   // Local calendar date, not UTC (toISOString()) — see printShiftSummary
@@ -4950,37 +4987,6 @@ ${noteHtml}
       {/* Offline mode lives on the POS page only: connection banner + saved-sales panel */}
       <ConnectionBanner />
       <OfflineSyncPanel />
-      {/* ── Held carts banner ─────────────────────────────────────── */}
-      {heldCarts.length > 0 && activeTab === "pos" && (
-        <div className="mb-3 border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/20 px-4 py-2.5 flex items-center gap-3 flex-wrap">
-          <PauseCircle className="w-4 h-4 text-amber-600 flex-shrink-0" />
-          <span className="text-xs font-semibold text-amber-700 dark:text-amber-300">
-            {ar
-              ? `${heldCarts.length} فاتورة معلقة:`
-              : `${heldCarts.length} held cart(s):`}
-          </span>
-          <div className="flex gap-2 flex-wrap">
-            {heldCarts.map((h) => (
-              <button
-                key={h.id}
-                onClick={() => recallCart(h.id)}
-                className="flex items-center gap-1 text-xs px-2.5 py-1 border border-amber-400 text-amber-700 hover:bg-amber-100 dark:hover:bg-amber-900 rounded transition-colors"
-                data-testid={`button-recall-cart-${h.id}`}
-              >
-                <PlayCircle className="w-3 h-3" />
-                {ar
-                  ? `فاتورة (${h.cart.length})`
-                  : `Cart (${h.cart.length})`} ·{" "}
-                {h.time.toLocaleTimeString("en-GB", {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
       {/* ── DASHBOARD TAB ─────────────────────────────────────────── */}
       {activeTab === "dashboard" && (
         <div className="space-y-5">
@@ -5250,7 +5256,7 @@ ${noteHtml}
                           </span>
                           {m.cancelled > 0 && (
                             <span className="ms-1.5 text-xs font-medium text-red-600 dark:text-red-400 max-md:ms-0 max-md:mt-0.5 max-md:block" data-testid={`text-pos-month-cancelled-${m.month}`}>
-                              <span className="max-md:hidden">· </span>{m.cancelled} {ar ? "رجعت" : "came back"}
+                              <span className="max-md:hidden">· </span>{m.cancelled} {ar ? "مُعادة" : "came back"}
                             </span>
                           )}
                         </td>
@@ -5675,6 +5681,21 @@ ${noteHtml}
               )}
             </div>
 
+            {/* Phones: the invoices on hold, while no invoice is open */}
+            {cart.length === 0 && heldInvoices.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setPhoneSide("invoice")}
+                className="mb-[env(safe-area-inset-bottom)] mt-2.5 flex h-14 shrink-0 items-center gap-3 rounded-2xl bg-foreground px-4 text-background shadow-lg active:scale-[0.99] md:hidden"
+                data-testid="button-pos-side-held"
+              >
+                <img src={heldInvoices[0].photos[0]} alt="" className="h-9 w-9 rounded-full object-cover ring-2 ring-background" />
+                <span className="text-[15px] font-bold">{ar ? "الفواتير المعلّقة" : "On hold"}</span>
+                <span className="flex h-7 min-w-7 items-center justify-center rounded-full bg-amber-400 px-2 text-sm font-bold text-black"><span className="ltr-num">{heldInvoices.length}</span></span>
+                {ar ? <ChevronLeft className="ms-auto h-5 w-5 shrink-0" /> : <ChevronRight className="ms-auto h-5 w-5 shrink-0" />}
+              </button>
+            )}
+
             {/* Phones: the running invoice, always at the bottom; a tap opens it */}
             {cart.length > 0 && (
               <button
@@ -5721,6 +5742,7 @@ ${noteHtml}
                 )}
               </div>
               <div className="flex items-center gap-2">
+                {cart.length > 0 && heldInvoices.length > 0 && <HeldBadge invoices={heldInvoices} ar={ar} open={heldOpen} onPress={() => setHeldOpen((v) => !v)} />}
                 {cart.length > 0 && (
                   <button
                     onClick={holdCart}
@@ -5737,6 +5759,9 @@ ${noteHtml}
                       setCart([]);
                       setDiscountValue("");
                       setNote("");
+                      setPaymentMethod(null);
+                      setCashReceived("");
+                      setCardReceived("");
                     }}
                     className="w-7 h-7 flex items-center justify-center rounded-lg border border-white/20 text-white/70 hover:text-red-400 hover:border-red-400/40 hover:bg-red-500/10 transition-colors"
                     data-testid="button-clear-cart"
@@ -5748,9 +5773,17 @@ ${noteHtml}
               </div>
             </div>
 
+            <div className="relative flex min-h-0 flex-1 flex-col">
+            {heldOpen && cart.length > 0 && (
+              <div className="absolute inset-0 z-30 animate-in overflow-y-auto overscroll-contain bg-card fade-in duration-150">
+                <HeldInvoices invoices={heldInvoices} ar={ar} onOpen={recallCart} onClose={() => setHeldOpen(false)} />
+              </div>
+            )}
             {/* Cart items */}
             <div className="flex-1 overflow-y-auto">
-              {cart.length === 0 ? (
+              {cart.length === 0 && heldInvoices.length > 0 ? (
+                <HeldInvoices invoices={heldInvoices} ar={ar} onOpen={recallCart} />
+              ) : cart.length === 0 ? (
                 <div className="flex flex-col items-center justify-center h-full text-muted-foreground py-12 px-6">
                   <div className="w-16 h-16 rounded-2xl bg-muted/60 flex items-center justify-center mb-4">
                     <ShoppingCart className="w-7 h-7 opacity-30" />
@@ -5766,12 +5799,12 @@ ${noteHtml}
                   {completedOrder && (
                     <div className="mt-8 w-full max-w-xs rounded-2xl border border-border p-3.5 text-foreground" data-testid="pos-last-sale">
                       <div className="flex items-baseline justify-between gap-2 text-sm">
-                        <span className="font-semibold text-muted-foreground">{completedOrder.isDelivery ? (ar ? "آخر طلب توصيل" : "Last delivery") : ar ? "آخر بيعة" : "Last sale"} <span className="ltr-num">{completedOrder.offlineNumber ?? `#${completedOrder.id}`}</span></span>
+                        <span className="font-semibold text-muted-foreground">{completedOrder.isDelivery ? (ar ? "آخر طلب توصيل" : "Last delivery") : ar ? "آخر المبيعات" : "Last sale"} <span className="ltr-num">{completedOrder.offlineNumber ?? `#${completedOrder.id}`}</span></span>
                         <span className="font-bold ltr-num">₪{completedOrder.total.toFixed(2)}</span>
                       </div>
                       {completedOrder.change > 0 && (
                         <div className="mt-1.5 flex items-baseline justify-between gap-2 text-sm">
-                          <span className="text-muted-foreground">{ar ? "الباقي للزبونة" : "Change"}</span>
+                          <span className="text-muted-foreground">{ar ? "الباقي للعميل" : "Change"}</span>
                           <span className="font-bold text-green-700 ltr-num dark:text-green-400" data-testid="last-sale-change">₪{completedOrder.change.toFixed(2)}</span>
                         </div>
                       )}
@@ -5868,6 +5901,7 @@ ${noteHtml}
                                 })()}
                               {sizeEditIdx === idx && (
                                 <div
+                                  ref={showWhole}
                                   className="absolute top-full start-0 mt-1 z-20 bg-background border-2 border-border rounded-xl shadow-lg p-2 flex flex-col gap-1 min-w-[140px]"
                                   onClick={(e) => e.stopPropagation()}
                                 >
@@ -5901,14 +5935,9 @@ ${noteHtml}
                               )}
                               {item.color &&
                                 (() => {
-                                  const colorVariants =
-                                    (item.product.colorVariants as
-                                      | ColorVariant[]
-                                      | undefined) || [];
-                                  const currentCv = colorVariants.find(
-                                    (c) => c.name === item.color,
-                                  );
-                                  const canChangeColor = colorVariants.length > 1;
+                                  const colors = (item.product.colorVariants as ColorVariant[] | undefined) || [];
+                                  const code = colors.find((c) => c.name === item.color)?.colorCode;
+                                  const canChangeColor = colors.length > 1;
                                   return (
                                     <button
                                       type="button"
@@ -5916,53 +5945,47 @@ ${noteHtml}
                                         e.stopPropagation();
                                         if (!canChangeColor) return;
                                         setSizeEditIdx(null);
-                                        setColorEditIdx((v) =>
-                                          v === idx ? null : idx,
-                                        );
+                                        setColorEditIdx((v) => (v === idx ? null : idx));
                                       }}
                                       className={`flex items-center gap-1 text-xs text-muted-foreground ${canChangeColor ? "hover:text-foreground cursor-pointer" : "cursor-default"}`}
                                       data-testid={`button-change-cart-color-${idx}`}
                                     >
                                       {item.size && <span>·</span>}
-                                      {currentCv?.colorCode && (
-                                        <span
-                                          className="w-3 h-3 rounded-full border border-border shadow-sm flex-shrink-0"
-                                          style={{ backgroundColor: currentCv.colorCode }}
-                                        />
-                                      )}
+                                      {code && <span className="w-3 h-3 rounded-full border border-border shadow-sm flex-shrink-0" style={{ backgroundColor: code }} />}
                                       <span>{colourName(item.color)}</span>
-                                      {canChangeColor && (
-                                        <ChevronDown className="w-3 h-3" />
-                                      )}
+                                      {canChangeColor && <ChevronDown className="w-3 h-3" />}
                                     </button>
                                   );
                                 })()}
                               {colorEditIdx === idx && (
                                 <div
-                                  className="absolute top-full start-0 mt-1 z-20 bg-background border-2 border-border rounded-xl shadow-lg p-2 flex flex-col gap-1 min-w-[140px]"
+                                  ref={showWhole}
+                                  className="absolute top-full start-0 mt-1 z-20 bg-background border-2 border-border rounded-xl shadow-lg p-2 flex flex-col gap-1 min-w-[170px]"
                                   onClick={(e) => e.stopPropagation()}
                                 >
-                                  {(
-                                    (item.product.colorVariants as
-                                      | ColorVariant[]
-                                      | undefined) || []
-                                  ).map((cv) => (
-                                    <button
-                                      key={cv.name}
-                                      type="button"
-                                      onClick={() =>
-                                        changeCartItemColor(idx, cv.name)
-                                      }
-                                      className={`flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs font-medium transition-colors ${cv.name === item.color ? "bg-muted" : "hover:bg-muted/60"}`}
-                                      data-testid={`option-cart-color-${idx}-${cv.name}`}
-                                    >
-                                      <span
-                                        className="w-3.5 h-3.5 rounded-full border border-border shadow-sm flex-shrink-0"
-                                        style={{ backgroundColor: cv.colorCode }}
-                                      />
-                                      {colourName(cv.name)}
-                                    </button>
-                                  ))}
+                                  {((item.product.colorVariants as ColorVariant[] | undefined) || []).map((cv) => {
+                                    const isCurrent = cv.name === item.color;
+                                    const avail = getAvailableStock(item.product, item.size, cv.name);
+                                    // This size is gone in that colour: the sizes it still has are named instead.
+                                    const others = avail > 0 || !item.size || item.isNewSize ? [] : ((item.product.sizes as string[] | undefined) || []).filter((sz) => getAvailableStock(item.product, sz, cv.name) > 0);
+                                    const isOut = !isCurrent && avail <= 0 && others.length === 0;
+                                    return (
+                                      <button
+                                        key={cv.name}
+                                        type="button"
+                                        disabled={isOut}
+                                        onClick={() => changeCartItemColor(idx, cv.name)}
+                                        className={`flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs font-medium transition-colors ${isCurrent ? "bg-muted" : isOut ? "opacity-40 cursor-not-allowed" : "hover:bg-muted/60"}`}
+                                        data-testid={`option-cart-color-${idx}-${cv.name}`}
+                                      >
+                                        <span className="w-3.5 h-3.5 rounded-full border border-border shadow-sm flex-shrink-0" style={{ backgroundColor: cv.colorCode }} />
+                                        <span className="whitespace-nowrap">{colourName(cv.name)}</span>
+                                        <span className="ms-auto whitespace-nowrap ps-3 text-muted-foreground">
+                                          {!isCurrent && others.length > 0 ? <>{ar ? "مقاس" : "Size"} <span className="ltr-num">{others.join(", ")}</span></> : <span className="ltr-num">{isCurrent ? item.quantity + avail : avail}</span>}
+                                        </span>
+                                      </button>
+                                    );
+                                  })}
                                 </div>
                               )}
                             </div>
@@ -6034,6 +6057,9 @@ ${noteHtml}
                   <button
                     onClick={() => {
                       setIsDelivery((v) => !v);
+                      setPaymentMethod(null);
+                      setCashReceived("");
+                      setCardReceived("");
                     }}
                     aria-pressed={isDelivery}
                     title={ar ? "بيع عن طريق الصفحة مع توصيل" : "Sold through the page, sent by delivery"}
@@ -6124,6 +6150,134 @@ ${noteHtml}
                   </div>
                 </div>
 
+                {/* Cash input */}
+                {paymentMethod === "cash" && (
+                  <div className="space-y-3 rounded-xl border-2 border-border p-3 bg-background">
+                    <label className="text-sm font-semibold text-muted-foreground uppercase tracking-wider">
+                      {ar ? "المبلغ المستلم" : "Cash Received"}
+                    </label>
+                    <div className="grid grid-cols-4 gap-2">
+                      {[20, 50, 100, 200].map((v) => (
+                        <button
+                          key={v}
+                          onClick={() =>
+                            setCashReceived((prev) => {
+                              const current = parseFloat(prev) || 0;
+                              return String(
+                                Math.round((current + v) * 100) / 100,
+                              );
+                            })
+                          }
+                          className="h-12 text-sm font-bold border-2 rounded-xl transition-colors active:scale-95 border-border hover:bg-muted"
+                        >
+                          <span className="ltr-num">₪{v}</span>
+                        </button>
+                      ))}
+                    </div>
+                    <Input
+                      ref={cashRef}
+                      value={cashReceived}
+                      onChange={(e) =>
+                        setCashReceived(
+                          e.target.value.replace(/[^0-9.]/g, ""),
+                        )
+                      }
+                      onFocus={(e) => e.target.select()}
+                      type="text"
+                      inputMode="decimal"
+                      autoFocus
+                      min="0"
+                      placeholder={ar ? "أدخل المبلغ..." : "Enter amount..."}
+                      className="h-13 text-lg font-mono rounded-xl border-2"
+                      data-testid="input-cash-received"
+                    />
+                    {cashAmt > 0 && cashAmt < cartTotal && (
+                      <div className="flex justify-between items-center bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 px-3 py-2.5 rounded-lg">
+                        <span className="text-xs font-semibold text-red-700 dark:text-red-300">
+                          {ar ? "المبلغ غير كافٍ" : "Insufficient"}
+                        </span>
+                        <span className="text-sm font-bold text-red-600 dark:text-red-400 ltr-num">
+                          {ar
+                            ? `ينقص ₪${(cartTotal - cashAmt).toFixed(2)}`
+                            : `-₪${(cartTotal - cashAmt).toFixed(2)}`}
+                        </span>
+                      </div>
+                    )}
+                    {cashAmt >= cartTotal && cashAmt > 0 && (
+                      <div className="flex justify-between items-center bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-800 px-3 py-2.5 rounded-lg">
+                        <span className="text-xs font-semibold text-green-700 dark:text-green-300">
+                          {ar ? "الباقي للعميل" : "Change"}
+                        </span>
+                        <span className="text-lg font-bold text-green-600 dark:text-green-400 ltr-num">
+                          ₪{changeAmount.toFixed(2)}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Split payment input */}
+                {paymentMethod === "split" && (
+                  <div className="space-y-2.5 rounded-xl border border-border p-3 bg-background">
+                    <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                      {ar ? "تقسيم الدفع" : "Split Payment"}
+                    </label>
+                    <div className="flex gap-2">
+                      <div className="flex-1">
+                        <label className="text-[10px] text-muted-foreground flex items-center gap-1 mb-1.5 font-medium">
+                          <Banknote className="w-3 h-3" />
+                          {ar ? "نقدي" : "Cash"}
+                        </label>
+                        <Input
+                          ref={cashRef}
+                          value={cashReceived}
+                          onChange={(e) => {
+                            setCashReceived(e.target.value);
+                            setCardReceived(
+                              (
+                                cartTotal - (parseFloat(e.target.value) || 0)
+                              ).toFixed(2),
+                            );
+                          }}
+                          type="number"
+                          min="0"
+                          placeholder="₪0"
+                          className="h-9 text-sm rounded-lg"
+                          data-testid="input-split-cash"
+                        />
+                      </div>
+                      <div className="flex-1">
+                        <label className="text-[10px] text-muted-foreground flex items-center gap-1 mb-1.5 font-medium">
+                          <CreditCard className="w-3 h-3" />
+                          {ar ? "بطاقة" : "Card"}
+                        </label>
+                        <Input
+                          ref={cardRef}
+                          value={cardReceived}
+                          onChange={(e) => setCardReceived(e.target.value)}
+                          type="number"
+                          min="0"
+                          placeholder="₪0"
+                          className="h-9 text-sm rounded-lg"
+                          data-testid="input-split-card"
+                        />
+                      </div>
+                    </div>
+                    {Math.abs(splitTotal - cartTotal) < 0.01 &&
+                    splitTotal > 0 ? (
+                      <div className="text-xs text-green-600 font-semibold text-center bg-green-50 dark:bg-green-950/20 rounded-lg py-1.5">
+                        ✓ {ar ? "مجموع الدفع صحيح" : "Amounts match"}
+                      </div>
+                    ) : splitTotal > 0 ? (
+                      <div className="text-xs text-orange-500 font-semibold text-center bg-orange-50 dark:bg-orange-950/20 rounded-lg py-1.5">
+                        {ar
+                          ? `الفرق: ₪${Math.abs(splitTotal - cartTotal).toFixed(2)}`
+                          : `Difference: ₪${Math.abs(splitTotal - cartTotal).toFixed(2)}`}
+                      </div>
+                    ) : null}
+                  </div>
+                )}
+
                 {/* Payment buttons */}
                 {isDelivery ? (
                   <div className="space-y-2 pt-1">
@@ -6140,20 +6294,23 @@ ${noteHtml}
                       {ar ? "بدون إدخال مبلغ وبدون طباعة فاتورة. المخزون يُخصم مباشرة." : "No amount to enter and no receipt printed. Stock is taken off right away."}
                     </p>
                   </div>
-                ) : (
-                  <div className="space-y-2">
+                ) : paymentMethod === null ? (
+                  <div className="space-y-2 pt-1">
                     <div className="grid grid-cols-2 gap-2">
                       <button
-                        onClick={() => setPaying("cash")}
-                        className="flex items-center justify-center gap-2 h-14 xl:h-16 bg-foreground text-background hover:bg-foreground/90 transition-all font-bold text-base rounded-2xl shadow-sm active:scale-95"
+                        onClick={() => {
+                          setPaymentMethod("cash");
+                          setTimeout(() => cashRef.current?.focus(), 100);
+                        }}
+                        className="flex items-center justify-center gap-2 h-16 bg-foreground text-background hover:bg-foreground/90 transition-all font-bold text-base rounded-2xl shadow-sm active:scale-95"
                         data-testid="button-pay-cash"
                       >
                         <Banknote className="w-6 h-6" />
                         {ar ? "نقدي" : "Cash"}
                       </button>
                       <button
-                        onClick={() => setPaying("card")}
-                        className="flex items-center justify-center gap-2 h-14 xl:h-16 border-2 border-foreground hover:bg-muted transition-all font-bold text-base rounded-2xl active:scale-95"
+                        onClick={() => setPaymentMethod("card")}
+                        className="flex items-center justify-center gap-2 h-16 border-2 border-foreground hover:bg-muted transition-all font-bold text-base rounded-2xl active:scale-95"
                         data-testid="button-pay-card"
                       >
                         <CreditCard className="w-6 h-6" />
@@ -6161,33 +6318,61 @@ ${noteHtml}
                       </button>
                     </div>
                     <button
-                      onClick={() => setPaying("split")}
-                      className="w-full flex items-center justify-center gap-2 h-11 border-2 border-border hover:bg-muted text-sm font-semibold text-muted-foreground transition-colors rounded-2xl active:scale-95"
+                      onClick={() => {
+                        setPaymentMethod("split");
+                        setCashReceived("");
+                        setCardReceived("");
+                        setTimeout(() => cashRef.current?.focus(), 100);
+                      }}
+                      className="w-full flex items-center justify-center gap-2 h-12 border-2 border-border hover:bg-muted text-sm font-semibold text-muted-foreground transition-colors rounded-2xl active:scale-95"
                       data-testid="button-pay-split"
                     >
                       <Split className="w-5 h-5" />
                       {ar ? "دفع مختلط (نقدي + بطاقة)" : "Split (Cash + Card)"}
                     </button>
                   </div>
+                ) : (
+                  <div className="space-y-2 pt-1">
+                    <button
+                      onClick={completeSale}
+                      disabled={
+                        completing ||
+                        (paymentMethod === "cash" && cashAmt < cartTotal) ||
+                        (paymentMethod === "split" &&
+                          Math.abs(splitTotal - cartTotal) > 0.01)
+                      }
+                      className="w-full h-16 bg-foreground text-background hover:bg-foreground/90 disabled:opacity-40 disabled:cursor-not-allowed font-bold text-lg flex items-center justify-center gap-3 transition-all rounded-2xl shadow-sm active:scale-95"
+                      data-testid="button-confirm-sale"
+                    >
+                      {completing ? (
+                        <RefreshCw className="w-5 h-5 animate-spin" />
+                      ) : (
+                        <Check className="w-6 h-6" />
+                      )}
+                      {ar ? "تأكيد البيع" : "Confirm Sale"}
+                    </button>
+                    <button
+                      onClick={() => {
+                        setPaymentMethod(null);
+                        setCashReceived("");
+                        setCardReceived("");
+                      }}
+                      className="w-full h-12 border-2 border-border hover:bg-muted text-sm font-semibold text-muted-foreground transition-colors flex items-center justify-center gap-2 rounded-2xl active:scale-95"
+                      data-testid="button-cancel-payment"
+                    >
+                      <X className="w-5 h-5" />
+                      {ar ? "إلغاء" : "Cancel"}
+                    </button>
+                  </div>
                 )}
               </div>
             )}
+            </div>
           </div>
         </div>
       )}
 
-      {/* ── Taking the money, and what to hand back ──────────────────── */}
-      {paying && cart.length > 0 && !isDelivery && (
-        <PayWindow
-          due={cartTotal}
-          title={ar ? "المطلوب من الزبونة" : "To pay"}
-          start={paying}
-          busy={completing}
-          ar={ar}
-          onPay={(payment) => void completeSale(payment)}
-          onClose={() => setPaying(null)}
-        />
-      )}
+      {/* ── What to hand back ────────────────────────────────────────── */}
       {done && <MoneyDone key={done.id} done={done} ar={ar} onClose={() => setDone(null)} />}
 
       {/* ── Product Picker Modal ─────────────────────────────────────── */}
@@ -6537,13 +6722,13 @@ ${noteHtml}
                   )}
                   {isPosCancelled(expandedOrder) && (
                     <span className="rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-bold text-red-700 dark:bg-red-950 dark:text-red-300" data-testid="badge-cancelled-detail">
-                      {isDeliverySale(expandedOrder) ? (ar ? "ملغي" : "Cancelled") : ar ? "رجعت كلها" : "Returned"}
+                      {isDeliverySale(expandedOrder) ? (ar ? "ملغي" : "Cancelled") : ar ? "مُعادة بالكامل" : "Returned"}
                     </span>
                   )}
                 </h3>
                 {getPosOrderCashierName(expandedOrder) && (
                   <p className="text-xs text-muted-foreground mt-1" data-testid="text-cashier-detail">
-                    {ar ? "كاشير: " : "Cashier: "}
+                    {ar ? "الكاشير: " : "Cashier: "}
                     <span className="font-semibold text-foreground">{getPosOrderCashierName(expandedOrder)}</span>
                   </p>
                 )}
@@ -7133,7 +7318,7 @@ ${noteHtml}
                   data-testid="button-delivery-came-back"
                 >
                   <Undo2 className="h-[18px] w-[18px]" />
-                  {ar ? "الطلب رجع — إلغاء" : "It came back — cancel it"}
+                  {ar ? "أُعيد الطلب — إلغاء" : "It came back — cancel it"}
                 </button>
               )}
             </div>
@@ -7166,8 +7351,7 @@ ${noteHtml}
               number: `#${updated.id}`,
               ...money,
               onPrint: () => reprintOrder(changed),
-              // The exchange window closes with it, unless she has another piece to swap.
-              more: fromExchange && swapTarget.itemIndexes.length === 1 && updated.items.reduce((n: number, it: any) => n + (Number(it.quantity) || 1), 0) > 1 ? { label: ar ? "قطعة ثانية" : "Another", onClick: () => {} } : undefined,
+              // The exchange window closes with it.
               after: fromExchange ? closeExchange : undefined,
             });
           }}
@@ -7185,7 +7369,7 @@ ${noteHtml}
           onDone={(updated: any, money) => {
             setPieceReturn(null);
             showChangedInvoice(updated);
-            if (money) setDone({ id: Date.now(), title: ar ? "تم الترجيع" : "Returned", number: `#${updated.id}`, ...money });
+            if (money) setDone({ id: Date.now(), title: ar ? "تم الإرجاع" : "Returned", number: `#${updated.id}`, ...money });
           }}
         />
       )}
@@ -7223,7 +7407,7 @@ ${noteHtml}
                 <div className="space-y-0.5">
                   <p className="font-semibold">{ar ? "سياسة التبديل" : "Exchange Policy"}</p>
                   <p>{ar ? "مدة التبديل: يومان (٤٨ ساعة) من تاريخ الشراء فقط" : "Exchange window: 2 days (48 h) from purchase date only"}</p>
-                  <p>{ar ? "القطع الرسمية (فساتين) لا تبدل · لا يوجد ترجيع لجميع القطع" : "Formal dresses cannot be exchanged · No refunds on any items"}</p>
+                  <p>{ar ? "القطع الرسمية (فساتين) لا تبدل · لا يوجد إرجاع لجميع القطع" : "Formal dresses cannot be exchanged · No refunds on any items"}</p>
                 </div>
               </div>
 
@@ -7349,7 +7533,7 @@ ${noteHtml}
                               {ar ? `تنبيه: تم التبديل من هذه الفاتورة سابقاً (${exchangeHistory.length})` : `Alert: this invoice was exchanged before (${exchangeHistory.length})`}
                             </p>
                             <p className="text-xs text-amber-700 dark:text-amber-300 mt-0.5">
-                              {ar ? "الكميات التي تم تبديلها سابقاً لا يمكن اختيارها مرة ثانية لأنها أُعيدت للمحل ولم تعد مع الزبون." : "Previously exchanged quantities cannot be selected again because they were returned to the store and are no longer with the customer."}
+                              {ar ? "لا يمكن اختيار الكميات التي تم تبديلها سابقاً لأنها أُعيدت إلى المتجر ولم تعد مع العميل." : "Previously exchanged quantities cannot be selected again because they were returned to the store and are no longer with the customer."}
                             </p>
                           </div>
                         </div>
@@ -7575,7 +7759,7 @@ ${noteHtml}
                               {previouslyFullyExchanged ? (
                                 <span
                                   className="text-[10px] font-bold text-red-600 dark:text-red-400 shrink-0 text-center leading-tight"
-                                  title={ar ? "هذه القطعة أُعيدت للمحل ولم تعد مع الزبون" : "This item was returned to the store and is no longer with the customer"}
+                                  title={ar ? "أُعيدت هذه القطعة إلى المتجر ولم تعد مع العميل" : "This item was returned to the store and is no longer with the customer"}
                                   data-testid={`label-already-exchanged-${i}`}
                                 >
                                   {ar ? "تم تبديله\nغير متاح" : "Already exchanged\nUnavailable"}
@@ -7660,7 +7844,7 @@ ${noteHtml}
                   </div>
                 ) : (
                   <p className="text-center text-sm text-muted-foreground py-2" data-testid="exchange-swap-hint">
-                    {ar ? "اكبس «تبديل» جنب القطعة اللي بدها الزبونة تبدلها" : "Tap “Swap” beside the piece the customer wants to change"}
+                    {ar ? "اضغط «تبديل» بجانب القطعة المراد تبديلها" : "Tap “Swap” beside the piece the customer wants to change"}
                   </p>
                 )}
               </div>
@@ -7830,7 +8014,7 @@ ${noteHtml}
               {deleteOrderConfirm && isDeliverySale(deleteOrderConfirm) && !isPosCancelled(deleteOrderConfirm) && (
                 <span className="mt-2 block font-semibold text-foreground" data-testid="text-delete-delivery-hint">
                   {ar
-                    ? "الحذف ما برجّع القطع للمخزون. إذا الطلب رجع، افتح الفاتورة واكبس «الطلب رجع — إلغاء»."
+                    ? "الحذف لا يعيد القطع إلى المخزون. إذا أُعيد الطلب، فافتح الفاتورة واضغط «أُعيد الطلب — إلغاء»."
                     : "Deleting doesn't put the pieces back in stock. If the order came back, open it and press “It came back — cancel it”."}
                 </span>
               )}

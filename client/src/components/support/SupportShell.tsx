@@ -139,9 +139,9 @@ export function SupportPage({
             <Rise className="mt-10 sm:mt-14">
               <div className="flex flex-col items-center gap-4 rounded-[1.5rem] bg-blush p-6 text-center sm:flex-row sm:justify-between sm:p-8 sm:text-start" data-testid="support-help-card">
                 <div>
-                  <p className="text-lg font-semibold text-berry-deep">{isAr ? "لسّا عندك سؤال؟" : "Still have a question?"}</p>
+                  <p className="text-lg font-semibold text-berry-deep">{isAr ? "هل ما زال لديكِ سؤال؟" : "Still have a question?"}</p>
                   <p className="mt-1 text-sm text-foreground/65">
-                    {isAr ? "راسلينا على واتساب وبنرد عليكِ بأسرع وقت." : "Message us on WhatsApp and we'll get back to you quickly."}
+                    {isAr ? "راسلينا على واتساب وسنرد عليكِ في أسرع وقت." : "Message us on WhatsApp and we'll get back to you quickly."}
                   </p>
                 </div>
                 <a

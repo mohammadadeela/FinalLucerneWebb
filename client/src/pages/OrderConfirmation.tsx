@@ -162,12 +162,12 @@ export default function OrderConfirmation() {
     ? [
         { icon: Package, ar: "نجهّز طلبك", en: "We prepare your order", dAr: "نراجع قطعك ونغلّفها بعناية.", dEn: "We check your pieces and wrap them with care." },
         { icon: MessageCircle, ar: "نخبرك عندما يجهز", en: "We tell you when it's ready", dAr: "ستصلك رسالة على واتساب برمز الاستلام.", dEn: "You'll get a WhatsApp message with your pickup code." },
-        { icon: Store, ar: "تمرّين على المتجر", en: "Pop in to collect", dAr: "اعرضي رمز الاستلام على الكاشير.", dEn: "Show your pickup code at the counter." },
+        { icon: Store, ar: "تمرّين على المتجر", en: "Pop in to collect", dAr: "اعرضي رمز الاستلام عند الصندوق.", dEn: "Show your pickup code at the counter." },
       ]
     : [
         { icon: Package, ar: "نجهّز طلبك", en: "We prepare your order", dAr: "نراجع قطعك ونغلّفها بعناية.", dEn: "We check your pieces and wrap them with care." },
         { icon: Truck, ar: "نرسله إلى بابك", en: "It's on its way", dAr: "التوصيل خلال يومين من أيام العمل.", dEn: "Delivery within 2 business days." },
-        { icon: Shirt, ar: "استمتعي بإطلالتك", en: "Enjoy your look", dAr: "وبنحب أن نسمع رأيك!", dEn: "We'd love to hear what you think!" },
+        { icon: Shirt, ar: "استمتعي بإطلالتك", en: "Enjoy your look", dAr: "ويسعدنا أن نسمع رأيكِ!", dEn: "We'd love to hear what you think!" },
       ];
 
   // Open at the very top, and stay there while the page settles (the order loads, iOS finishes its toolbar dance),
@@ -356,7 +356,7 @@ export default function OrderConfirmation() {
                   <p className="mt-3 text-center text-xs text-muted-foreground" data-testid="text-exchange-pointer">
                     {ar ? "المقاس غير مناسب؟ " : "Wrong size? "}
                     <Link href="/shipping-returns#how-to-exchange" className="font-semibold text-foreground underline underline-offset-4">
-                      {ar ? "تعرّفي كيف تبدّلين طلبك" : "See how to exchange your order"}
+                      {ar ? "تعرّفي على طريقة تبديل طلبكِ" : "See how to exchange your order"}
                     </Link>
                   </p>
                 )}

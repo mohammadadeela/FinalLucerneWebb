@@ -147,7 +147,7 @@ function BarcodeCamera({ ar, title, onCode, paused = false, footer, under = fals
               unknown = unknown.text === code ? { text: code, times: unknown.times + 1 } : { text: code, times: 1 };
               if (unknown.times >= 3) {
                 last = { text: code, seen: now };
-                tell({ text: t(`ما في منتج بهالباركود: ${code}`, `No product has this barcode: ${code}`), good: false });
+                tell({ text: t(`لا يوجد منتج بهذا الباركود: ${code}`, `No product has this barcode: ${code}`), good: false });
               }
             }
           }
@@ -155,7 +155,7 @@ function BarcodeCamera({ ar, title, onCode, paused = false, footer, under = fals
       } catch {
         // The reader could not be fetched: said once, and tried again.
         wait = 1500;
-        if (!over) tell({ text: t("ما في اتصال. لحظة وبنجرّب كمان مرة.", "No connection. Trying again in a moment."), good: false });
+        if (!over) tell({ text: t("لا يوجد اتصال. ستُعاد المحاولة خلال لحظات.", "No connection. Trying again in a moment."), good: false });
       }
       if (!over) timer = window.setTimeout(look, wait);
     };
@@ -187,11 +187,11 @@ function BarcodeCamera({ ar, title, onCode, paused = false, footer, under = fals
 
   const round = "flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-md transition-colors active:bg-black/70";
   const problem = state === "refused"
-    ? [t("الكاميرا مش مسموحة للموقع", "The camera isn't allowed for this site"), t("اسمح فيها من إعدادات المتصفح، أو صوّر الباركود صورة.", "Allow it in the browser's settings, or take a photo of the barcode.")]
+    ? [t("الكاميرا غير مسموحة لهذا الموقع", "The camera isn't allowed for this site"), t("اسمح باستخدامها من إعدادات المتصفح، أو التقط صورة للباركود.", "Allow it in the browser's settings, or take a photo of the barcode.")]
     : state === "none"
-      ? [t("ما في كاميرا على هالجهاز", "This device has no camera"), t("صوّر الباركود صورة، أو اكتب رقمه بخانة البحث.", "Take a photo of the barcode, or type it in the search box.")]
+      ? [t("لا توجد كاميرا على هذا الجهاز", "This device has no camera"), t("التقط صورة للباركود، أو اكتب رقمه في خانة البحث.", "Take a photo of the barcode, or type it in the search box.")]
       : state === "failed"
-        ? [t("ما فتحت الكاميرا", "The camera didn't open"), t("سكّر أي تطبيق ثاني فاتحها وجرّب، أو صوّر الباركود صورة.", "Close any other app that is using it and try again, or take a photo of the barcode.")]
+        ? [t("تعذّر فتح الكاميرا", "The camera didn't open"), t("أغلق أي تطبيق آخر يستخدمها ثم حاول، أو التقط صورة للباركود.", "Close any other app that is using it and try again, or take a photo of the barcode.")]
         : null;
 
   return createPortal(
@@ -201,7 +201,7 @@ function BarcodeCamera({ ar, title, onCode, paused = false, footer, under = fals
         <div className="relative z-10 flex items-center justify-between gap-3 px-4">
           <button ref={closeButton} type="button" onClick={onClose} className={round} aria-label={t("إغلاق الكاميرا", "Close the camera")} data-testid="button-camera-close"><X className="h-6 w-6" /></button>
           {light !== null && state === "on" && (
-            <button type="button" onClick={() => void switchLight()} aria-pressed={light} className={`${round} ${light ? "!bg-white !text-black" : ""}`} aria-label={light ? t("طفّي الضو", "Light off") : t("ضوّي", "Light on")} data-testid="button-camera-light">
+            <button type="button" onClick={() => void switchLight()} aria-pressed={light} className={`${round} ${light ? "!bg-white !text-black" : ""}`} aria-label={light ? t("إطفاء الإضاءة", "Light off") : t("تشغيل الإضاءة", "Light on")} data-testid="button-camera-light">
               {light ? <Flashlight className="h-5 w-5" /> : <FlashlightOff className="h-5 w-5" />}
             </button>
           )}
@@ -213,7 +213,7 @@ function BarcodeCamera({ ar, title, onCode, paused = false, footer, under = fals
               <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-white/10"><CameraOff className="h-7 w-7" /></span>
               <p className="mt-5 text-lg font-bold leading-snug">{problem[0]}</p>
               <p className="mt-2 text-[15px] leading-relaxed text-white/75">{problem[1]}</p>
-              <button type="button" onClick={onPhoto} className="mt-6 h-12 rounded-full bg-white px-7 text-[15px] font-bold text-black" data-testid="button-camera-photo">{t("صوّر الباركود", "Take a photo")}</button>
+              <button type="button" onClick={onPhoto} className="mt-6 h-12 rounded-full bg-white px-7 text-[15px] font-bold text-black" data-testid="button-camera-photo">{t("التقاط صورة", "Take a photo")}</button>
             </div>
           ) : (
             <>
@@ -275,11 +275,11 @@ export function ScanButton({ ar, title, onCode, paused, footer, under, keepOpen 
     setReading(true);
     try {
       const code = await readPhoto(file);
-      if (!code) toast({ title: t("ما انقرا الباركود", "The barcode couldn't be read"), description: t("قرّب التلفون من الباركود وصوّره لحاله، وخلي الصورة واضحة.", "Hold the phone close to the barcode, on its own and in focus."), variant: "destructive", duration: 4000 });
+      if (!code) toast({ title: t("تعذّرت قراءة الباركود", "The barcode couldn't be read"), description: t("قرّب الهاتف من الباركود والتقط صورة واضحة له وحده.", "Hold the phone close to the barcode, on its own and in focus."), variant: "destructive", duration: 4000 });
       else if (onCode(code) === true) beep();
-      else toast({ title: t("لم يُعثر على المنتج", "Product not found"), description: t(`ما في منتج بهالباركود: ${code}`, `No product has this barcode: ${code}`), variant: "destructive", duration: 4000 });
+      else toast({ title: t("لم يُعثر على المنتج", "Product not found"), description: t(`لا يوجد منتج بهذا الباركود: ${code}`, `No product has this barcode: ${code}`), variant: "destructive", duration: 4000 });
     } catch {
-      toast({ title: t("ما انقرا الباركود", "The barcode couldn't be read"), description: t("تأكد من الإنترنت وجرّب مرة ثانية.", "Check the connection and try again."), variant: "destructive", duration: 4000 });
+      toast({ title: t("تعذّرت قراءة الباركود", "The barcode couldn't be read"), description: t("تأكد من الاتصال بالإنترنت وحاول مرة أخرى.", "Check the connection and try again."), variant: "destructive", duration: 4000 });
     } finally {
       setReading(false);
     }

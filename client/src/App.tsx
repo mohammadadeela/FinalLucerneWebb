@@ -74,9 +74,9 @@ function OfflinePage() {
   return (
     <div className="flex min-h-[100dvh] flex-col items-center justify-center gap-3 bg-background px-6 text-center" role="alert" data-testid="page-offline">
       <WifiOff className="h-10 w-10 text-muted-foreground" strokeWidth={1.4} aria-hidden="true" />
-      <h1 className="text-xl font-semibold">{ar ? "ما في اتصال بالإنترنت" : "No internet connection"}</h1>
+      <h1 className="text-xl font-semibold">{ar ? "لا يوجد اتصال بالإنترنت" : "No internet connection"}</h1>
       <p className="max-w-xs text-sm leading-relaxed text-muted-foreground">
-        {ar ? "أول ما يرجع النت بتفتح الصفحة لحالها، وسلتك محفوظة." : "The page opens by itself once you're back online, and your cart is saved."}
+        {ar ? "ستُفتح الصفحة تلقائياً فور عودة الاتصال، وسلتكِ محفوظة." : "The page opens by itself once you're back online, and your cart is saved."}
       </p>
       <Button variant="outline" className="mt-2" onClick={() => window.location.reload()} data-testid="button-page-retry">
         {ar ? "حاولي مرة أخرى" : "Try again"}

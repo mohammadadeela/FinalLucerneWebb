@@ -136,7 +136,7 @@ export default function AdminVisitors() {
   const header = (
     <AdminPageHeader
       title={tr("الزوار", "Visitors")}
-      description={tr("كم زبون حقيقي دخل الموقع ومن أين جاء", "How many real shoppers visited the site and where they came from")}
+      description={tr("عدد العملاء الحقيقيين الذين دخلوا الموقع ومن أين جاؤوا", "How many real shoppers visited the site and where they came from")}
       icon={Radar}
       testId="text-visitors-title"
       actions={rangeSelect}
@@ -171,7 +171,7 @@ export default function AdminVisitors() {
       trend: visitorsChange,
     },
     { icon: MousePointerClick, label: tr("الزيارات", "Visits"), value: number.format(totals.visits), testId: "stat-visits", note: tr(`${number.format(totals.pageviews)} صفحة شوهدت`, `${number.format(totals.pageviews)} pages viewed`) },
-    { icon: UserPlus, label: tr("زوار جدد", "New visitors"), value: number.format(totals.newVisitors), testId: "stat-new", note: tr(`${number.format(totals.returningVisitors)} رجعوا مرة ثانية`, `${number.format(totals.returningVisitors)} came back`) },
+    { icon: UserPlus, label: tr("زوار جدد", "New visitors"), value: number.format(totals.newVisitors), testId: "stat-new", note: tr(`${number.format(totals.returningVisitors)} عادوا مرة أخرى`, `${number.format(totals.returningVisitors)} came back`) },
     { icon: ShoppingBag, label: tr("زيارات انتهت بطلب", "Visits that ordered"), value: number.format(totals.orders), testId: "stat-orders", note: tr(`${percent(totals.orders, totals.visits)} من الزيارات`, `${percent(totals.orders, totals.visits)} of visits`) },
   ];
 
@@ -392,7 +392,7 @@ export default function AdminVisitors() {
 
       <p className={`${muted} mt-4`} data-testid="text-visitors-how">
         {tr(
-          "تُحسب زيارات الزبائن فقط: لا تُحسب الروبوتات ومحركات البحث، ولا لوحة الإدارة، ولا أي متصفح فُتحت منه لوحة الإدارة. الزيارة تنتهي بعد 30 دقيقة بلا حركة.",
+          "تُحسب زيارات العملاء فقط: لا تُحسب الروبوتات ومحركات البحث، ولا لوحة الإدارة، ولا أي متصفح فُتحت منه لوحة الإدارة. الزيارة تنتهي بعد 30 دقيقة بلا حركة.",
           "Only shoppers are counted: no bots or search-engine crawlers, not the admin area, and not any browser the admin area was opened in. A visit ends after 30 minutes without activity.",
         )}
       </p>

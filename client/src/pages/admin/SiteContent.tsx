@@ -264,7 +264,7 @@ function ImageUploadField({
       const url = await uploadOne(cropped);
       if (url) onChangeImage(url);
     } catch {
-      toast({ title: tx("تعذّر فتح الصورة للقص — ارفعي الصورة من جديد", "Could not open the image for cropping — upload it again"), variant: "destructive" });
+      toast({ title: tx("تعذّر فتح الصورة للقص، يرجى رفعها من جديد", "Could not open the image for cropping — upload it again"), variant: "destructive" });
     } finally {
       setUploading(false);
     }
@@ -341,7 +341,7 @@ function ImageUploadField({
                   }}
                 />
                 <div className="absolute bottom-2 left-1/2 -translate-x-1/2 bg-black/60 text-white text-[10px] px-2 py-0.5 rounded-full pointer-events-none">
-                  {tx("اضغطي لتحديد نقطة التركيز", "Click to set the focus point")}
+                  {tx("اضغط لتحديد نقطة التركيز", "Click to set the focus point")}
                 </div>
               </div>
 
@@ -502,7 +502,7 @@ function VideoUploadField({
       });
       const started = await start.json().catch(() => ({}));
       if (!start.ok || !started.jobId) {
-        throw new Error(started?.noKey ? tx("ميزة الذكاء الاصطناعي غير مفعّلة على السيرفر (مفتاح API غير موجود)", "AI is not enabled on the server (the API key is missing)") : started?.message || tx("تعذّر بدء توليد الفيديو", "Could not start generating the video"));
+        throw new Error(started?.noKey ? tx("ميزة الذكاء الاصطناعي غير مفعّلة على الخادم (مفتاح API غير موجود)", "AI is not enabled on the server (the API key is missing)") : started?.message || tx("تعذّر بدء توليد الفيديو", "Could not start generating the video"));
       }
       // The clip takes a minute or more: ask every few seconds until it is ready.
       const deadline = Date.now() + 8 * 60 * 1000;
@@ -512,14 +512,14 @@ function VideoUploadField({
         const job = await res.json().catch(() => ({}));
         if (job.status === "done" && job.url) {
           onChange(job.url);
-          toast({ title: tx("تم توليد الفيديو — راجعيه ثم احفظي", "Video generated — review it, then save") });
+          toast({ title: tx("تم توليد الفيديو — راجعه ثم احفظ التغييرات", "Video generated — review it, then save") });
           break;
         }
         if (job.status === "error" || !res.ok) throw new Error(job?.message || tx("فشل توليد الفيديو", "Video generation failed"));
-        if (Date.now() > deadline) throw new Error(tx("استغرق التوليد وقتاً طويلاً — حاولي مرة أخرى", "Generation took too long — please try again"));
+        if (Date.now() > deadline) throw new Error(tx("استغرق التوليد وقتاً طويلاً، يرجى المحاولة مرة أخرى", "Generation took too long — please try again"));
       }
     } catch (err: any) {
-      toast({ title: tx("فشل توليد الفيديو", "Video generation failed"), description: err?.message || tx("حاولي مرة أخرى", "Please try again"), variant: "destructive" });
+      toast({ title: tx("فشل توليد الفيديو", "Video generation failed"), description: err?.message || tx("يرجى المحاولة مرة أخرى", "Please try again"), variant: "destructive" });
     } finally {
       setGenerating(false);
     }
@@ -1325,7 +1325,7 @@ function EditorialGridCard({ values, onChange }: { values: Record<string, string
         <div className="p-5 space-y-6 bg-background">
           <BulkAIGenerate
             label={tx("توليد كل صور الشبكة بالذكاء الاصطناعي", "Generate all grid images with AI")}
-            note={tx("بعد التوليد راجعي الصور ثم اضغطي حفظ.", "After generating, review the images and then press Save.")}
+            note={tx("بعد التوليد راجع الصور ثم اضغط حفظ.", "After generating, review the images and then press Save.")}
             items={[
               {
                 key: "editorial-center",
@@ -1529,18 +1529,18 @@ function HomePillsCard({ values, onChange }: { values: Record<string, string>; o
           {open ? <ChevronUp className="w-4 h-4 text-muted-foreground" /> : <ChevronDown className="w-4 h-4 text-muted-foreground" />}
         </div>
         <div className="text-start">
-          <p className="font-semibold text-sm">{tx("أزرار الأقسام تحت السلايدر الرئيسي", "Category buttons under the main slider")}</p>
+          <p className="font-semibold text-sm">{tx("أزرار الأقسام تحت العرض الرئيسي", "Category buttons under the main slider")}</p>
           {isArNow() && <p className="text-xs text-muted-foreground">Category buttons under the main slider</p>}
         </div>
       </button>
       {open && (
         <div className="p-5 space-y-5 bg-background">
           <p className="text-xs text-muted-foreground text-start">
-            {tx("حتى 5 أزرار. لكل زر اختاري الفئة، ويمكن اختيار تصنيف فرعي منها ليفتح الزر عليه مباشرة، ثم ضعي صورة الزر. إذا تُركت الصورة فارغة تُستخدم صورة التصنيف أو الفئة. الزر بدون فئة لا يظهر، وإذا تُركت كل الأزرار فارغة يعرض الموقع الفئات المفعّل لها «إظهار في الرئيسية» تلقائياً.", "Up to 5 buttons. For each button choose the category — you can also pick one of its subcategories so the button opens straight on it — then set the button image. If the image is left empty, the subcategory's or category's image is used. A button with no category is not shown, and if all buttons are left empty the site automatically shows the categories that have “Show on home” turned on.")}
+            {tx("حتى 5 أزرار. اختر الفئة لكل زر، ويمكن اختيار تصنيف فرعي منها ليفتح الزر عليه مباشرة، ثم ضع صورة الزر. إذا تُركت الصورة فارغة تُستخدم صورة التصنيف أو الفئة. الزر بدون فئة لا يظهر، وإذا تُركت كل الأزرار فارغة يعرض الموقع الفئات المفعّل لها «إظهار في الرئيسية» تلقائياً.", "Up to 5 buttons. For each button choose the category — you can also pick one of its subcategories so the button opens straight on it — then set the button image. If the image is left empty, the subcategory's or category's image is used. A button with no category is not shown, and if all buttons are left empty the site automatically shows the categories that have “Show on home” turned on.")}
           </p>
           <BulkAIGenerate
             label={tx("توليد صور كل الأزرار بالذكاء الاصطناعي", "Generate all button images with AI")}
-            note={tx("تظهر هنا الأزرار التي اخترتِ لها فئة فقط. بعد التوليد اضغطي حفظ.", "Only buttons you chose a category for appear here. After generating, press Save.")}
+            note={tx("تظهر هنا الأزرار التي اختيرت لها فئة فقط. بعد التوليد اضغط حفظ.", "Only buttons you chose a category for appear here. After generating, press Save.")}
             items={[1, 2, 3, 4, 5].flatMap((n) => {
               const cat = categories.find((c: any) => String(c.id) === (values[`home_pill_${n}_category_id`] ?? ""));
               if (!cat) return [];
@@ -1646,7 +1646,7 @@ function HomeBannersCard({ values, onChange }: { values: Record<string, string>;
       {open && (
         <div className="p-5 space-y-5 bg-background">
           <p className="text-xs text-muted-foreground text-start">
-            {tx("شريطان ورديان بنص عنابي متحرك، فوق «وصل حديثاً» وفوق «الأكثر مبيعاً». اكتبي العبارات وافصلي بينها بـ | لتظهر واحدة تلو الأخرى. عبارة واحدة فقط تبقى ثابتة بدون حركة. إذا تُرك الحقل فارغاً تُستخدم العبارات الافتراضية الظاهرة فيه. يفضّل أن تكون العبارات قصيرة لتظهر كاملة على الهاتف.", "Two pink bars with moving burgundy text, above “New Arrivals” and above “Best Sellers”. Write the phrases and separate them with | so they show one after another. A single phrase stays still, without movement. If the field is left empty, the default phrases shown in it are used. Short phrases are best, so they show in full on phones.")}
+            {tx("شريطان ورديان بنص عنابي متحرك، فوق «وصل حديثاً» وفوق «الأكثر مبيعاً». اكتب العبارات وافصل بينها بـ | لتظهر واحدة تلو الأخرى. عبارة واحدة فقط تبقى ثابتة بدون حركة. إذا تُرك الحقل فارغاً تُستخدم العبارات الافتراضية الظاهرة فيه. يفضّل أن تكون العبارات قصيرة لتظهر كاملة على الهاتف.", "Two pink bars with moving burgundy text, above “New Arrivals” and above “Best Sellers”. Write the phrases and separate them with | so they show one after another. A single phrase stays still, without movement. If the field is left empty, the default phrases shown in it are used. Short phrases are best, so they show in full on phones.")}
           </p>
           {rows.map((r) => (
             <div key={r.key} className="rounded-xl border border-border p-4 space-y-3">
@@ -1772,14 +1772,14 @@ function RowPhotoUpload({ value, bg, ar, onChange, products, builtIn }: {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(
-          data?.noKey ? tx("ميزة الذكاء الاصطناعي غير مفعّلة على السيرفر (مفتاح API غير موجود)", "AI is not enabled on the server (the API key is missing)") : data?.message || tx("فشل توليد الصورة", "Image generation failed"),
+          data?.noKey ? tx("ميزة الذكاء الاصطناعي غير مفعّلة على الخادم (مفتاح API غير موجود)", "AI is not enabled on the server (the API key is missing)") : data?.message || tx("فشل توليد الصورة", "Image generation failed"),
         );
       }
       if (!data.url) throw new Error(tx("لم يتم إرجاع رابط الصورة", "No image link was returned"));
       onChange(data.url, data.bg || "", Number(data.ar) || 0);
-      toast({ title: tx("تم توليد صورة الصف — راجعي المعاينة ثم احفظي", "Row image generated — review the preview, then save") });
+      toast({ title: tx("تم توليد صورة الصف — راجع المعاينة ثم احفظ التغييرات", "Row image generated — review the preview, then save") });
     } catch (err: any) {
-      toast({ title: tx("فشل التوليد", "Generation failed"), description: err?.message || tx("حاولي مرة أخرى", "Please try again"), variant: "destructive" });
+      toast({ title: tx("فشل التوليد", "Generation failed"), description: err?.message || tx("يرجى المحاولة مرة أخرى", "Please try again"), variant: "destructive" });
     } finally {
       setGenerating(false);
     }
@@ -1894,11 +1894,11 @@ function CategoryStripBannersCard({ values, onChange }: { values: Record<string,
       {open && (
         <div className="p-5 space-y-5 bg-background">
           <p className="text-xs text-muted-foreground text-start">
-            {tx("الشريط فوق منتجات كل فئة: صف من صور المنتجات الحقيقية على خلفية بلون واحد. ارفعي الصورة كما هي (مثلاً 5 قطع في صف على خلفية وردية) — الموقع يقصّ الفراغ حول القطع تلقائياً، ويأخذ لون الخلفية للشريط، ويعرض الصف مرة واحدة في وسط الشريط، كاملاً وواضحاً على الكمبيوتر والهاتف بدون أي قص. كلما كانت القطع أكبر في الصورة كانت أوضح. فئة الأحذية لها صف جاهز يظهر تلقائياً إلى أن ترفعي غيره. زر «توليد الصف تلقائياً» يصنع صورة الصف للفئة بالذكاء الاصطناعي ويجهّزها مباشرة — راجعي المعاينة ثم اضغطي حفظ، وإن لم تعجبك اضغطي «توليد صورة أخرى».", "The strip above each category's products: a row of real product photos on a single-colour background. Upload the image as it is (for example 5 items in a row on a pink background) — the site trims the empty space around the items automatically, takes the background colour for the strip, and shows the row once in the middle of the strip, complete and clear on desktop and phone with no cropping. The bigger the items are in the image, the clearer they look. The shoes category has a ready-made row that shows automatically until you upload another. The “Generate the row automatically” button makes the category's row image with AI and prepares it straight away — review the preview and press Save, and if you don't like it press “Generate another image”.")}
+            {tx("الشريط فوق منتجات كل فئة: صف من صور المنتجات الحقيقية على خلفية بلون واحد. ارفع الصورة كما هي (مثلاً 5 قطع في صف على خلفية وردية) — الموقع يقصّ الفراغ حول القطع تلقائياً، ويأخذ لون الخلفية للشريط، ويعرض الصف مرة واحدة في وسط الشريط، كاملاً وواضحاً على الكمبيوتر والهاتف بدون أي قص. كلما كانت القطع أكبر في الصورة كانت أوضح. فئة الأحذية لها صف جاهز يظهر تلقائياً إلى أن يُرفع غيره. زر «توليد الصف تلقائياً» يصنع صورة الصف للفئة بالذكاء الاصطناعي ويجهّزها مباشرة — راجعي المعاينة ثم اضغطي حفظ، وإن لم تعجبك اضغطي «توليد صورة أخرى».", "The strip above each category's products: a row of real product photos on a single-colour background. Upload the image as it is (for example 5 items in a row on a pink background) — the site trims the empty space around the items automatically, takes the background colour for the strip, and shows the row once in the middle of the strip, complete and clear on desktop and phone with no cropping. The bigger the items are in the image, the clearer they look. The shoes category has a ready-made row that shows automatically until you upload another. The “Generate the row automatically” button makes the category's row image with AI and prepares it straight away — review the preview and press Save, and if you don't like it press “Generate another image”.")}
           </p>
           <BulkAIGenerate
             label={tx("توليد صفوف كل الفئات بالذكاء الاصطناعي", "Generate rows for all categories with AI")}
-            note={tx("بعد التوليد راجعي المعاينات ثم اضغطي حفظ.", "After generating, review the previews and then press Save.")}
+            note={tx("بعد التوليد راجع المعاينات ثم اضغط حفظ.", "After generating, review the previews and then press Save.")}
             items={categories.map((c: any) => ({
               key: `row-${c.id}`,
               label: tx(c.nameAr || c.name, c.name || c.nameAr),
@@ -1961,7 +1961,7 @@ function MenuPhotosCard({ values, onChange }: { values: Record<string, string>; 
           </p>
           <BulkAIGenerate
             label={tx("توليد صور القائمة لكل الفئات بالذكاء الاصطناعي", "Generate menu photos for all categories with AI")}
-            note={tx("بعد التوليد راجعي الصور ثم اضغطي حفظ.", "After generating, review the images and then press Save.")}
+            note={tx("بعد التوليد راجع الصور ثم اضغط حفظ.", "After generating, review the images and then press Save.")}
             items={categories.map((c: any) => ({
               key: `menu-${c.id}`,
               label: tx(c.nameAr || c.name, c.name || c.nameAr),
@@ -2010,7 +2010,7 @@ function PromoSliderCard({ values, onChange }: { values: Record<string, string>;
           {open ? <ChevronUp className="w-4 h-4 text-muted-foreground" /> : <ChevronDown className="w-4 h-4 text-muted-foreground" />}
         </div>
         <div className="text-start">
-          <p className="font-semibold text-sm">{tx("سلايدر الصور في منتصف الصفحة الرئيسية", "Home page photo slider")}</p>
+          <p className="font-semibold text-sm">{tx("عرض الصور المتحرك في منتصف الصفحة الرئيسية", "Home page photo slider")}</p>
           {isArNow() && <p className="text-xs text-muted-foreground">Home page photo slider</p>}
         </div>
       </button>
@@ -2021,7 +2021,7 @@ function PromoSliderCard({ values, onChange }: { values: Record<string, string>;
           </p>
           <BulkAIGenerate
             label={tx("توليد صور كل الشرائح بالذكاء الاصطناعي", "Generate all slide images with AI")}
-            note={tx("بعد التوليد راجعي الصور ثم اضغطي حفظ.", "After generating, review the images and then press Save.")}
+            note={tx("بعد التوليد راجع الصور ثم اضغط حفظ.", "After generating, review the images and then press Save.")}
             items={[1, 2, 3, 4].map((n) => {
               const cat = categories.find((c: any) => String(c.id) === (values[`promo_slide_${n}_category_id`] ?? ""));
               const sub = subcategories.find((x: any) => String(x.id) === (values[`promo_slide_${n}_subcategory_id`] ?? ""));
@@ -2538,7 +2538,7 @@ function SupportPagesCard({ values, onChange }: { values: Record<string, string>
                   </div>
                 </div>
                 <div>
-                  <Label className="mb-2 block text-xs font-semibold text-muted-foreground uppercase tracking-wide">{tx("سياسة الترجيع (سطر لكل نقطة)", "Return policy (one line per point)")}</Label>
+                  <Label className="mb-2 block text-xs font-semibold text-muted-foreground uppercase tracking-wide">{tx("سياسة الإرجاع (سطر لكل نقطة)", "Return policy (one line per point)")}</Label>
                   <p className="mb-2 -mt-1 text-[11px] text-muted-foreground">{tx("سياسة الاستبدال تُكتب تلقائياً من صفحة «الاستبدالات»: مدة الاستبدال والتصنيفات المستثناة.", "The exchange policy is written automatically from the “Exchanges” page: the exchange window and the excluded categories.")}</p>
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1">
@@ -2573,7 +2573,7 @@ function SupportPagesCard({ values, onChange }: { values: Record<string, string>
                 <div className="space-y-1">
                   <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">{tx("رقم الهاتف / WhatsApp", "Phone number / WhatsApp")}</Label>
                   <Input value={values.contact_phone ?? ""} onChange={e => onChange("contact_phone", e.target.value)} dir="ltr" placeholder="970597314193" className="text-xs" data-testid="input-contact-phone" />
-                  <p className="text-[11px] text-muted-foreground">{tx("أدخلي الرقم مع رمز الدولة بدون +، مثال: 970597314193", "Enter the number with the country code and no +, e.g. 970597314193")}</p>
+                  <p className="text-[11px] text-muted-foreground">{tx("أدخل الرقم مع رمز الدولة بدون +، مثال: 970597314193", "Enter the number with the country code and no +, e.g. 970597314193")}</p>
                 </div>
                 <div>
                   <Label className="mb-2 block text-xs font-semibold text-muted-foreground uppercase tracking-wide">{tx("العنوان", "Address")}</Label>
@@ -2740,9 +2740,9 @@ const QUICK_TOGGLES: QuickToggle[] = [
     key: "online_pickup_enabled",
     group: "orders",
     icon: Store,
-    titleAr: "الاستلام من المتجر (دفع أونلاين)",
+    titleAr: "الاستلام من المتجر (دفع إلكتروني)",
     titleEn: "Online Store Pickup",
-    descAr: "السماح باختيار الاستلام من المتجر في صفحة الدفع، بالدفع أونلاين فقط",
+    descAr: "السماح باختيار الاستلام من المتجر في صفحة الدفع، بالدفع الإلكتروني فقط",
     descEn: "Lets customers choose store pickup at checkout, with online payment only",
     hiddenNoteAr: "سيُخفى خيار الاستلام من المتجر من صفحة الدفع، ويبقى التوصيل كما هو",
     hiddenNoteEn: "The store pickup option will be hidden from checkout; delivery stays as it is",
@@ -2761,7 +2761,7 @@ const QUICK_TOGGLES: QuickToggle[] = [
     titleEn: "Card Payment at Checkout",
     descAr: "السماح بالدفع عبر البطاقة في صفحة الدفع",
     descEn: "Lets customers pay by card at checkout",
-    hiddenNoteAr: "سيُخفى خيار الدفع بالبطاقة (والاستلام من المتجر لأنه يحتاج دفعاً أونلاين)",
+    hiddenNoteAr: "سيُخفى خيار الدفع بالبطاقة (والاستلام من المتجر لأنه يتطلب دفعاً إلكترونياً)",
     hiddenNoteEn: "The card payment option will be hidden (and store pickup too, because it needs online payment)",
   },
   {
@@ -2781,9 +2781,9 @@ const QUICK_TOGGLES: QuickToggle[] = [
     icon: Sparkles,
     titleAr: "اقتراحات السلة الذكية",
     titleEn: "Smart Cart Suggestions",
-    descAr: "يختار \"يليق مع سلتك\" لكل زبونة حسب سلتها ومفضلتها ومقاسها ومشترياتها وما يُشترى معاً، بدل نفس القطع للجميع",
+    descAr: "يختار \"يليق مع سلتك\" لكل عميلة حسب سلتها ومفضلتها ومقاسها ومشترياتها وما يُشترى معاً، بدلاً من القطع نفسها للجميع",
     descEn: "Picks “Goes with your cart” for each customer from her cart, wishlist, size, purchases and what is bought together, instead of the same items for everyone",
-    hiddenNoteAr: "سيعود \"يليق مع سلتك\" لعرض الأكثر مبيعاً لكل الزبونات",
+    hiddenNoteAr: "سيعود \"يليق مع سلتك\" لعرض الأكثر مبيعاً لجميع العميلات",
     hiddenNoteEn: "“Goes with your cart” will go back to showing best sellers to every customer",
   },
   {
@@ -2958,7 +2958,7 @@ function QuickTogglesCard({
                       </p>
                       {blocked ? (
                         <p className="text-[11px] text-amber-800 leading-relaxed" data-testid={`blocked-${toggle.key}`}>
-                          {tx(`مفعّل، لكنه لا يظهر للزبائن لأنه يعمل فقط عند تفعيل «${toggle.dependsOnLabelAr}».`, `On, but customers don't see it because it only works while “${toggle.dependsOnLabelEn}” is on.`)}{" "}
+                          {tx(`مفعّل، لكنه لا يظهر للعملاء لأنه يعمل فقط عند تفعيل «${toggle.dependsOnLabelAr}».`, `On, but customers don't see it because it only works while “${toggle.dependsOnLabelEn}” is on.`)}{" "}
                           <button
                             type="button"
                             onClick={() => onChange(toggle.dependsOn!, "true")}
@@ -3026,11 +3026,11 @@ const SEARCH_INDEX: { id: string; tab: TabId; labelAr: string; labelEn: string; 
   { id: "bestsellers", tab: "home", labelAr: "الأكثر مبيعاً", labelEn: "Best sellers" },
   { id: "headings", tab: "home", labelAr: "عناوين الأقسام", labelEn: "Section headings" },
   { id: "editorial", tab: "home", labelAr: "شبكة التحرير", labelEn: "Editorial grid" },
-  { id: "pills", tab: "home", labelAr: "أزرار الأقسام تحت السلايدر", labelEn: "Home category buttons", extra: "pills أقسام فئات تصنيف فرعي صورة أزرار" },
+  { id: "pills", tab: "home", labelAr: "أزرار الأقسام تحت العرض الرئيسي", labelEn: "Home category buttons", extra: "pills أقسام فئات تصنيف فرعي صورة أزرار" },
   { id: "homebanners", tab: "home", labelAr: "بانرات العناوين المتحركة", labelEn: "Home animated heading banners", extra: "banner بانر شريط وصل حديثا الأكثر مبيعا نص متحرك new arrivals best sellers" },
   { id: "catstrips", tab: "home", labelAr: "بانرات الفئات في الصفحة الرئيسية", labelEn: "Home category strip banners", extra: "banner بانر شريط فئة فئات صورة category" },
   { id: "menuphotos", tab: "home", labelAr: "صور قائمة الهاتف", labelEn: "Phone menu photos", extra: "menu mobile قائمة هاتف موبايل صور فئات" },
-  { id: "promo", tab: "home", labelAr: "سلايدر الصور", labelEn: "Home photo slider", extra: "slider سلايدر صور شرائح" },
+  { id: "promo", tab: "home", labelAr: "عرض الصور المتحرك", labelEn: "Home photo slider", extra: "slider سلايدر صور شرائح" },
   { id: "page-home", tab: "home", labelAr: "بانر الصفحة الرئيسية", labelEn: "Home hero banner", extra: "صورة فيديو عنوان" },
   { id: "page-dresses", tab: "dresses", labelAr: "صفحة الفساتين", labelEn: "Dresses page" },
   { id: "page-clothes", tab: "clothes", labelAr: "صفحة الملابس", labelEn: "Clothes page" },
@@ -3133,7 +3133,7 @@ export default function SiteContent() {
     onError: (err: Error) => {
       toast({
         title: tx("فشل الحفظ", "Save failed"),
-        description: err.message === "zone_name" ? tx("اكتب اسم كل منطقة توصيل قبل الحفظ.", "Give every delivery area a name before saving.") : tx("جرّب كمان مرة بعد شوي.", "Please try again in a moment."),
+        description: err.message === "zone_name" ? tx("اكتب اسم كل منطقة توصيل قبل الحفظ.", "Give every delivery area a name before saving.") : tx("يرجى المحاولة مرة أخرى بعد قليل.", "Please try again in a moment."),
         variant: "destructive",
       });
     },
@@ -3205,7 +3205,7 @@ export default function SiteContent() {
       <div className="max-w-3xl mx-auto">
         <AdminPageHeader
           title={tx("محتوى الصفحات", "Site Content")}
-          description={tx("كل الإعدادات المهمة في «الرئيسية» والباقي في صفحات فرعية — اضغطي على أي صفحة للتعديل", "All the key settings are in “Overview” and the rest are in sub-pages — click any page to edit it")}
+          description={tx("جميع الإعدادات المهمة في «الرئيسية» والباقي في صفحات فرعية — اضغط على أي صفحة لتعديلها", "All the key settings are in “Overview” and the rest are in sub-pages — click any page to edit it")}
           icon={ImageIcon}
           iconGradient="from-cyan-500 to-blue-600"
           actions={
@@ -3287,7 +3287,7 @@ export default function SiteContent() {
               <div key={h.id}>
                 <div className="mb-1.5 flex items-center justify-between">
                   <button type="button" onClick={() => { setSearch(""); setTab(h.tab); }} className="text-[11px] font-semibold text-primary underline underline-offset-2" data-testid={`goto-${h.id}`}>
-                    {tx("افتحي الصفحة ←", "Open the page →")}
+                    {tx("فتح الصفحة ←", "Open the page →")}
                   </button>
                   <p className="text-[11px] font-bold text-muted-foreground">{tx("في «", "In «")}{tabLabel(h.tab)}»</p>
                 </div>

@@ -36,11 +36,11 @@ const GROUPS: { id: string; label: string; labelEn: string; match: (r: Row) => b
 ];
 
 const STOP_TEXT_AR: Record<string, string> = {
-  no_key: "مفتاح Gemini غير مضاف على السيرفر (GEMINI_API_KEY).",
-  no_credit: "رصيد Gemini خلص. اشحن الرصيد ثم أعد المحاولة — توقفنا عن إرسال طلبات.",
+  no_key: "مفتاح Gemini غير مضاف على الخادم (GEMINI_API_KEY).",
+  no_credit: "نفد رصيد Gemini. اشحن الرصيد ثم أعد المحاولة. تم إيقاف إرسال الطلبات.",
   busy: "Gemini مشغول الآن. جرّب بعد دقيقة.",
   failed: "تعذّر إكمال الترجمة. ما تم حفظه بقي محفوظاً — أعد المحاولة للباقي.",
-  network: "انقطع الاتصال بالسيرفر. ما تم حفظه بقي محفوظاً — اضغط مرة ثانية ليكمل الباقي.",
+  network: "انقطع الاتصال بالخادم. ما تم حفظه بقي محفوظاً، واضغط مرة أخرى لإكمال الباقي.",
   cancelled: "أوقفتَ الكتابة. ما تم حفظه بقي محفوظاً.",
 };
 const STOP_TEXT_EN: Record<string, string> = {
@@ -187,7 +187,7 @@ export default function LanguageCheckCard() {
       {open && (
         <div className="p-4 sm:p-5 space-y-4">
           <p className="text-xs leading-relaxed text-muted-foreground">
-            {tx("الزبون يرى الموقع بالإنجليزي افتراضياً ويقدر يحوّله عربي. هنا ترى كل اسم بالعربي ومقابله الإنجليزي الحالي. الأصفر = ناقص. اضغط «اكتب الناقص» ليكتبه الذكاء الاصطناعي، أو عدّل أي خانة بيدك (تُحفظ لما تطلع منها). الذكاء الاصطناعي لا يغيّر أي اسم عربي موجود.", "Customers see the site in English by default and can switch it to Arabic. Here you see every Arabic name next to its current English one. Yellow = missing. Press “Write the missing” to have AI write it, or edit any field by hand (it saves when you leave the field). AI never changes an existing Arabic name.")}
+            {tx("يرى العميل الموقع بالإنجليزية افتراضياً ويمكنه تحويله إلى العربية. هنا يظهر كل اسم بالعربية ومقابله الإنجليزي الحالي. الأصفر يعني أنه ناقص. اضغط «اكتب الناقص» ليكتبه الذكاء الاصطناعي، أو عدّل أي خانة يدوياً (تُحفظ عند مغادرتها). ولا يغيّر الذكاء الاصطناعي أي اسم عربي موجود.", "Customers see the site in English by default and can switch it to Arabic. Here you see every Arabic name next to its current English one. Yellow = missing. Press “Write the missing” to have AI write it, or edit any field by hand (it saves when you leave the field). AI never changes an existing Arabic name.")}
           </p>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -324,7 +324,7 @@ export default function LanguageCheckCard() {
               <div className="hidden sm:grid grid-cols-[28px_1fr_1fr] gap-3 px-2 text-[11px] font-bold text-muted-foreground">
                 <span />
                 <span>{tx("العربي", "Arabic")}</span>
-                <span>{tx("الإنجليزي (ما يراه الزبون بالموقع الإنجليزي)", "English (what customers see on the English site)")}</span>
+                <span>{tx("الإنجليزية (ما يراه العميل في الموقع الإنجليزي)", "English (what customers see on the English site)")}</span>
               </div>
               {visible.slice(0, shown).map((r) => {
                 const long = r.field !== "name";
@@ -340,7 +340,7 @@ export default function LanguageCheckCard() {
                         defaultValue={r.ar}
                         dir="rtl"
                         rows={long ? 3 : undefined}
-                        placeholder={r.missing === "ar" ? tx("ناقص بالعربي", "Missing — no Arabic yet") : ""}
+                        placeholder={r.missing === "ar" ? tx("ناقص بالعربية", "Missing — no Arabic yet") : ""}
                         onBlur={(e: any) => saveOne(r, "ar", e.target.value)}
                         className={`${cell} ${r.missing === "ar" ? "border-amber-400" : "border-border"}`}
                         data-testid={`input-ar-${r.key}`}
@@ -353,7 +353,7 @@ export default function LanguageCheckCard() {
                         defaultValue={r.en}
                         dir="ltr"
                         rows={long ? 3 : undefined}
-                        placeholder={r.missing === "en" ? tx("ناقص بالإنجليزي", "Missing — no English yet") : ""}
+                        placeholder={r.missing === "en" ? tx("ناقص بالإنجليزية", "Missing — no English yet") : ""}
                         onBlur={(e: any) => saveOne(r, "en", e.target.value)}
                         className={`${cell} text-left ${r.missing === "en" ? "border-amber-400" : "border-border"}`}
                         data-testid={`input-en-${r.key}`}

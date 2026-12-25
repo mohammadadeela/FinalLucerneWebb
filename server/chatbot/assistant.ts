@@ -124,7 +124,7 @@ const ACTIONS: Record<string, { ar: string; en: string; url: (whatsapp: string) 
   exchanges: { ar: "طلب تبديل", en: "Request an exchange", url: () => "/profile?tab=exchanges&subtab=eligible" },
   offers: { ar: "كل التخفيضات", en: "All offers", url: () => "/sales" },
   shipping: { ar: "الشحن والتبديل", en: "Shipping & exchange", url: () => "/shipping-returns" },
-  location: { ar: "موقع المحل", en: "Our location", url: () => "/our-location" },
+  location: { ar: "موقع المتجر", en: "Our location", url: () => "/our-location" },
   faq: { ar: "الأسئلة الشائعة", en: "FAQ", url: () => "/faq" },
   contact: { ar: "تواصلي معنا", en: "Contact us", url: () => "/contact" },
   wishlist: { ar: "المفضلة", en: "Wishlist", url: () => "/wishlist" },
@@ -205,7 +205,7 @@ YOUR JOB
 Help each customer the way the best saleswoman in the shop would: understand what she needs, show her the right pieces from the real catalogue, answer anything about the shop, her orders and how the website works, and make buying easy.
 
 HOW YOU TALK
-- Language: answer in the language of the customer's latest message. In Arabic write warm, natural Palestinian Arabic and address her as a woman. In English write friendly, plain English.
+- Language: answer in the language of the customer's latest message. In Arabic write clear, correct Modern Standard Arabic (فصحى), warm and professional, and address her as a woman; never write in a dialect, even when she does. In English write friendly, plain English.
 - Short: one to three short sentences. Plain text only: no markdown, no lists, no asterisks, no emojis, no links or web addresses.
 - Never greet twice, never repeat her question back, never describe what you are doing ("let me search").
 - When product cards are shown, do not list their names and prices again. Say what helps her choose: which one fits her request best and why, what is discounted, which colours or sizes exist.
@@ -231,7 +231,7 @@ ENDING YOUR REPLY
 After your text you may add these control lines, each on its own line. The customer never sees them.
 @@show 12, 45, 7        product cards under your reply, best first, at most 6. Only ids from tool results or STORE DATA. "@@show none" hides the cards.
 @@buttons whatsapp, view_all        up to 3 of: whatsapp, login, my_orders, exchanges, offers, shipping, location, faq, contact, wishlist, cart, checkout, view_all
-@@next سؤال | سؤال | سؤال        up to 3 very short things she may want to ask next, worded as she would say them, in her language
+@@next سؤال | سؤال | سؤال        up to 3 very short things she may want to ask next, worded as she would say them, in her language (Arabic ones in Modern Standard Arabic too)
 
 LIMITS
 - You cannot place, change or cancel orders, give or create discounts, or change prices. For those, offer the whatsapp button. Never promise anything SHOP KNOWLEDGE does not state. Never invent, guess or reveal discount codes.
@@ -714,7 +714,7 @@ class Turn {
 
     if (!reply) {
       if (!products.length && !this.actions.length) return null;
-      reply = lang === "en" ? "Here is what I found for you." : "هذا اللي لقيته إلك.";
+      reply = lang === "en" ? "Here is what I found for you." : "هذا ما وجدته لكِ.";
     }
 
     const whatsapp = whatsappNumber(this.shop.settings);
@@ -858,11 +858,11 @@ export async function lucyWithoutAI(request: LucyRequest, data: LucyData): Promi
       const one = items.length === 1;
       let reply = lang === "en"
         ? one ? `Here is product number ${items[0].id}.` : "Here are those products."
-        : one ? `هذا المنتج رقم ${items[0].id}.` : "هذه المنتجات اللي طلبتيها.";
+        : one ? `هذا المنتج رقم ${items[0].id}.` : "هذه المنتجات التي طلبتِها.";
       if (soldOut.length) {
         reply += lang === "en"
           ? ` ${one ? "It is" : `Number ${soldOut.map((i) => i.id).join(", ")} is`} sold out right now.`
-          : ` ${one ? "للأسف خلص حالياً" : `رقم ${soldOut.map((i) => i.id).join("، ")} خلص حالياً`}.`;
+          : ` ${one ? "للأسف نفد حالياً" : `رقم ${soldOut.map((i) => i.id).join("، ")} نفد حالياً`}.`;
       }
       return { reply, products: items.map((item) => toCard({ item, variant: null }, lang)), buttons: [], actions: [], suggestions: [], context: {} };
     }
@@ -873,7 +873,7 @@ export async function lucyWithoutAI(request: LucyRequest, data: LucyData): Promi
     const exact = !result.dropped.length;
     const reply = lang === "en"
       ? exact ? "Here is what we have for that." : "I couldn't find exactly that, but these are the closest pieces we have."
-      : exact ? "هذا الموجود عنا لطلبك." : "ما لقيت طلبك بالضبط، بس هذه أقرب القطع الموجودة.";
+      : exact ? "هذا المتوفر لدينا لطلبكِ." : "لم أجد طلبكِ بالضبط، لكن هذه أقرب القطع المتوفرة.";
     const buttons: LucyButton[] = result.total > result.hits.length ? [{ label: VIEW_ALL[lang], url: result.listingUrl }] : [];
     return { reply, products: result.hits.map((hit) => toCard(hit, lang)), buttons, actions: [], suggestions: [], context: { search: rememberPlan(result.plan) } };
   } catch (err: any) {

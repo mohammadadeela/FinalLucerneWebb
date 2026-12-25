@@ -243,7 +243,7 @@ export default function Analytics() {
     { label: isAr ? "الدفع الإلكتروني" : "Online Payment (Card)", value: fmt(totalCard), icon: CreditCard, color: "text-amber-600", bg: "bg-amber-50 dark:bg-amber-950/30", sub: isAr ? `موقع: ${fmt(websiteCard)} · نقطة بيع: ${fmt(posCard)}` : `Website: ${fmt(websiteCard)} · POS: ${fmt(posCard)}` },
   ];
   if ((data?.storeCredit ?? 0) > 0.004) {
-    paymentCards.push({ label: isAr ? "رصيد المتجر" : "Store Credit", value: fmt(data?.storeCredit ?? 0), icon: Wallet, color: "text-slate-600", bg: "bg-slate-50 dark:bg-slate-900/30", sub: isAr ? "طلبات الموقع المدفوعة من رصيد الزبون" : "Website orders paid from customer credit" });
+    paymentCards.push({ label: isAr ? "رصيد المتجر" : "Store Credit", value: fmt(data?.storeCredit ?? 0), icon: Wallet, color: "text-slate-600", bg: "bg-slate-50 dark:bg-slate-900/30", sub: isAr ? "طلبات الموقع المدفوعة من رصيد العميل" : "Website orders paid from customer credit" });
   }
 
   if (!reportsPageEnabled) {
@@ -521,7 +521,7 @@ export default function Analytics() {
                 </span>
               </span>
               <span className="block text-sm text-muted-foreground">
-                {isAr ? "نقدي وبطاقة من البيع داخل المحل، وطلبات التوصيل لوحدها" : "Cash and card from sales in the shop, and delivery orders on their own"}
+                {isAr ? "نقدي وبطاقة من البيع داخل المتجر، وطلبات التوصيل على حدة" : "Cash and card from sales in the shop, and delivery orders on their own"}
               </span>
             </span>
             <ChevronDown className={`mt-1 w-5 h-5 shrink-0 text-muted-foreground transition-transform duration-200 ${posMonthsOpen ? "rotate-180" : ""}`} />
@@ -802,7 +802,7 @@ export default function Analytics() {
           </h2>
           {stock?.inTwo && (
             <p className="-mt-2.5 mb-4 text-xs text-muted-foreground">
-              {isAr ? "المبيعات: كل منتج محسوب مرة وحدة، بفئته الأساسية. رأس المال: لكل المنتجات الموجودة بالفئة." : "Sales: each product once, under its main category. Capital: every product in the category."}
+              {isAr ? "المبيعات: يُحتسب كل منتج مرة واحدة ضمن فئته الأساسية. رأس المال: لجميع المنتجات الموجودة في الفئة." : "Sales: each product once, under its main category. Capital: every product in the category."}
             </p>
           )}
           <div className="overflow-x-auto">
@@ -968,7 +968,7 @@ function InventoryTab({ stock, loading, isAr, fmt }: { stock?: Capital; loading:
                 </tr>
               ))}
               <tr className="bg-muted/40 font-bold border-t-2 border-border">
-                <td className="py-3 px-3">{isAr ? "المجموع (كل منتج مرة وحدة)" : "Total (each product once)"}</td>
+                <td className="py-3 px-3">{isAr ? "المجموع (كل منتج مرة واحدة)" : "Total (each product once)"}</td>
                 <td className={cell}>{total.productCount}</td>
                 <td className={`${cell} text-teal-600 dark:text-teal-400`}>{total.inStockCount}</td>
                 <td className={`${cell} text-rose-600 dark:text-rose-400`}>{total.outOfStockCount}</td>

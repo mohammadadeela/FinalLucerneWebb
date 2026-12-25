@@ -714,7 +714,7 @@ function shippingMeta(ctx: SeoContext): PageMeta {
     `<header><h1>الشحن والتبديل | Shipping and exchange — ${SITE_NAME_AR}</h1></header>` +
     deliveryHtml(f) +
     `<section lang="ar" dir="rtl"><h2>تفاصيل التوصيل</h2>${list(settingLines(ctx, "shipping_details_ar"))}` +
-    `<h2>سياسة الترجيع</h2>${list(settingLines(ctx, "returns_details_ar"))}` +
+    `<h2>سياسة الإرجاع</h2>${list(settingLines(ctx, "returns_details_ar"))}` +
     (exchangeAr || noteAr ? `<h2>سياسة الاستبدال</h2><p>${escapeHtml([exchangeAr, noteAr].filter(Boolean).join(" "))}</p>` : "") + `</section>` +
     `<section lang="en" dir="ltr"><h2>Delivery details</h2>${list(settingLines(ctx, "shipping_details_en"))}` +
     `<h2>Return policy</h2>${list(settingLines(ctx, "returns_details_en"))}` +

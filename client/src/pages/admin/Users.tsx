@@ -541,7 +541,7 @@ export default function AdminUsers() {
           </Button>
           <Button size="sm" disabled={bulkPending} onClick={() => handleBulkAction("make-admin")} className="bg-purple-600 hover:bg-purple-700 text-white gap-1.5 h-8 shadow-sm" data-testid="button-bulk-make-admin">
             <Shield className="w-3.5 h-3.5" />
-            {isAr ? "ترقية لأدمن" : "Make Admin"}
+            {isAr ? "ترقية إلى مدير" : "Make Admin"}
           </Button>
           <Button size="sm" disabled={bulkPending} onClick={() => handleBulkAction("make-customer")} variant="outline" className="gap-1.5 h-8" data-testid="button-bulk-make-customer">
             <UserCheck className="w-3.5 h-3.5" />

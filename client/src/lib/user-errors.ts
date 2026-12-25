@@ -155,19 +155,19 @@ const ERROR_MESSAGES: Record<string, { ar: string; en: string }> = {
     en: "Enter the code and the discount percent.",
   },
   "discount percent must be between 1 and 100": {
-    ar: "نسبة الخصم لازم تكون بين 1 و 100.",
+    ar: "يجب أن تكون نسبة الخصم بين 1 و100.",
     en: "The discount must be between 1 and 100 percent.",
   },
   "discount percent must be between 1 and 99": {
-    ar: "نسبة الخصم لازم تكون بين 1 و 99.",
+    ar: "يجب أن تكون نسبة الخصم بين 1 و99.",
     en: "The discount must be between 1 and 99 percent.",
   },
   "discount price must be lower than price": {
-    ar: "سعر الخصم لازم يكون أقل من السعر الأصلي.",
+    ar: "يجب أن يكون سعر الخصم أقل من السعر الأصلي.",
     en: "The sale price must be lower than the price.",
   },
   "product price must be greater than 0": {
-    ar: "السعر لازم يكون أكبر من صفر.",
+    ar: "يجب أن يكون السعر أكبر من صفر.",
     en: "The price must be greater than 0.",
   },
   "product not found": {
@@ -265,7 +265,7 @@ export function userFriendlyErrorMessage(error: unknown, language: UiLanguage = 
   if (short) {
     const [, piece, left] = short;
     if (language === "en") return Number(left) === 0 ? `${piece}: sold out` : `${piece}: only ${left} left`;
-    return Number(left) === 0 ? `${piece}: خلصت من المخزون` : `${piece}: ضايل منها ${left} بس`;
+    return Number(left) === 0 ? `${piece}: نفدت من المخزون` : `${piece}: المتبقي منها ${left} فقط`;
   }
 
   const containsArabic = /[\u0600-\u06ff]/.test(message);

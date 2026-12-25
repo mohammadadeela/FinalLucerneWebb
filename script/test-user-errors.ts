@@ -11,8 +11,8 @@ assert.equal(say("No product has this code: 2000000429", "en"), "No product has 
 assert.equal(say("2000000000274", "ar"), "2000000000274"); assert.equal(say("₪120.00 / 2", "ar"), "₪120.00 / 2");
 
 // A piece that ran out at the till, in the till's language.
-assert.equal(say("بوت كاحل بني (بني / 38) — only 0 left", "ar"), "بوت كاحل بني (بني / 38): خلصت من المخزون");
-assert.equal(say("بوت كاحل بني (بني / 38) — only 2 left", "ar"), "بوت كاحل بني (بني / 38): ضايل منها 2 بس");
+assert.equal(say("بوت كاحل بني (بني / 38) — only 0 left", "ar"), "بوت كاحل بني (بني / 38): نفدت من المخزون");
+assert.equal(say("بوت كاحل بني (بني / 38) — only 2 left", "ar"), "بوت كاحل بني (بني / 38): المتبقي منها 2 فقط");
 assert.equal(say("Brown boot (38) — only 0 left", "en"), "Brown boot (38): sold out");
 
 // The other language's sentence, or something technical, never reaches her.

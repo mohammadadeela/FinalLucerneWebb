@@ -289,8 +289,8 @@ function planUpdate(entity: Entity, before: Row, after: Row, current: Row | unde
 
 const REFERENCE_LABELS: Record<string, [string, string]> = {
   order_items: ["طلبات من الموقع", "website orders"],
-  cart_items: ["سلة أحد الزبائن", "a customer's cart"],
-  wishlist: ["مفضلة أحد الزبائن", "a customer's wishlist"],
+  cart_items: ["سلة أحد العملاء", "a customer's cart"],
+  wishlist: ["مفضلة أحد العملاء", "a customer's wishlist"],
   reviews: ["تقييمات", "reviews"],
   exchange_requests: ["طلبات استبدال", "exchange requests"],
   products: ["منتجات", "products"],

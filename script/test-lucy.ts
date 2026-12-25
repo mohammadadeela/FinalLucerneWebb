@@ -143,6 +143,7 @@ const ids = (result: { hits: { item: { id: number } }[] }) => result.hits.map((h
 {
   const row = pickNewSeason(products, 6, 30, now, 0, 6).map((p: any) => p.id);
   assert.deepEqual(ids(find("شو الجديد عندكم؟")), row);
+  assert.deepEqual(ids(find("ما الجديد لديكم؟")), row, "the question the chat offers");
   assert.ok(!row.includes(laceDress.id) && !row.includes(workShirt.id), "old pieces are not in what's new");
 }
 // Nothing new in a category: say so, and show its latest pieces instead.

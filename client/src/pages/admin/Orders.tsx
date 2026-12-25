@@ -627,7 +627,7 @@ export default function Orders() {
         if (failed.length === 0) return;
         toast({
           title: isAr ? "طلبات ما تحدّثت" : "Orders not updated",
-          description: failed.slice(0, 6).map((f) => `#${f.id}${f.piece ? ` · ${isAr ? "المخزون ما بكفي:" : "not in stock:"} ${f.piece}` : ""}`).join("\n"),
+          description: failed.slice(0, 6).map((f) => `#${f.id}${f.piece ? ` · ${isAr ? "المخزون غير كافٍ:" : "not in stock:"} ${f.piece}` : ""}`).join("\n"),
           variant: "destructive",
         });
       },

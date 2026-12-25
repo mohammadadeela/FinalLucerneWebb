@@ -197,14 +197,14 @@ export function EmployeeSalesDialog({ user, onClose }: Props) {
     ws.addRow([ar ? "عدد الفواتير" : "Invoices", stats.saleCount, ar ? "القطع المباعة" : "Items sold", stats.items]);
     ws.addRow([ar ? "نقدي" : "Cash", stats.cash.toFixed(2), ar ? "بطاقة (فيزا)" : "Card (Visa)", stats.card.toFixed(2)]);
     ws.addRow([ar ? "الخصومات" : "Discounts", stats.discount.toFixed(2), ar ? "المبيعات" : "Sales", stats.sales.toFixed(2)]);
-    ws.addRow([ar ? "ترجيع" : "Returns", stats.returns.toFixed(2), ar ? "الصافي" : "Net", stats.net.toFixed(2)]);
+    ws.addRow([ar ? "إرجاع" : "Returns", stats.returns.toFixed(2), ar ? "الصافي" : "Net", stats.net.toFixed(2)]);
     ws.addRow([]);
     ws.addRow(ar
-      ? ["النوع", "رقم الفاتورة", "التاريخ", "الوقت", "طريقة الدفع", "القطع", "الخصم", "نقدي", "بطاقة", "المبلغ", "رجع منها", "المنتجات", "ملاحظة"]
+      ? ["النوع", "رقم الفاتورة", "التاريخ", "الوقت", "طريقة الدفع", "القطع", "الخصم", "نقدي", "بطاقة", "المبلغ", "المُعاد منها", "المنتجات", "ملاحظة"]
       : ["Type", "Invoice", "Date", "Time", "Payment", "Items", "Discount", "Cash", "Card", "Amount", "Returned", "Products", "Note"]);
     for (const r of filtered) {
       ws.addRow([
-        r.gone ? (ar ? "رجعت كلها" : "Returned") : r.exchange ? (ar ? "تبديل" : "Exchange") : (ar ? "بيع" : "Sale"),
+        r.gone ? (ar ? "مُعادة بالكامل" : "Returned") : r.exchange ? (ar ? "تبديل" : "Exchange") : (ar ? "بيع" : "Sale"),
         r.order.id, format(r.date, "yyyy-MM-dd"), format(r.date, "hh:mm a"),
         methodLabel(r.method), r.qty, r.discount.toFixed(2), r.cash.toFixed(2), r.card.toFixed(2), r.amount.toFixed(2), r.returned.toFixed(2),
         r.items.filter((i) => !i.back).map((i) => `${itemName(i.name, i.productId) || i.productId}×${i.quantity}`).join(", "), r.note || "",
@@ -232,7 +232,7 @@ export function EmployeeSalesDialog({ user, onClose }: Props) {
     { key: "all", label: ar ? "الكل" : "All", count: mine.length },
     { key: "sale", label: ar ? "بيع" : "Sales", count: mine.filter((r) => !r.gone && !r.exchange).length },
     { key: "exchange", label: ar ? "تبديل" : "Exchanges", count: mine.filter((r) => r.exchange).length },
-    { key: "return", label: ar ? "رجع منها" : "Returned", count: mine.filter((r) => r.returnedQty > 0).length },
+    { key: "return", label: ar ? "المُعاد منها" : "Returned", count: mine.filter((r) => r.returnedQty > 0).length },
   ].filter((t) => t.count > 0 || t.key !== "exchange") as { key: TypeFilter; label: string; count: number }[];
 
   return (
@@ -321,7 +321,7 @@ export function EmployeeSalesDialog({ user, onClose }: Props) {
             <Stat label={ar ? "الصافي" : "Net"} value={money(stats.net)} sub={stats.returns > 0 ? `${money(stats.sales)} − ${money(stats.returns)}` : undefined} strong />
             <Stat label={ar ? "نقدي" : "Cash"} value={money(stats.cash)} sub={invoiceCount(stats.cashCount, ar)} tone="green" />
             <Stat label={ar ? "بطاقة (فيزا)" : "Card (Visa)"} value={money(stats.card)} sub={`${invoiceCount(stats.cardCount, ar)}${stats.splitCount ? ` · ${stats.splitCount} ${ar ? "مختلط" : "split"}` : ""}`} tone="blue" />
-            <Stat label={ar ? "ترجيع" : "Returns"} value={money(stats.returns)} sub={`${invoiceCount(stats.returnCount, ar)} · ${pieceCount(stats.returnedQty, ar)}`} tone={stats.returns > 0 ? "red" : undefined} />
+            <Stat label={ar ? "إرجاع" : "Returns"} value={money(stats.returns)} sub={`${invoiceCount(stats.returnCount, ar)} · ${pieceCount(stats.returnedQty, ar)}`} tone={stats.returns > 0 ? "red" : undefined} />
             <Stat label={ar ? "فواتير" : "Invoices"} value={`${stats.saleCount}`} sub={`${pieceCount(stats.items, ar)}${stats.exchangeCount ? ` · ${stats.exchangeCount} ${ar ? "تبديل" : "exchange"}` : ""}`} />
             <Stat label={ar ? "خصومات" : "Discounts"} value={money(stats.discount)} sub={`${ar ? "متوسط الفاتورة" : "Average invoice"} ${money(stats.avg)}`} tone={stats.discount > 0 ? "red" : undefined} />
           </div>
@@ -343,7 +343,7 @@ export function EmployeeSalesDialog({ user, onClose }: Props) {
                         <th className="text-center px-2 py-1.5 font-medium">{ar ? "قطع" : "Items"}</th>
                         <th className="text-end px-2 py-1.5 font-medium">{ar ? "نقدي" : "Cash"}</th>
                         <th className="text-end px-2 py-1.5 font-medium">{ar ? "بطاقة" : "Card"}</th>
-                        <th className="text-end px-2 py-1.5 font-medium">{ar ? "ترجيع" : "Returns"}</th>
+                        <th className="text-end px-2 py-1.5 font-medium">{ar ? "إرجاع" : "Returns"}</th>
                         <th className="text-end px-3 py-1.5 font-medium">{ar ? "الصافي" : "Net"}</th>
                       </tr>
                     </thead>
@@ -355,7 +355,7 @@ export function EmployeeSalesDialog({ user, onClose }: Props) {
                           <td data-label={ar ? "قطع" : "Items"} className="px-2 py-1.5 text-center"><span className="ltr-num">{d.items}</span></td>
                           <td data-label={ar ? "نقدي" : "Cash"} className="px-2 py-1.5 text-end text-green-700 dark:text-green-400"><span className="ltr-num">{money(d.cash)}</span></td>
                           <td data-label={ar ? "بطاقة" : "Card"} className="px-2 py-1.5 text-end text-blue-700 dark:text-blue-400"><span className="ltr-num">{money(d.card)}</span></td>
-                          <td data-label={ar ? "ترجيع" : "Returns"} className="px-2 py-1.5 text-end text-red-600 dark:text-red-400"><span className="ltr-num">{d.returns > 0 ? `-${money(d.returns)}` : "—"}</span></td>
+                          <td data-label={ar ? "إرجاع" : "Returns"} className="px-2 py-1.5 text-end text-red-600 dark:text-red-400"><span className="ltr-num">{d.returns > 0 ? `-${money(d.returns)}` : "—"}</span></td>
                           <td data-label={ar ? "الصافي" : "Net"} className="px-3 py-1.5 text-end font-semibold"><span className="ltr-num">{money(d.total)}</span></td>
                         </tr>
                       ))}
@@ -395,7 +395,7 @@ export function EmployeeSalesDialog({ user, onClose }: Props) {
                             {!r.gone && <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${methodColor(r.method)}`}>{methodLabel(r.method)}</span>}
                             {r.returnedQty > 0 && (
                               <span className="inline-flex items-center gap-0.5 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300">
-                                <Undo2 className="w-2.5 h-2.5" />{r.gone ? (ar ? "رجعت كلها" : "Returned") : ar ? "رجع منها" : "Returned"} <span className="ltr-num">{money(r.returned)}</span>
+                                <Undo2 className="w-2.5 h-2.5" />{r.gone ? (ar ? "مُعادة بالكامل" : "Returned") : ar ? "المُعاد منها" : "Returned"} <span className="ltr-num">{money(r.returned)}</span>
                               </span>
                             )}
                             {r.exchange && (
@@ -425,7 +425,7 @@ export function EmployeeSalesDialog({ user, onClose }: Props) {
                                   <td className="py-1.5 pe-2">
                                     {itemName(it.name, it.productId) || `#${it.productId}`}
                                     {(it.size || it.color) && <span className={it.back ? "" : "text-muted-foreground"}> · {[it.size, it.color].filter(Boolean).join(" · ")}</span>}
-                                    {it.back && <span className="ms-1.5 text-[10px] font-bold">{ar ? "رجعت" : "returned"}</span>}
+                                    {it.back && <span className="ms-1.5 text-[10px] font-bold">{ar ? "مُعادة" : "returned"}</span>}
                                   </td>
                                   <td className={`py-1.5 px-2 text-center ${it.back ? "" : "text-muted-foreground"}`}><span className="ltr-num">×{it.quantity}</span></td>
                                   <td className={`py-1.5 ps-2 text-end font-medium ${it.back ? "line-through" : ""}`}><span className="ltr-num">{money(it.price * it.quantity)}</span></td>
@@ -435,7 +435,7 @@ export function EmployeeSalesDialog({ user, onClose }: Props) {
                           </table>
                           <div className="flex flex-wrap justify-end gap-x-4 gap-y-1 mt-2 text-[11px] text-muted-foreground">
                             {r.discount > 0.004 && <span>{ar ? "خصم" : "Discount"}: <b className="text-amber-700 ltr-num">-{money(r.discount)}</b></span>}
-                            {r.returned > 0 && <span>{ar ? "رجع للزبونة" : "Given back"}: <b className="text-red-600 ltr-num">{money(r.returned)}</b></span>}
+                            {r.returned > 0 && <span>{ar ? "المُعاد للعميل" : "Given back"}: <b className="text-red-600 ltr-num">{money(r.returned)}</b></span>}
                             {!r.gone && <span>{ar ? "نقدي" : "Cash"}: <b className="ltr-num">{money(r.cash)}</b></span>}
                             {!r.gone && <span>{ar ? "بطاقة" : "Card"}: <b className="ltr-num">{money(r.card)}</b></span>}
                             <span>{ar ? "الإجمالي" : "Total"}: <b className="text-foreground ltr-num">{money(r.amount)}</b></span>

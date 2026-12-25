@@ -150,7 +150,7 @@ const STOP = new Set(
   stems(
     "i me my want need looking look for do you have any some the a an please can could would see show find get give with in of and or to is are it this that there what which something " +
       "color colour colors colours size sizes price prices nis ils shekel shekels available stock product products item items piece pieces thing things one ones more other another also too " +
-      "بدي بدنا ابي ابغي اريد نفسي حابه حابة عندكم عندك في فيه هل شو ايش وش من على الى لو سمحت سمحتي ممكن اشوف ورجيني فرجيني اعرضي اعرض ورجي فرجي شوفي " +
+      "بدي بدنا ابي ابغي اريد نريد ارغب نفسي حابه حابة عندكم عندك لديكم لديك في فيه هل ما ماذا شو ايش وش من على الى لو سمحت سمحتي ممكن يمكنني اشوف مشاهده رؤيه معرفه ورجيني فرجيني اعرضي اعرض ورجي فرجي شوفي " +
       "لون الوان باللون مقاس مقاسات نمره نمرة قياس سعر اسعار شيكل شيقل منتج منتجات قطعه قطعة قطع اشي شي شيء هاي هذا هذه هاد هادي يلي اللي الي مع او و ب ل كمان كمان غير تاني ثاني " +
       "add cart buy put take basket ضيف ضيفي ضيفيلي اضيف اضيفي حطي حطيلي سله السله للسله عالسله اشتري اطلب " +
       "كم قديش اديش متى وين ليش يوم ايام how much many when where why day days كيف حلو حلوه حلوة جميل جميله جميلة لي الي بتنصحيني تنصحيني انصحيني عندكو موجود موجوده متوفر متوفره يعني بس انا انتي اذا لو يا عم لوسي lucy hi hello hey مرحبا اهلا هلا السلام عليكم",

@@ -2616,7 +2616,7 @@ export async function registerRoutes(
       "is_featured", "is_new_arrival", "is_best_seller", "main_image_url",
     ];
     const hint = [
-      "اسم المنتج بالإنجليزي (مطلوب)", "اسم المنتج بالعربي (اختياري)", "وصف المنتج", "السعر (مطلوب)", "سعر التكلفة", "سعر الخصم",
+      "اسم المنتج بالإنجليزية (مطلوب)", "اسم المنتج بالعربية (اختياري)", "وصف المنتج", "السعر (مطلوب)", "سعر التكلفة", "سعر الخصم",
       `رقم الفئة: ${catHint}`, `رقم التصنيف الفرعي: ${subHint}`,
       "الباركود", "الماركة",
       "المقاسات مفصولة بفاصلة: S,M,L أو 36,37,38", "الكمية الإجمالية",
@@ -6738,13 +6738,13 @@ Respond with ONLY valid JSON, no markdown, no extra text, in this exact shape:
   app.get("/api/chat/suggestions", (_req, res) => {
     res.json({
       ar: [
-        { label: "فساتين 👗",          query: "ابي اشوف الفساتين" },
-        { label: "أحذية 👠",            query: "ابي اشوف الأحذية" },
-        { label: "عروض 🏷️",            query: "في عندكم عروض وتخفيضات" },
-        { label: "وين طلبي؟ 🚚",        query: "وين طلبي" },
+        { label: "فساتين 👗",          query: "أريد مشاهدة الفساتين" },
+        { label: "أحذية 👠",            query: "أريد مشاهدة الأحذية" },
+        { label: "عروض 🏷️",            query: "هل لديكم عروض وتخفيضات" },
+        { label: "أين طلبي؟ 🚚",        query: "أين طلبي" },
         { label: "نقاطي 💎",            query: "كم نقاطي" },
-        { label: "الاستبدال 🔁",         query: "كيف ابدل المنتج" },
-        { label: "اعرف مقاسي 📏",       query: "اكتشف مقاسي" },
+        { label: "الاستبدال 🔁",         query: "كيف يمكنني تبديل المنتج" },
+        { label: "معرفة مقاسي 📏",       query: "اكتشف مقاسي" },
       ],
       en: [
         { label: "Dresses 👗",         query: "show me dresses" },

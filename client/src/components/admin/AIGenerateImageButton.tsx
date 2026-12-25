@@ -47,8 +47,8 @@ export default function AIGenerateImageButton({
     const prompt = getPrompt().trim();
     if (!prompt) {
       toast({
-        title: tx("اكتبي اسم أو وصف أولاً", "Write a name or description first"),
-        description: tx("أدخلي اسم الفئة أو التصنيف قبل التوليد بالذكاء الاصطناعي", "Enter the category or subcategory name before generating with AI"),
+        title: tx("اكتب اسماً أو وصفاً أولاً", "Write a name or description first"),
+        description: tx("أدخل اسم الفئة أو التصنيف قبل التوليد بالذكاء الاصطناعي", "Enter the category or subcategory name before generating with AI"),
         variant: "destructive",
       });
       return;
@@ -64,7 +64,7 @@ export default function AIGenerateImageButton({
       if (!res.ok) {
         throw new Error(
           data?.noKey
-            ? tx("ميزة الذكاء الاصطناعي غير مفعّلة على السيرفر (مفتاح API غير موجود)", "AI is not enabled on the server (the API key is missing)")
+            ? tx("ميزة الذكاء الاصطناعي غير مفعّلة على الخادم (مفتاح API غير موجود)", "AI is not enabled on the server (the API key is missing)")
             : data?.message || tx("فشل توليد الصورة", "Image generation failed"),
         );
       }
@@ -77,7 +77,7 @@ export default function AIGenerateImageButton({
     } catch (err: any) {
       toast({
         title: tx("فشل التوليد", "Generation failed"),
-        description: err?.message || tx("حاولي مرة أخرى", "Please try again"),
+        description: err?.message || tx("يرجى المحاولة مرة أخرى", "Please try again"),
         variant: "destructive",
       });
     } finally {

@@ -122,7 +122,7 @@ export function paymentText(method: string | null | undefined, lang: "ar" | "en"
   const say = (ar: string, en: string) => (lang === "ar" ? ar : en);
   const m = method || "";
   if (/^cash/i.test(m)) return say("الدفع عند الاستلام", "Cash on delivery");
-  if (/^card/i.test(m)) return say("بطاقة · دُفع أونلاين", "Card · paid online");
+  if (/^card/i.test(m)) return say("بطاقة · دُفع إلكترونياً", "Card · paid online");
   if (m === "Points") return say("مدفوع بالنقاط", "Paid with points");
   if (m === "Exchange") return say("استبدال", "Exchange");
   return m || "—";

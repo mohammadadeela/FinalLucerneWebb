@@ -10,6 +10,8 @@ const CASES: [string, Intent][] = [
   ["كيف أبدل المقاس", "exchange_policy"], ["how do I exchange?", "exchange_policy"], ["بدي أرجع القطعة", "return_policy"], ["can I get a refund", "return_policy"], ["الترجيع كيف؟", "return_policy"], ["بترجعوا القطع؟", "return_policy"], ["بدي أرد القطعة", "return_policy"], ["بقدر تبدلوا المقاس", "exchange_policy"], ["بوت لجو بارد", "unknown"],
   ["وين طلبي", "order_tracking"], ["where is my order?", "order_tracking"], ["كود خصم", "discount_code"], ["كم نقاطي", "loyalty_points"], ["عندكم عروض؟", "sales_deals"],
   ["كيف أتواصل معكم", "contact"], ["الطلب تأخر كتير", "complaint"], ["نسيت كلمة المرور", "account_help"], ["how to choose size", "size_help"],
+  // the questions the chat itself offers
+  ["ما الجديد لديكم؟", "product_navigation"], ["أين وصل طلبي؟", "order_tracking"], ["ساعديني في معرفة مقاسي", "size_help"], ["كم يستغرق التوصيل؟", "delivery_policy"], ["ما طرق الدفع؟", "payment_methods"], ["هل لديكم عروض وتخفيضات", "sales_deals"], ["كيف يمكنني تبديل المنتج", "exchange_policy"], ["أريد مشاهدة الأحذية", "product_navigation"],
   ["بدي بوت للجو البارد", "product_navigation"], ["show me black heels", "product_navigation"], ["asdkjh", "unknown"], ["this", "unknown"],
 ];
 

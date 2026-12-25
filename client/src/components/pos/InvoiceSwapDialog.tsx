@@ -13,7 +13,6 @@ import { isNetworkError } from "@/lib/connection";
 import { optimizeCloudinaryUrl, sortSizes } from "@/lib/utils";
 import { translateColorName } from "@/lib/colorFamilies";
 import { isProductNumber, productNumberFirst, typedProductNumber } from "@/lib/productNumber";
-import { BackBy, PayWindow, type Payment } from "@/components/pos/PayWindow";
 import { ScanButton } from "@/components/pos/BarcodeCamera";
 
 /**
@@ -25,10 +24,8 @@ import { ScanButton } from "@/components/pos/BarcodeCamera";
  * piece goes back to stock, the new pieces come out, and the invoice total moves
  * by the price difference. No second "exchange invoice" is made.
  * One screen, top to bottom: the piece on the invoice → the new piece(s) →
- * what happens to the price → confirm. At the shop a dearer piece is paid for in the payment window
- * before the swap is made; a delivery's difference is settled by the courier.
- * With several pieces, they stand in a list and open one after the other: a size chosen for one opens
- * the next, and the difference is worked out once, over all of them.
+ * what happens to the price → confirm. At the shop the next window says what to take from her or to hand
+ * back; a delivery's difference is settled by the courier.
  */
 interface InvoiceSwapDialogProps {
   order: any;
@@ -41,8 +38,8 @@ interface InvoiceSwapDialogProps {
   /** The admin's exception is on in the exchange window (past the exchange days, an exchange invoice). */
   override?: boolean;
   onClose: () => void;
-  /** The changed invoice, and at the shop what to hand back (`note`: anything else to say about the money). */
-  onSwapped: (order: any, money?: { change: number; cardBack: number; note?: string }) => void;
+  /** The changed invoice, and at the shop the money: to take from her, to hand back, or back to her card. */
+  onSwapped: (order: any, money?: { take: number; change: number; cardBack: number; note?: string }) => void;
 }
 
 const money = (n: number) => `₪${n.toFixed(2)}`;
@@ -191,11 +188,6 @@ export default function InvoiceSwapDialog({
   // below them is the piece being chosen now; it joins the list on confirm too.
   const [pieces, setPieces] = useState<Piece[]>([]);
   const delivery = isDeliverySale(order);
-  // The difference is being paid (in its own window), or how it goes back when it isn't the way it was paid.
-  const [paying, setPaying] = useState(false);
-  const payingRef = useRef(false);
-  payingRef.current = paying;
-  const [cashBack, setCashBack] = useState(false);
 
   // When the on-screen keyboard opens for the search box, the dialog moves up above it
   // and stays there until a model is picked. Tapping a result closes the keyboard first;
@@ -244,7 +236,7 @@ export default function InvoiceSwapDialog({
   onScanRef.current = (code: string) => {
     const hit = findByBarcode(products, code);
     if (!hit) {
-      toast({ title: t("لم يُعثر على المنتج", "Product not found"), description: t(`ما في منتج بهاد الرقم: ${code.trim()}`, `No product has this code: ${code.trim()}`), variant: "destructive" });
+      toast({ title: t("لم يُعثر على المنتج", "Product not found"), description: t(`لا يوجد منتج بهذا الرقم: ${code.trim()}`, `No product has this code: ${code.trim()}`), variant: "destructive" });
       return;
     }
     if (openIndex !== null) return pickProduct(hit.product, hit.color);
@@ -262,7 +254,7 @@ export default function InvoiceSwapDialog({
     let buffer = "";
     let lastTime = 0;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (payingRef.current || e.ctrlKey || e.metaKey || e.altKey || e.repeat) {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) {
         buffer = "";
         return;
       }
@@ -289,7 +281,7 @@ export default function InvoiceSwapDialog({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !saving && !payingRef.current) onClose();
+      if (e.key === "Escape" && !saving) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -483,7 +475,7 @@ export default function InvoiceSwapDialog({
 
   const describe = (name: string, s: string, c: string) => [name, s, c].filter(Boolean).join(" · ");
 
-  const swap = async (payment?: Payment) => {
+  const swap = async () => {
     if (!ready || saving) return;
     setSaving(true);
     try {
@@ -499,7 +491,6 @@ export default function InvoiceSwapDialog({
             replacements: choice.pieces.map((pc) => ({ productId: pc.productId, size: pc.size || null, color: pc.color || null, quantity: pc.quantity })),
           })),
           override,
-          ...(payment ? { paidBy: payment.method === "card" ? "card" : "cash" } : diff < 0 && cashBack ? { paidBy: "cash" } : {}),
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -511,12 +502,12 @@ export default function InvoiceSwapDialog({
             `${data?.piece ? `${data.piece}: ` : ""}not enough in stock (available: ${Number(data?.available) || 0})`,
           ),
           swap_item_changed: t("الفاتورة تغيّرت — أغلق النافذة وافتح الفاتورة من جديد", "The invoice changed — close this and open the invoice again"),
-          swap_item_returned: t("هذه القطعة رجعت للمحل سابقاً ولا يمكن تبديلها من هنا", "This piece was already returned to the shop and can't be swapped here"),
-          swap_cancelled: t("الطلب ملغي، ما بتبدّل منه", "This order was cancelled, nothing to swap"),
+          swap_item_returned: t("أُعيدت هذه القطعة إلى المتجر سابقاً ولا يمكن تبديلها من هنا", "This piece was already returned to the shop and can't be swapped here"),
+          swap_cancelled: t("الطلب ملغى، ولا يمكن التبديل منه", "This order was cancelled, nothing to swap"),
           swap_not_delivery: t("التبديل من الفاتورة متاح لفواتير التوصيل فقط", "Swapping on the invoice is for delivery invoices only"),
-          exchange_window_expired: t("انتهت مدة التبديل لهذه الفاتورة — بس الأدمن بقدر يبدّل", "The exchange days for this invoice are over — only an admin can swap"),
-          exchange_invoice_not_exchangeable: t("هاي فاتورة تبديل — بس الأدمن بقدر يبدّل", "This is an exchange invoice — only an admin can swap"),
-          swap_admin_only: t("التبديل من الفاتورة للأدمن فقط", "Only an admin can swap on the invoice"),
+          exchange_window_expired: t("انتهت مدة التبديل لهذه الفاتورة، والتبديل متاح للمدير فقط", "The exchange days for this invoice are over — only an admin can swap"),
+          exchange_invoice_not_exchangeable: t("هذه فاتورة تبديل، والتبديل متاح للمدير فقط", "This is an exchange invoice — only an admin can swap"),
+          swap_admin_only: t("التبديل من الفاتورة متاح للمدير فقط", "Only an admin can swap on the invoice"),
           swap_same_item: t("هذه نفس القطعة الموجودة في الفاتورة", "That is the same piece already on the invoice"),
           swap_order_not_found: t("الفاتورة غير موجودة", "Invoice not found"),
           swap_product_not_found: t("المنتج البديل غير موجود", "The replacement product no longer exists"),
@@ -525,35 +516,24 @@ export default function InvoiceSwapDialog({
         };
         throw new Error(messages[code] || t("تعذّر التبديل — حاول مرة ثانية", "Could not swap — try again"));
       }
-      const newPiecesText = newPieces
-        .map((pc) => {
-          const p = productOf(pc.productId);
-          return `${pc.quantity > 1 ? `${pc.quantity}× ` : ""}${describe(p ? pName(p) : `#${pc.productId}`, pc.size, colorLabel(pc.color))}`;
-        })
-        .join(" + ");
-      const oldPiecesText = settled
-        .map(({ line: l, choice }) => `${choice.qty > 1 ? `${choice.qty}× ` : ""}${describe(itemName(l.name, l.productId), l.size, colorLabel(l.color))}`)
-        .join(" + ");
       // The money result of this swap, as the server worked it out.
       const moved = Math.round((swapsTogether<any>(data?.swapHistory).pop() ?? []).reduce((sum, s) => sum + (parseFloat(s?.priceDifference) || 0), 0) * 100) / 100;
       if (delivery) toast({
         title:
           moved > 0.005
-            ? t(`تم التبديل · المطلوب من الزبون ${money(moved)}`, `Swapped · due from the customer ${money(moved)}`)
+            ? t(`تم التبديل · المطلوب من العميل ${money(moved)}`, `Swapped · due from the customer ${money(moved)}`)
             : moved < -0.005
-              ? t(`تم التبديل · يرجع للزبون ${money(Math.abs(moved))}`, `Swapped · back to the customer ${money(Math.abs(moved))}`)
+              ? t(`تم التبديل · يُعاد للعميل ${money(Math.abs(moved))}`, `Swapped · back to the customer ${money(Math.abs(moved))}`)
               : t("تم التبديل · لا يوجد فرق في السعر", "Swapped · no price difference"),
-        description: `${oldPiecesText}  ${ar ? "←" : "→"}  ${newPiecesText}`,
       });
       if (delivery) return onSwapped(data);
       // By what the server made of it: a price may have changed since this window was opened.
       const before = invoicePaid(order), after = invoicePaid(data);
-      const extra = payment?.method === "cash" ? payment.cash - moved : 0;
+      const onCard = after.card - before.card > 0.005;
       onSwapped(data, moved > 0
-        ? { change: Math.max(0, extra), cardBack: 0, note: extra < -0.005 ? t(`الفرق ₪${moved.toFixed(2)}، لسا ناقص ₪${(-extra).toFixed(2)}`, `The difference is ₪${moved.toFixed(2)}: ₪${(-extra).toFixed(2)} more to take`) : payment?.method === "card" ? t(`الفرق ₪${moved.toFixed(2)} اندفع بالبطاقة.`, `₪${moved.toFixed(2)} paid by card.`) : undefined }
-        : { change: Math.max(0, before.cash - after.cash), cardBack: Math.max(0, before.card - after.card), note: moved === 0 ? t("بدون فرق بالسعر.", "No price difference.") : undefined });
+        ? { take: moved, change: 0, cardBack: 0, note: onCard ? t("بالبطاقة، كما دُفعت الفاتورة.", "By card, the way the invoice was paid.") : undefined }
+        : { take: 0, change: Math.max(0, before.cash - after.cash), cardBack: Math.max(0, before.card - after.card) });
     } catch (err: any) {
-      setPaying(false);
       toast({
         title: t("لم يتم التبديل", "Swap not done"),
         description: isNetworkError(err)
@@ -644,7 +624,7 @@ export default function InvoiceSwapDialog({
       <div className="mb-2 flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-xs font-bold text-blue-900 dark:text-blue-100">
           {!many && stepBadge(2, "blue")}
-          {openCount > 1 ? t("القطع البديلة", "The new pieces") : many ? t("بدالها", "Instead of it") : t("القطعة البديلة", "The replacement")}
+          {openCount > 1 ? t("القطع البديلة", "The new pieces") : many ? t("البديل", "Instead of it") : t("القطعة البديلة", "The replacement")}
           {openCount > 1 && (
             <span className="rounded-full bg-blue-600 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white ltr-num" data-testid="text-swap-pieces-count">
               {openCount}
@@ -939,8 +919,8 @@ export default function InvoiceSwapDialog({
       type="button"
       onClick={() => leaveOut(l)}
       className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40"
-      aria-label={t("ما بدها تتبدّل", "Leave it out of the swap")}
-      title={t("ما بدها تتبدّل", "Leave it out of the swap")}
+      aria-label={t("استبعادها من التبديل", "Leave it out of the swap")}
+      title={t("استبعادها من التبديل", "Leave it out of the swap")}
       data-testid={`button-swap-leave-out-${l.index}`}
     >
       <X className="h-4 w-4" />
@@ -966,7 +946,7 @@ export default function InvoiceSwapDialog({
             <span className="mt-0.5 block">{pieceText(l, chosen?.qty ?? l.quantity)}</span>
           </span>
           {!chosen ? (
-            <span className="flex h-9 shrink-0 items-center rounded-full bg-blue-600 px-3.5 text-xs font-bold text-white">{t("اختار البديل", "Choose")}</span>
+            <span className="flex h-9 shrink-0 items-center rounded-full bg-blue-600 px-3.5 text-xs font-bold text-white">{t("اختيار البديل", "Choose")}</span>
           ) : (
             <>
               <Arrow className="h-4 w-4 shrink-0 text-green-700 dark:text-green-400" />
@@ -999,19 +979,6 @@ export default function InvoiceSwapDialog({
   };
 
   return (
-    <>
-    {paying && (
-      <PayWindow
-        due={diff}
-        title={t("فرق التبديل على الزبونة", "Difference to pay")}
-        methods={["cash", "card"]}
-        start={posMethod(order) === "card" ? "card" : "cash"}
-        busy={saving}
-        ar={ar}
-        onPay={(payment) => void swap(payment)}
-        onClose={() => setPaying(false)}
-      />
-    )}
     <div
       className={`fixed inset-0 z-[70] flex ${raised ? "items-start pt-4" : "items-center"} justify-center bg-black/60 p-3 sm:p-4 transition-[padding-top] duration-200`}
       onClick={() => {
@@ -1036,9 +1003,9 @@ export default function InvoiceSwapDialog({
           </h3>
           <p className="mt-0.5 pe-10 text-[11px] text-muted-foreground">
             {many
-              ? t("اختار بديل كل قطعة، والفرق بينحسب مرة وحدة عن الكل", "Choose what replaces each piece; the difference is worked out once, over all of them")
+              ? t("اختر بديل كل قطعة، ويُحتسب الفرق مرة واحدة عن الجميع", "Choose what replaces each piece; the difference is worked out once, over all of them")
               : t(
-                  "القطعة الحالية ترجع للمخزون، والبديلة (قطعة أو أكثر) تنخصم منه وتدخل الفاتورة مكانها",
+                  "تعود القطعة الحالية إلى المخزون، وتُخصم البديلة (قطعة أو أكثر) منه وتحل محلها في الفاتورة",
                   "The current piece goes back to stock; the new piece(s) come out and take its place on the invoice",
                 )}
           </p>
@@ -1084,7 +1051,7 @@ export default function InvoiceSwapDialog({
                       </div>
                       {l.quantity > 1 && (
                         <div className="order-last flex w-full items-center justify-between gap-2 rounded-lg bg-muted/50 py-1 pe-1 ps-2.5 sm:order-none sm:w-auto sm:bg-transparent sm:p-0">
-                          <span className="text-xs text-muted-foreground sm:hidden">{t("كم قطعة بدها تتبدّل؟", "How many to swap?")}</span>
+                          <span className="text-xs text-muted-foreground sm:hidden">{t("كم قطعة تريد تبديلها؟", "How many to swap?")}</span>
                           {howMany}
                         </div>
                       )}
@@ -1100,7 +1067,7 @@ export default function InvoiceSwapDialog({
                             type="button"
                             onClick={() => settle({ qty, pieces: [] })}
                             className="h-10 flex-1 rounded-lg border border-border bg-background px-2 text-xs font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                            title={t("بترجع القطعة وثمنها بينحسب من ثمن القطع الجديدة", "It comes back, and its price goes towards the new pieces")}
+                            title={t("تُعاد القطعة ويُحتسب ثمنها من ثمن القطع الجديدة", "It comes back, and its price goes towards the new pieces")}
                             data-testid="button-swap-nothing"
                           >
                             {t("بدون بديل", "Nothing instead")}
@@ -1114,7 +1081,7 @@ export default function InvoiceSwapDialog({
                             data-testid="button-swap-next"
                           >
                             <Check className="h-4 w-4" />
-                            {waiting > 0 ? t("تمام، اللي بعدها", "OK, the next one") : t("تمام", "OK")}
+                            {waiting > 0 ? t("التالي", "OK, the next one") : t("تم", "OK")}
                           </button>
                         )}
                       </div>
@@ -1162,8 +1129,8 @@ export default function InvoiceSwapDialog({
                     <>
                       <p className="text-[11px] font-semibold">
                         {diff > 0
-                          ? t("المطلوب من الزبونة", "Amount due from the customer")
-                          : t("بترجع للزبونة", "Back to the customer")}
+                          ? t("المطلوب من العميل", "Amount due from the customer")
+                          : t("يُعاد للعميل", "Back to the customer")}
                       </p>
                       <p className="text-xl font-extrabold leading-tight ltr-num">{money(Math.abs(diff))}</p>
                     </>
@@ -1181,7 +1148,6 @@ export default function InvoiceSwapDialog({
                   </p>
                 </div>
               </div>
-              {diff < -0.005 && !delivery && <BackBy order={order} cash={cashBack} ar={ar} onChange={setCashBack} />}
             </div>
           )}
           <div className="flex gap-2">
@@ -1196,22 +1162,20 @@ export default function InvoiceSwapDialog({
           </button>
           <button
             type="button"
-            onClick={() => { if (diff > 0.005 && !delivery) setPaying(true); else void swap(); }}
+            onClick={() => void swap()}
             disabled={!ready || saving}
             className="flex h-11 flex-[2] items-center justify-center gap-2 rounded-lg bg-blue-600 text-sm font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-45"
             data-testid="button-swap-confirm"
           >
             {saving ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
-            {ready && diff > 0.005 && !delivery
-              ? <span>{t("ادفع الفرق", "Collect")} <span className="ltr-num">{money(diff)}</span></span>
-              : ready
+            {ready
               ? piecesCount > 1
                 ? t(`تأكيد التبديل (${pieceCount(piecesCount, true)})`, `Confirm swap (${pieceCount(piecesCount, false)})`)
                 : t("تأكيد التبديل", "Confirm swap")
               : many
               ? waiting > 0
-                ? t(`ضايل ${pieceCount(waiting, true)} بدون بديل`, `${pieceCount(waiting, false)} still to choose for`)
-                : t("اختار قطعة جديدة وحدة عالأقل", "Choose at least one new piece")
+                ? t(`بدون بديل بعد: ${pieceCount(waiting, true)}`, `${pieceCount(waiting, false)} still to choose for`)
+                : t("اختر قطعة جديدة واحدة على الأقل", "Choose at least one new piece")
               : picking
                 ? t("اختر الموديل البديل", "Choose the replacement model")
                 : needsColor && !color
@@ -1224,6 +1188,5 @@ export default function InvoiceSwapDialog({
         </div>
       </div>
     </div>
-    </>
   );
 }

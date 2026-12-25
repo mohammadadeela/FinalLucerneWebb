@@ -100,7 +100,7 @@ export function PosProductSales({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        title={ar ? "كل مبيعات هالمنتج" : "Every sale of this product"}
+        title={ar ? "جميع مبيعات هذا المنتج" : "Every sale of this product"}
         className="flex h-9 shrink-0 items-center gap-1.5 rounded-xl border-2 border-border px-2.5 text-xs font-bold text-muted-foreground transition-colors hover:border-foreground/40 hover:text-foreground active:scale-95"
         data-testid="pos-product-sales-button"
       >
@@ -330,11 +330,11 @@ function SalesWindow({
   const locale = ar ? arLocale : enUS;
   const when = (iso: string) => format(new Date(iso), "d MMM yyyy · HH:mm", { locale });
   const channels = (["store", "delivery", "web"] as const).filter((c) => (group?.rows ?? []).some((r) => r.channel === c));
-  const channelLabel = (c: Channel) => (c === "store" ? (ar ? "المحل" : "Shop") : c === "delivery" ? (ar ? "توصيل" : "Delivery") : ar ? "الموقع" : "Website");
+  const channelLabel = (c: Channel) => (c === "store" ? (ar ? "المتجر" : "Shop") : c === "delivery" ? (ar ? "توصيل" : "Delivery") : ar ? "الموقع" : "Website");
   const ChannelIcon = ({ c, className }: { c: Channel; className?: string }) =>
     c === "store" ? <Store className={className} /> : c === "delivery" ? <Truck className={className} /> : <Globe className={className} />;
   const paymentLabel = (r: SaleRow) => {
-    if (r.source === "web") return r.payment.toLowerCase() === "cash on delivery" ? (ar ? "عند الاستلام" : "On delivery") : ar ? "أونلاين" : "Online";
+    if (r.source === "web") return r.payment.toLowerCase() === "cash on delivery" ? (ar ? "عند الاستلام" : "On delivery") : ar ? "دفع إلكتروني" : "Online";
     return r.payment === "card" ? (ar ? "بطاقة" : "Card") : r.payment === "split" ? (ar ? "مختلط" : "Split") : ar ? "نقدي" : "Cash";
   };
   const statusLabel = (st: string) =>
@@ -342,7 +342,7 @@ function SalesWindow({
       Pending: ar ? "قيد الانتظار" : "Pending",
       ReadyForPickup: ar ? "جاهز للاستلام" : "Ready for pickup",
       OnTheWay: ar ? "في الطريق" : "On the way",
-    })[st] ?? (ar ? "لسا ما وصل" : "Not delivered yet");
+    })[st] ?? (ar ? "لم يصل بعد" : "Not delivered yet");
   const Back = ar ? ChevronLeft : ChevronRight;
 
   const openRow = (r: SaleRow) => {
@@ -352,14 +352,14 @@ function SalesWindow({
 
   /** Why a line is not a sale, in plain words. */
   const whyNot = (r: SaleRow): string => {
-    if (r.source === "web" && !r.counted) return ar ? "لسا ما وصل للزبونة — بينحسب لما يوصل" : "Not delivered yet — counts once delivered";
-    if (r.cameBack && r.channel === "delivery") return ar ? "رجعت مع التوصيل — ما انباعت" : "Came back with the courier — not sold";
-    if (r.cameBack) return ar ? "رجعت للمحل — ما انباعت" : "Brought back to the shop — not sold";
-    if (r.swappedOut) return ar ? "انبدلت بقطعة تانية على نفس الفاتورة — ما انباعت" : "Swapped for another piece on the invoice — not sold";
-    if (r.exchanged > 0 && r.returned > 0) return ar ? "رجعت كلها (تبديل وإرجاع) — ما انباعت" : "All came back (exchange and return) — not sold";
-    if (r.exchanged > 0) return ar ? "رجعت وانبدلت بقطعة تانية — ما انباعت" : "Brought back for an exchange — not sold";
-    if (r.returned > 0) return ar ? "رجعت — ما انباعت" : "Returned — not sold";
-    return ar ? "مش محسوبة" : "Not counted";
+    if (r.source === "web" && !r.counted) return ar ? "لم يصل إلى العميل بعد، ويُحتسب عند استلامه" : "Not delivered yet — counts once delivered";
+    if (r.cameBack && r.channel === "delivery") return ar ? "أُعيدت مع التوصيل، ولم تُبَع" : "Came back with the courier — not sold";
+    if (r.cameBack) return ar ? "أُعيدت إلى المتجر، ولم تُبَع" : "Brought back to the shop — not sold";
+    if (r.swappedOut) return ar ? "استُبدلت بقطعة أخرى على الفاتورة نفسها، ولم تُبَع" : "Swapped for another piece on the invoice — not sold";
+    if (r.exchanged > 0 && r.returned > 0) return ar ? "أُعيدت كاملةً (تبديل وإرجاع)، ولم تُبَع" : "All came back (exchange and return) — not sold";
+    if (r.exchanged > 0) return ar ? "أُعيدت واستُبدلت بقطعة أخرى، ولم تُبَع" : "Brought back for an exchange — not sold";
+    if (r.returned > 0) return ar ? "أُعيدت، ولم تُبَع" : "Returned — not sold";
+    return ar ? "غير محتسبة" : "Not counted";
   };
 
   const renderRow = (r: SaleRow) => {
@@ -403,13 +403,13 @@ function SalesWindow({
                               {r.exchangeInvoice && (
                                 <Tag tone="violet">
                                   <ArrowLeftRight className="h-3 w-3" />
-                                  {ar ? "طلعت بتبديل" : "Out in an exchange"}
+                                  {ar ? "خرجت ضمن تبديل" : "Out in an exchange"}
                                 </Tag>
                               )}
                               {r.swappedIn && !r.exchangeInvoice && (
                                 <Tag tone="violet">
                                   <ArrowLeftRight className="h-3 w-3" />
-                                  {ar ? "طلعت بتبديل على الفاتورة" : "Swapped onto the invoice"}
+                                  {ar ? "خرجت ضمن تبديل على الفاتورة" : "Swapped onto the invoice"}
                                 </Tag>
                               )}
                               {r.source === "web" && !r.counted && r.status && <Tag tone="amber">{statusLabel(r.status)}</Tag>}
@@ -439,20 +439,20 @@ function SalesWindow({
                               {isFinal(r) && r.returned > 0 && (
                                 <Tag tone="red">
                                   <Undo2 className="h-3 w-3" />
-                                  {ar ? `رجعت ${r.returned}` : `${r.returned} returned`}
+                                  {ar ? `أُعيد منها ${r.returned}` : `${r.returned} returned`}
                                 </Tag>
                               )}
                               {isFinal(r) && r.exchanged > 0 && (
                                 <Tag tone="amber">
                                   <ArrowLeftRight className="h-3 w-3" />
-                                  {ar ? `انبدلت ${r.exchanged}` : `${r.exchanged} exchanged back`}
+                                  {ar ? `استُبدل منها ${r.exchanged}` : `${r.exchanged} exchanged back`}
                                 </Tag>
                               )}
                               {resale.from.has(r.key) && (
                                 <Tag tone="emerald">
                                   <RotateCcw className="h-3 w-3" />
                                   {ar
-                                    ? `انباعت من جديد بعد ما رجعت من ${resale.from.get(r.key)!.map((id) => `#${id}`).join("، ")}`
+                                    ? `بيعت من جديد بعد إرجاعها من ${resale.from.get(r.key)!.map((id) => `#${id}`).join("، ")}`
                                     : `Sold again after it came back from ${resale.from.get(r.key)!.map((id) => `#${id}`).join(", ")}`}
                                 </Tag>
                               )}
@@ -460,7 +460,7 @@ function SalesWindow({
                                 <Tag tone="emerald">
                                   <RotateCcw className="h-3 w-3" />
                                   {ar
-                                    ? `رجعت وانباعت من جديد على ${resale.to.get(r.key)!.map((id) => `#${id}`).join("، ")}`
+                                    ? `أُعيدت وبيعت من جديد على ${resale.to.get(r.key)!.map((id) => `#${id}`).join("، ")}`
                                     : `Came back, sold again on ${resale.to.get(r.key)!.map((id) => `#${id}`).join(", ")}`}
                                 </Tag>
                               )}
@@ -510,7 +510,7 @@ function SalesWindow({
             </h3>
             {s?.lastSale && (
               <p className="mt-0.5 text-xs text-muted-foreground">
-                {ar ? "آخر بيعة" : "Last sale"} {when(s.lastSale)}
+                {ar ? "آخر المبيعات" : "Last sale"} {when(s.lastSale)}
               </p>
             )}
           </div>
@@ -532,9 +532,9 @@ function SalesWindow({
             </div>
           ) : isError || !data || !group ? (
             <div className="flex flex-col items-center gap-3 py-16 text-center text-sm text-muted-foreground">
-              {ar ? "ما قدرنا نجيب المبيعات" : "Couldn't load the sales"}
+              {ar ? "تعذّر تحميل المبيعات" : "Couldn't load the sales"}
               <button type="button" onClick={() => refetch()} className="rounded-xl border-2 border-border px-4 py-2 text-xs font-bold text-foreground active:scale-95">
-                {ar ? "جرّب مرة تانية" : "Try again"}
+                {ar ? "إعادة المحاولة" : "Try again"}
               </button>
             </div>
           ) : data.rows.length === 0 ? (
@@ -542,7 +542,7 @@ function SalesWindow({
               <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-muted">
                 <PackageOpen className="h-6 w-6 text-muted-foreground" />
               </div>
-              <p className="font-semibold">{ar ? "لسا ما انباع من هالمنتج" : "No sales of this product yet"}</p>
+              <p className="font-semibold">{ar ? "لا توجد مبيعات لهذا المنتج بعد" : "No sales of this product yet"}</p>
             </div>
           ) : (
             <div className="space-y-4 p-4 sm:p-5">
@@ -590,22 +590,22 @@ function SalesWindow({
                   <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-muted">
                     <PackageOpen className="h-5 w-5 text-muted-foreground" />
                   </div>
-                  <p className="text-sm font-semibold text-muted-foreground">{ar ? "هاللون لسا ما انباع منه" : "No sales of this colour yet"}</p>
+                  <p className="text-sm font-semibold text-muted-foreground">{ar ? "لا توجد مبيعات لهذا اللون بعد" : "No sales of this colour yet"}</p>
                 </div>
               ) : (
               <>
               {/* Totals */}
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 <Stat
-                  label={ar ? "قطع انباعت" : "Pieces sold"}
+                  label={ar ? "قطع مباعة" : "Pieces sold"}
                   value={String(s.pieces)}
-                  note={s.exchangedOut > 0 ? (ar ? `+ ${s.exchangedOut} طلعت بتبديل` : `+ ${s.exchangedOut} out in exchanges`) : undefined}
+                  note={s.exchangedOut > 0 ? (ar ? `+ ${s.exchangedOut} خرجت ضمن تبديل` : `+ ${s.exchangedOut} out in exchanges`) : undefined}
                   strong
                 />
                 <Stat label={ar ? "المبلغ" : "Amount"} value={money(s.amount)} />
                 <Stat label={ar ? "فواتير" : "Invoices"} value={String(s.invoices)} />
                 <Stat
-                  label={ar ? "رجعت / انبدلت" : "Returned / exchanged"}
+                  label={ar ? "مُعادة / مستبدلة" : "Returned / exchanged"}
                   value={s.returned + s.exchangedBack > 0 ? `${s.returned} / ${s.exchangedBack}` : "—"}
                 />
               </div>
@@ -613,7 +613,7 @@ function SalesWindow({
               {s.pendingOrders > 0 && (
                 <p className="rounded-2xl bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
                   {ar
-                    ? `${s.pendingOrders} ${s.pendingOrders === 1 ? "طلب" : "طلبات"} من الموقع لسا ما وصلت (${s.pendingPieces} ${s.pendingPieces === 1 ? "قطعة" : "قطع"}) — مش محسوبة بالمجموع`
+                    ? `${s.pendingOrders} ${s.pendingOrders === 1 ? "طلب" : "طلبات"} من الموقع لم تصل بعد (${s.pendingPieces} ${s.pendingPieces === 1 ? "قطعة" : "قطع"}) — غير محتسبة في المجموع`
                     : `${s.pendingOrders} website ${s.pendingOrders === 1 ? "order" : "orders"} not delivered yet (${s.pendingPieces} pcs) — not in the totals`}
                 </p>
               )}
@@ -657,22 +657,22 @@ function SalesWindow({
                         <span className="text-sm font-bold">{b.size || (ar ? "بدون" : "None")}</span>
                         {(b.sold > 0 || b.exchanged + b.back + b.returned === 0) && (
                           <span className={`text-[11px] ${size === b.size ? "opacity-80" : "text-muted-foreground"}`}>
-                            {ar ? `انباع ${b.sold}` : `${b.sold} sold`}
+                            {ar ? `مباع ${b.sold}` : `${b.sold} sold`}
                           </span>
                         )}
                         {b.back > 0 && (
                           <span className={`text-[10.5px] font-semibold ${size === b.size ? "text-amber-200" : "text-amber-700 dark:text-amber-400"}`}>
-                            {ar ? `انباعت وانبدلت ${b.back}` : `${b.back} sold, swapped back`}
+                            {ar ? `بيعت واستُبدلت ${b.back}` : `${b.back} sold, swapped back`}
                           </span>
                         )}
                         {b.returned > 0 && (
                           <span className={`text-[10.5px] font-semibold ${size === b.size ? "text-rose-200" : "text-rose-600 dark:text-rose-400"}`}>
-                            {ar ? `انباعت ورجعت ${b.returned}` : `${b.returned} sold, returned`}
+                            {ar ? `بيعت وأُعيدت ${b.returned}` : `${b.returned} sold, returned`}
                           </span>
                         )}
                         {(resale.bySize.get(b.size || "") || 0) > 0 && (
                           <span className={`text-[10.5px] font-semibold ${size === b.size ? "text-emerald-200" : "text-emerald-700 dark:text-emerald-400"}`}>
-                            {ar ? `انباعت من جديد ${resale.bySize.get(b.size || "")}` : `${resale.bySize.get(b.size || "")} sold again`}
+                            {ar ? `بيعت من جديد ${resale.bySize.get(b.size || "")}` : `${resale.bySize.get(b.size || "")} sold again`}
                           </span>
                         )}
                         {b.exchanged > 0 && (
@@ -690,16 +690,16 @@ function SalesWindow({
               <div>
                 <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-muted-foreground">
                   <span>
-                    {listTotals.pieces + listTotals.exchanged} {ar ? (listTotals.pieces + listTotals.exchanged === 1 ? "قطعة طلعت" : "قطع طلعت") : listTotals.pieces + listTotals.exchanged === 1 ? "piece out" : "pieces out"}
-                    {listTotals.exchanged > 0 && (ar ? ` · ${listTotals.pieces} انباعت · ${listTotals.exchanged} بدل` : ` · ${listTotals.pieces} sold · ${listTotals.exchanged} exch.`)}
+                    {listTotals.pieces + listTotals.exchanged} {ar ? (listTotals.pieces + listTotals.exchanged === 1 ? "قطعة خرجت" : "قطع خرجت") : listTotals.pieces + listTotals.exchanged === 1 ? "piece out" : "pieces out"}
+                    {listTotals.exchanged > 0 && (ar ? ` · ${listTotals.pieces} مباعة · ${listTotals.exchanged} بديلة` : ` · ${listTotals.pieces} sold · ${listTotals.exchanged} exch.`)}
                   </span>
                   {(channel !== "all" || size !== null) && <span className="ltr-num">{money(listTotals.amount)}</span>}
                 </div>
                 {finals.length === 0 ? (
                   <p className="rounded-2xl border border-dashed border-border px-3 py-6 text-center text-sm text-muted-foreground">
                     {others.length > 0
-                      ? ar ? "ما ضلّت ولا قطعة مبيوعة هون — تفاصيلها تحت" : "No piece stayed sold here — details below"
-                      : ar ? "ولا قطعة انباعت هون" : "Nothing sold here"}
+                      ? ar ? "لم تبقَ أي قطعة مباعة هنا، والتفاصيل في الأسفل" : "No piece stayed sold here — details below"
+                      : ar ? "لم تُبَع أي قطعة هنا" : "Nothing sold here"}
                   </p>
                 ) : (
                   <div className="space-y-2">{finals.slice(0, shown).map((r) => renderRow(r))}</div>
@@ -725,9 +725,9 @@ function SalesWindow({
                       data-testid="pos-sales-others-toggle"
                     >
                       <span>
-                        {ar ? `مش محسوبة بالمبيعات (${others.length})` : `Not counted as sales (${others.length})`}
+                        {ar ? `غير محتسبة ضمن المبيعات (${others.length})` : `Not counted as sales (${others.length})`}
                         <span className="ms-1.5 font-medium opacity-80">
-                          {ar ? "— بالطريق، انبدلت أو رجعت" : "— on the way, swapped or returned"}
+                          {ar ? "— قيد التوصيل أو مستبدلة أو مُعادة" : "— on the way, swapped or returned"}
                         </span>
                       </span>
                       <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${showOthers || finals.length === 0 ? "rotate-180" : ""}`} />

@@ -39,5 +39,5 @@ export function useCapital(refetchInterval?: number) {
 
 /** How the capital is worked out, in a line under it. */
 export const capitalRule = (ar: boolean, inTwo: boolean) =>
-  (ar ? "رأس المال = تكلفة القطع اللي بالمخزن. المنتج اللي ما إلو تكلفة محفوظة محسوب بنص سعره." : "Capital = what the pieces in stock cost. A product with no saved cost counts at half its price.") +
-  (inTwo ? (ar ? " والمنتج الموجود بأكتر من فئة أو فئة فرعية محسوب بكل وحدة منهم، وبالإجمالي مرة وحدة." : " A product in more than one category or subcategory counts in each of them, and once in the total.") : "");
+  (ar ? "رأس المال هو تكلفة القطع الموجودة في المخزن. ويُحتسب المنتج الذي لا توجد له تكلفة محفوظة بنصف سعره." : "Capital = what the pieces in stock cost. A product with no saved cost counts at half its price.") +
+  (inTwo ? (ar ? " والمنتج الموجود في أكثر من فئة أو فئة فرعية يُحتسب في كل واحدة منها، وفي الإجمالي مرة واحدة." : " A product in more than one category or subcategory counts in each of them, and once in the total.") : "");

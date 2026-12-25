@@ -44,14 +44,14 @@ export default function OfflineSyncPanel() {
     if (r.failed > 0) {
       toast({
         title: ar ? "فاتورة تحتاج مراجعة" : "An invoice needs attention",
-        description: ar ? "رفض الخادم فاتورة. افتحي لوحة المزامنة لرؤية السبب." : "The server refused an invoice. Open the sync panel to see why.",
+        description: ar ? "رفض الخادم فاتورة. افتح لوحة المزامنة لمعرفة السبب." : "The server refused an invoice. Open the sync panel to see why.",
         variant: "destructive",
       });
       setOpen(true);
     }
     if (r.stoppedBecause === "login") {
       toast({
-        title: ar ? "سجّلي الدخول لإكمال المزامنة" : "Sign in to finish syncing",
+        title: ar ? "سجّل الدخول لإكمال المزامنة" : "Sign in to finish syncing",
         description: ar ? "مبيعاتك محفوظة وستُرسل بعد تسجيل الدخول." : "Your sales are safe and will upload after you sign in.",
         variant: "destructive",
       });
@@ -86,7 +86,7 @@ export default function OfflineSyncPanel() {
     retry: ar ? "إعادة المحاولة" : "Retry",
     copy: ar ? "نسخ التفاصيل" : "Copy details",
     del: ar ? "حذف" : "Delete",
-    confirmDel: ar ? "تأكدي أنك نسختِ التفاصيل أو سجّلتِ هذه الفاتورة يدوياً. حذفها نهائي." : "Make sure you've copied the details or entered this sale by hand. Deleting is permanent.",
+    confirmDel: ar ? "يرجى التأكد من نسخ التفاصيل أو تسجيل هذه الفاتورة يدوياً. حذفها نهائي." : "Make sure you've copied the details or entered this sale by hand. Deleting is permanent.",
     recent: ar ? "أُرسلت مؤخراً" : "Recently uploaded",
   };
 

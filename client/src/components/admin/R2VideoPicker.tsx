@@ -127,7 +127,7 @@ export function R2VideoPickerDialog({
           </DialogHeader>
           <p className="-mt-2 text-xs text-muted-foreground">
             {ar
-              ? "اضغط على الصورة لاختيار الفيديو، وعلى زر التشغيل لمشاهدته. تقدر تختار أكثر من فيديو."
+              ? "اضغط على الصورة لاختيار الفيديو، وعلى زر التشغيل لمشاهدته. يمكنك اختيار أكثر من فيديو."
               : "Tap a video to choose it, or its play button to watch it. You can choose more than one."}
           </p>
 
@@ -189,7 +189,7 @@ export function R2VideoPickerDialog({
                 })}
                 {!videos.length && !loading && (
                   <div className="col-span-full py-8 text-center text-sm text-muted-foreground">
-                    {ar ? "ما في فيديوهات بمكتبة R2 بعد." : "No videos in the R2 library yet."}
+                    {ar ? "لا توجد مقاطع فيديو في مكتبة R2 بعد." : "No videos in the R2 library yet."}
                   </div>
                 )}
               </div>

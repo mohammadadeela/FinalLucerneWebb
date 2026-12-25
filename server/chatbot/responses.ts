@@ -29,7 +29,7 @@ function productReply(
   if (lang === "ar") {
     const colorTxt = entities.color ? ` باللون ${COLOR_AR[entities.color] ?? entities.color}` : "";
     reply = hasFilters
-      ? `أكيد! 😍 جهّزت لكِ المنتجات المناسبة${colorTxt}. اضغطي الزر بالأسفل لعرضها:`
+      ? `بالتأكيد! 😍 جهّزت لكِ المنتجات المناسبة${colorTxt}. اضغطي الزر بالأسفل لعرضها:`
       : "تفضلي، يمكنكِ تصفح مجموعتنا الكاملة من هنا:";
   } else {
     const colorTxt = entities.color ? ` in ${entities.color}` : "";
@@ -89,7 +89,7 @@ export function orderStatusReply(opts: {
   if (state === "not_found" || !order) {
     return {
       reply: ar
-        ? "ما لقيت طلب بهذا الرقم في حسابك 🤔\n\nتأكدي من رقم الطلب، أو راجعي قائمة «طلباتي». لو تحتاجين مساعدة تواصلي معنا."
+        ? "لم أجد طلباً بهذا الرقم في حسابكِ 🤔\n\nتأكدي من رقم الطلب، أو راجعي قائمة «طلباتي». وإذا احتجتِ إلى مساعدة فتواصلي معنا."
         : "I couldn't find an order with that number in your account 🤔\n\nPlease double-check the number, or view your full list under 'My Orders'. Need help? Reach out to us.",
       buttons: [
         { label: ar ? "طلباتي 📦" : "My Orders 📦", url: "/profile" },
@@ -129,7 +129,7 @@ export function buildResponse(
     case "greeting":
       return {
         reply: ar
-          ? "أهلاً وسهلاً! 👋 أنا لوسي، مساعدتك الشخصية في لوسيرن بوتيك.\n\nكيف أقدر أساعدك اليوم؟ اختاري من الاقتراحات أدناه أو اكتبي سؤالك 💬"
+          ? "أهلاً وسهلاً! 👋 أنا لوسي، مساعدتكِ الشخصية في لوسيرن بوتيك.\n\nكيف يمكنني مساعدتكِ اليوم؟ اختاري من الاقتراحات أدناه أو اكتبي سؤالكِ 💬"
           : "Welcome! 👋 I'm Lucy, your personal Lucerne Boutique assistant.\n\nHow can I help you today? Choose from the suggestions or type your question 💬",
       };
 
@@ -201,7 +201,7 @@ export function buildResponse(
     case "size_help":
       return {
         reply: ar
-          ? "دليل المقاسات يساعدكِ تختاري المقاس الصحيح 📏\n\nكل منتج عنده جدول مقاسات خاص موجود في صفحة المنتج مباشرة.\n\nيمكنكِ أيضاً التواصل معنا لمساعدتك في اختيار مقاسك."
+          ? "يساعدكِ دليل المقاسات على اختيار المقاس الصحيح 📏\n\nلكل منتج جدول مقاسات خاص في صفحته مباشرة.\n\nويمكنكِ أيضاً التواصل معنا لمساعدتكِ في اختيار مقاسكِ."
           : "Our size guide helps you find the perfect fit 📏\n\nEach product has its own size chart available on the product page.\n\nYou can also contact us and we'll help you choose!",
         buttons: [
           { label: ar ? "تصفحي المنتجات 🛍️" : "Browse Products 🛍️", url: "/shop" },
@@ -213,7 +213,7 @@ export function buildResponse(
     case "payment_methods":
       return {
         reply: ar
-          ? facts?.payment || "الدفع عند الاستلام، وطرق الدفع كلها بتظهر عند إتمام الطلب."
+          ? facts?.payment || "الدفع عند الاستلام، وتظهر جميع طرق الدفع عند إتمام الطلب."
           : facts?.payment || "Cash on delivery; every way to pay is shown at checkout.",
         buttons: [
           { label: ar ? "إتمام الطلب 💳" : "Go to Checkout 💳", url: "/cart" },
@@ -273,7 +273,7 @@ export function buildResponse(
     case "location":
       return {
         reply: ar
-          ? facts?.visit ? `بتشرفينا! 📍\n\n${facts.visit}\n\nوالخريطة من هنا:` : "يسعدنا زيارتك! 📍\n\nيمكنكِ الاطلاع على عنوان المتجر وساعات العمل وخريطة الموقع من هنا:"
+          ? facts?.visit ? `يسعدنا استقبالكِ! 📍\n\n${facts.visit}\n\nوالخريطة من هنا:` : "يسعدنا زيارتك! 📍\n\nيمكنكِ الاطلاع على عنوان المتجر وساعات العمل وخريطة الموقع من هنا:"
           : facts?.visit ? `We'd love to see you! 📍\n\n${facts.visit}\n\nThe map is here:` : "We'd love to see you! 📍\n\nFind our store address, opening hours, and location map here:",
         buttons: [
           { label: ar ? "موقعنا 📍" : "Our Location 📍", url: "/our-location" },
@@ -321,7 +321,7 @@ export function buildResponse(
     case "human_support":
       return {
         reply: ar
-          ? "أكيد! يمكنكِ التواصل معنا مباشرة على واتساب وسنرد عليكِ في أقرب وقت 🤍"
+          ? "بالتأكيد! يمكنكِ التواصل معنا مباشرة على واتساب وسنرد عليكِ في أقرب وقت 🤍"
           : "Of course! Reach us directly on WhatsApp and we'll get back to you shortly 🤍",
         buttons: [
           { label: ar ? "تواصلي على واتساب 💬" : "Chat on WhatsApp 💬", url: `https://wa.me/${whatsapp}` },
@@ -345,14 +345,14 @@ export function buildResponse(
     default:
       return {
         reply: ar
-          ? "آسف، ما فهمت قصدك تماماً 😅\nاختاري من الاقتراحات أدناه أو اكتبي سؤالك بشكل آخر:"
+          ? "عذراً، لم أفهم سؤالكِ تماماً 😅\nاختاري من الاقتراحات أدناه أو اكتبي سؤالكِ بصيغة أخرى:"
           : "Sorry, I didn't quite understand 😅\nChoose from the suggestions below or try rephrasing:",
         buttons: ar
           ? [
               { label: "فساتين 👗",         url: "/dresses" },
               { label: "أحذية 👠",           url: "/shoes" },
               { label: "عروض 🏷️",           url: "/sales" },
-              { label: "وين طلبي؟ 🚚",       url: "/profile" },
+              { label: "أين طلبي؟ 🚚",       url: "/profile" },
               { label: "نقاطي 💎",           url: "/profile" },
               { label: "كود خصم 🎁",         url: "/cart" },
               { label: "الاستبدال 🔁",        url: "/shipping-returns" },

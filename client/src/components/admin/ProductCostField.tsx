@@ -109,7 +109,7 @@ export function ProductCostField({
               }}
               style={{ WebkitTextSecurity: "disc" } as CSSProperties}
               className="h-9 rounded-md"
-              placeholder={ar ? "كلمة السر" : "Password"}
+              placeholder={ar ? "كلمة المرور" : "Password"}
               data-testid="input-cost-password"
             />
             <Button

@@ -101,7 +101,7 @@ export function DeliveryAreaPicker({
           type="text"
           value={customer}
           onChange={(e) => onCustomer(e.target.value.slice(0, 80))}
-          placeholder={ar ? "اسم الزبون (اختياري)" : "Customer name (optional)"}
+          placeholder={ar ? "اسم العميل (اختياري)" : "Customer name (optional)"}
           className="h-9 w-full rounded-xl border border-border bg-background ps-9 pe-3 text-sm outline-none transition-colors focus:border-foreground"
           data-testid="input-delivery-customer"
         />
@@ -185,7 +185,7 @@ export function InvoiceDeliveryArea({
       {editing && (
         <div className="mt-2.5 space-y-2">
           <DeliveryAreaPicker zones={zones} region={region} city={city} customer={customer} onRegion={setRegion} onCity={setCity} onCustomer={setCustomer} ar={ar} />
-          {failed && <p className="text-[11px] font-semibold text-red-600">{ar ? "لم يتم الحفظ، حاولي مرة أخرى" : "Not saved, please try again"}</p>}
+          {failed && <p className="text-[11px] font-semibold text-red-600">{ar ? "لم يتم الحفظ، يرجى المحاولة مرة أخرى" : "Not saved, please try again"}</p>}
           <div className="flex gap-2">
             <button
               type="button"

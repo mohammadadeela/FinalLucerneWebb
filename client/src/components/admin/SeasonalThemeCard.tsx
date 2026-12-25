@@ -123,7 +123,7 @@ export default function SeasonalThemeCard({
                 />
                 <p className="text-[11px] text-muted-foreground text-start">
                   {days === null
-                    ? tr("مواعيد الأعياد تتبع رؤية الهلال، لذا أدخليها يدوياً. اتركيه فارغاً لإخفاء العدّاد.", "Eid dates follow the moon sighting, so enter them by hand. Leave it empty to hide the countdown.")
+                    ? tr("مواعيد الأعياد تتبع رؤية الهلال، لذا تُدخل يدوياً. اترك الحقل فارغاً لإخفاء العدّاد.", "Eid dates follow the moon sighting, so enter them by hand. Leave it empty to hide the countdown.")
                     : days < 0
                       ? tr("هذا التاريخ مضى — لن يظهر العدّاد.", "This date has passed — the countdown will not show.")
                       : days === 0

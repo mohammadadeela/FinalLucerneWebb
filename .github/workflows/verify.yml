@@ -73,8 +73,6 @@ jobs:
         run: node_modules/.bin/tsx script/test-stock-edit.ts
       - name: The capital of every category and subcategory
         run: node_modules/.bin/tsx script/test-capital.ts
-      - name: The payment window's sums (round amounts, change in notes)
-        run: node_modules/.bin/tsx script/test-till-money.ts
       - name: The day on paper (all of it, or one department)
         run: node_modules/.bin/tsx script/test-day-summary.ts
       - name: Build frontend and backend

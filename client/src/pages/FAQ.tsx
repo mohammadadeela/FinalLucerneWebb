@@ -163,7 +163,7 @@ export default function FAQ() {
         {visible.length === 0 && (
           <div className="rounded-2xl bg-white p-8 text-center" data-testid="faq-empty">
             <p className="text-base font-semibold text-foreground">
-              {isAr ? "ما لقينا سؤال بهذه الكلمات" : "No question matches those words"}
+              {isAr ? "لم نجد سؤالاً بهذه الكلمات" : "No question matches those words"}
             </p>
             <p className="mt-1 text-sm text-muted-foreground">
               {isAr ? "جرّبي كلمة أخرى، أو اسألينا مباشرة على واتساب." : "Try another word, or ask us directly on WhatsApp."}

@@ -29,7 +29,7 @@ export default function CategoryReports() {
     <AdminLayout>
       <AdminPageHeader
         title={t("رأس مال الفئات", "Capital by category")}
-        description={t("كم مصاري موجودة ببضاعة كل فئة. اكبس على الفئة لتشوف مبيعاتها بالتفصيل.", "What each category has in stock, in money. Press one for its sales in detail.")}
+        description={t("رأس المال الموجود في بضاعة كل فئة. اضغط على الفئة لعرض مبيعاتها بالتفصيل.", "What each category has in stock, in money. Press one for its sales in detail.")}
         icon={Wallet}
         iconGradient="from-amber-500 to-orange-600"
         testId="text-category-reports-title"
@@ -50,7 +50,7 @@ export default function CategoryReports() {
         </div>
       ) : isError || !data || !total ? (
         <div className="py-20 text-center">
-          <p className="text-muted-foreground">{t("ما قدرنا نجيب رأس المال.", "The capital could not be loaded.")}</p>
+          <p className="text-muted-foreground">{t("تعذّر تحميل رأس المال.", "The capital could not be loaded.")}</p>
           <Button variant="outline" className="mt-4" onClick={() => void refetch()}>{t("جرّب مرة ثانية", "Try again")}</Button>
         </div>
       ) : (

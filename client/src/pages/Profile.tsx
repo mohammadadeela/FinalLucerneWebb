@@ -584,7 +584,7 @@ export default function Profile() {
                     {[
                       { key: "All",       labelAr: "الكل",         labelEn: "All",        dot: "",              activeBg: "bg-foreground text-background",                              inactiveHover: "hover:bg-muted" },
                       { key: "Pending",   labelAr: "بالانتظار", labelEn: "Pending",    dot: "bg-amber-400",  activeBg: "bg-amber-500 text-white",                                    inactiveHover: "hover:bg-amber-50 hover:text-amber-700 dark:hover:bg-amber-900/20 dark:hover:text-amber-400" },
-                      { key: "OnTheWay",  labelAr: "بالطريق إلك",    labelEn: "On The Way", dot: "bg-blue-500",   activeBg: "bg-blue-600 text-white",                                     inactiveHover: "hover:bg-blue-50 hover:text-blue-700 dark:hover:bg-blue-900/20 dark:hover:text-blue-400" },
+                      { key: "OnTheWay",  labelAr: "في الطريق إليكِ",    labelEn: "On The Way", dot: "bg-blue-500",   activeBg: "bg-blue-600 text-white",                                     inactiveHover: "hover:bg-blue-50 hover:text-blue-700 dark:hover:bg-blue-900/20 dark:hover:text-blue-400" },
                       { key: "Delivered", labelAr: "تم التسليم",   labelEn: "Delivered",  dot: "bg-emerald-500",activeBg: "bg-emerald-600 text-white",                                   inactiveHover: "hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-emerald-900/20 dark:hover:text-emerald-400" },
                       { key: "Cancelled", labelAr: "ملغي",          labelEn: "Cancelled",  dot: "bg-rose-400",   activeBg: "bg-rose-600 text-white",                                     inactiveHover: "hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-900/20 dark:hover:text-rose-400" },
                     ].map(tab => {
@@ -673,7 +673,7 @@ export default function Profile() {
                       </div>
                       <div className="mt-4 flex flex-col gap-3 border-t border-border/70 pt-4 sm:flex-row sm:items-center sm:justify-between">
                         <div className="flex flex-wrap gap-2 text-[11px] uppercase tracking-[0.2em] text-muted-foreground">
-                          <span className="rounded-full bg-background px-3 py-1.5">{language === "ar" ? "طلب اونلاين" : "Online Order"}</span>
+                          <span className="rounded-full bg-background px-3 py-1.5">{language === "ar" ? "طلب من الموقع" : "Online Order"}</span>
                         </div>
                         <Button variant="ghost" size="sm" className="h-11 !rounded-full border border-border/70 px-4 text-xs font-semibold uppercase tracking-[0.18em] hover:bg-background sm:min-w-[170px] animate-shake-hint" onClick={() => { setSelectedOrderId(order.id); setShowDetails(true); }} data-testid={`button-view-details-${order.id}`}>
                           {t.profile.viewDetails} <ExternalLink className="w-3 h-3 ms-2" />
