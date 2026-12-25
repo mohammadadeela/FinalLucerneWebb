@@ -260,6 +260,14 @@ export function userFriendlyErrorMessage(error: unknown, language: UiLanguage = 
     return GENERIC_ERROR[language];
   }
 
+  // The till refused a sale: which piece, and how many of it are left ("… (black / 38) — only 0 left").
+  const short = message.match(/^(.+?) — only (\d+) left$/);
+  if (short) {
+    const [, piece, left] = short;
+    if (language === "en") return Number(left) === 0 ? `${piece}: sold out` : `${piece}: only ${left} left`;
+    return Number(left) === 0 ? `${piece}: خلصت من المخزون` : `${piece}: ضايل منها ${left} بس`;
+  }
+
   const containsArabic = /[\u0600-\u06ff]/.test(message);
   if ((language === "ar" && containsArabic) || (language === "en" && !containsArabic)) {
     return message;

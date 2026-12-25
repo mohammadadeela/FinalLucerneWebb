@@ -2108,8 +2108,17 @@ export class DatabaseStorage implements IStorage {
   }
 
   async createExchangeRequest(userId: number, data: InsertExchangeRequest): Promise<ExchangeRequest> {
-    const [row] = await db.insert(exchangeRequests).values({ ...data, userId }).returning();
-    return row;
+    // The piece's row is held while it is checked, so two taps at once make one request, not two.
+    return db.transaction(async (tx) => {
+      const itemId = Number((data as any).orderItemId) || 0;
+      if (itemId) {
+        await tx.execute(sql`SELECT id FROM order_items WHERE id = ${itemId} FOR UPDATE`);
+        const [already] = await tx.select({ id: exchangeRequests.id }).from(exchangeRequests).where(eq(exchangeRequests.orderItemId, itemId)).limit(1);
+        if (already) throw new Error("exchange_already_requested");
+      }
+      const [row] = await tx.insert(exchangeRequests).values({ ...data, userId }).returning();
+      return row;
+    });
   }
 
   async getUserExchangeRequests(userId: number): Promise<(ExchangeRequest & { product: Product | null; order: Order | null })[]> {
