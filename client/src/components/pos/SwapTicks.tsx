@@ -56,7 +56,7 @@ export function SwapTicked({ count, ar, onSwap, onClear }: { count: number; ar: 
         data-testid="button-swap-ticked"
       >
         <ArrowLeftRight className="h-[18px] w-[18px] shrink-0" />
-        <span className="truncate">{ar ? `بدّل ${count === 1 ? "القطعة" : `${pieceCount(count, true)} مع بعض`}` : count === 1 ? "Swap this piece" : `Swap ${pieceCount(count, false)} together`}</span>
+        <span className="truncate">{ar ? (count === 1 ? "تبديل القطعة" : `تبديل ${pieceCount(count, true, true)} معًا`) : count === 1 ? "Swap this piece" : `Swap ${pieceCount(count, false)} together`}</span>
       </button>
       <button
         type="button"
