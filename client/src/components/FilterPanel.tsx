@@ -64,6 +64,8 @@ interface FilterPanelProps {
   filters: FilterState;
   onChange: (filters: FilterState) => void;
   defaultSizes?: string[];
+  /** Whether "on sale" can be chosen (not on the sale page itself). */
+  onSaleChoice?: boolean;
 }
 
 export function FilterPanel({
@@ -80,6 +82,7 @@ export function FilterPanel({
   filters,
   onChange,
   defaultSizes,
+  onSaleChoice = true,
 }: FilterPanelProps) {
   const { t, language } = useLanguage();
   const isRtl = language === "ar";
@@ -277,7 +280,7 @@ export function FilterPanel({
       <div>
         <p className={title}>{tr("اعرضي فقط", "Show only")}</p>
         <div className="flex flex-wrap gap-2">
-          <button type="button" aria-pressed={filters.onSale} onClick={() => set({ onSale: !filters.onSale })} className={chip(filters.onSale)} data-testid="toggle-on-sale">{tr("تخفيضات", "On sale")}</button>
+          {onSaleChoice && <button type="button" aria-pressed={filters.onSale} onClick={() => set({ onSale: !filters.onSale })} className={chip(filters.onSale)} data-testid="toggle-on-sale">{tr("تخفيضات", "On sale")}</button>}
           <button type="button" aria-pressed={filters.newArrivals} onClick={() => set({ newArrivals: !filters.newArrivals })} className={chip(filters.newArrivals)} data-testid="toggle-new-arrivals">{tr("وصل حديثاً", "New in")}</button>
           <button type="button" aria-pressed={filters.inStockOnly} onClick={() => set({ inStockOnly: !filters.inStockOnly })} className={chip(filters.inStockOnly)} data-testid="toggle-in-stock">{tr("المتوفر فقط", "In stock")}</button>
         </div>

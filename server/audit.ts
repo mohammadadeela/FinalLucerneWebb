@@ -6,6 +6,7 @@
 // the response is sent. Logging is fire-and-forget and never changes the
 // outcome of the request it observes.
 
+import { isDeliverySale, pieceReturnsOf, standingReturns } from "@shared/posReturn";
 import type { Express, Request, Response, NextFunction } from "express";
 import { sql } from "drizzle-orm";
 import { db } from "./db";
@@ -38,18 +39,17 @@ const ROUTE_ACTIONS: { re: RegExp; method?: string; action: string; entity?: str
   { re: /^\/api\/pos\/orders$/, method: "DELETE", action: "pos.delete_invoices", entity: "invoice" },
   { re: /^\/api\/pos\/orders\/transfer-status$/, action: "pos.transfer", entity: "invoice" },
   { re: /^\/api\/pos\/orders\/\d+\/swap-item$/, action: "pos.swap_item", entity: "invoice" },
+  { re: /^\/api\/pos\/orders\/\d+\/return$/, action: "pos.return", entity: "invoice" },
+  { re: /^\/api\/pos\/orders\/\d+\/return\/undo$/, action: "pos.return_undo", entity: "invoice" },
   { re: /^\/api\/pos\/orders\/\d+$/, action: "pos.update_invoice", entity: "invoice" },
-  { re: /^\/api\/pos\/return$/, action: "pos.return", entity: "invoice" },
 
   { re: /^\/api\/products$/, method: "POST", action: "product.create", entity: "product" },
   { re: /^\/api\/products\/bulk-edit$/, action: "product.bulk_edit", entity: "product" },
-  { re: /^\/api\/products\/bulk-flags$/, action: "product.bulk_flags", entity: "product" },
   { re: /^\/api\/products\/\d+\/variant-stock$/, action: "product.stock", entity: "product" },
   { re: /^\/api\/products\/\d+$/, method: "PUT", action: "product.update", entity: "product" },
   { re: /^\/api\/products\/\d+$/, method: "DELETE", action: "product.delete", entity: "product" },
   { re: /^\/api\/admin\/products\/bulk-discount$/, action: "product.bulk_discount", entity: "product" },
   { re: /^\/api\/admin\/products\/remove-discount$/, action: "product.remove_discount", entity: "product" },
-  { re: /^\/api\/admin\/products\/expire-new-arrivals$/, action: "product.expire_new", entity: "product" },
   { re: /^\/api\/admin\/products\/\d+\/cost$/, action: "product.view_cost", entity: "product" },
   { re: /^\/api\/admin\/products\/(import|bulk-import)$/, action: "product.import", entity: "product" },
   { re: /^\/api\/admin\/bulk-create$/, action: "product.import", entity: "product" },
@@ -148,13 +148,6 @@ function summarize(action: string, method: string, path: string, body: any, resu
       details.exchange = typeof body?.note === "string" && (body.note.includes("فاتورة تبديل") || body.note.includes("EXCHANGE INVOICE"));
       entityName = result?.id != null ? `#${result.id}` : null;
       break;
-    case "pos.return":
-      details.orderId = body?.orderId ?? null;
-      details.mode = body?.mode === "exchange" ? "exchange" : "return";
-      details.items = Array.isArray(body?.items) ? body.items.reduce((n: number, i: any) => n + (Number(i.quantity) || 0), 0) : null;
-      details.override = body?.override === true;
-      entityName = body?.orderId != null ? `#${body.orderId}` : null;
-      break;
     case "pos.swap_item": {
       // What was swapped for what, read from the swap the server just logged on the invoice.
       const swaps = Array.isArray(result?.swapHistory) ? result.swapHistory : [];
@@ -167,6 +160,19 @@ function summarize(action: string, method: string, path: string, body: any, resu
         ? last.toItems.map((v: any) => `${Number(v?.quantity) > 1 ? `${v.quantity}× ` : ""}${label(v)}`).join(" + ")
         : label(last?.to);
       details.priceDifference = last?.priceDifference ?? null;
+      entityName = idFromPath != null ? `#${idFromPath}` : null;
+      break;
+    }
+    case "pos.return":
+    case "pos.return_undo": {
+      // The return itself, read from the ones kept on the invoice.
+      const all = pieceReturnsOf(result);
+      const last = action === "pos.return" ? standingReturns(result).pop() : all.filter((r) => r.undoneAt).sort((a, b) => String(a.undoneAt).localeCompare(String(b.undoneAt))).pop();
+      details.orderId = idFromPath;
+      details.delivery = isDeliverySale(result);
+      details.whole = last?.whole ?? null;
+      details.items = last ? last.items.reduce((n, it) => n + it.quantity, 0) : null;
+      details.total = last?.amount ?? null;
       entityName = idFromPath != null ? `#${idFromPath}` : null;
       break;
     }

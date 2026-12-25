@@ -2,8 +2,10 @@ import { useQuery, useQueries, useMutation, useQueryClient, keepPreviousData } f
 import { useEffect, useRef } from "react";
 import { api, buildUrl } from "@shared/routes";
 import { type CreateProductRequest, type UpdateProductRequest } from "@shared/schema";
+import type { SeenStock } from "@shared/stockEdit";
 import { optimizeCloudinaryUrl } from "@/lib/utils";
 import { unwrapApiResponse } from "@/lib/queryClient";
+import { refreshGuestCart } from "@/store/use-cart";
 
 // Tracks URLs already loaded into the browser image cache to avoid duplicates
 const _preloaded = new Set<string>();
@@ -24,8 +26,9 @@ export function useProducts() {
     queryFn: async () => {
       const res = await fetch(api.products.list.path);
       if (!res.ok) throw new Error("Failed to fetch products");
-      const data = unwrapApiResponse(await res.json());
-      return api.products.list.responses[200].parse(data);
+      const products = api.products.list.responses[200].parse(unwrapApiResponse(await res.json()));
+      refreshGuestCart(products as any);
+      return products;
     },
   });
 }
@@ -245,10 +248,15 @@ export function useCreateProduct() {
   });
 }
 
+export const sameStock = (colours: { name: string; sizeInventory?: Record<string, number> }[]): SeenStock[] =>
+  colours.map(({ name, sizeInventory }) => ({ name, sizeInventory: sizeInventory || {} }));
+
 export function useUpdateProduct() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, ...updates }: { id: number } & UpdateProductRequest) => {
+    // `stockSeen`: the stock the page was opened with, colour by colour. Whoever changes something else about the
+    // colours (a name, a barcode, the photos) sends `sameStock(colours)`, so the stock is left as it is by then.
+    mutationFn: async ({ id, ...updates }: { id: number; stockSeen?: SeenStock[] } & UpdateProductRequest) => {
       const url = buildUrl(api.products.update.path, { id });
       const res = await fetch(url, {
         method: api.products.update.method,
@@ -273,7 +281,7 @@ export function useUpdateProduct() {
       await queryClient.cancelQueries({ queryKey: [api.products.list.path] });
       const previous = queryClient.getQueryData<any[]>([api.products.list.path]);
       // The cost and its password go to the server only; the page's product list never holds them.
-      const { costPrice: _cost, costPassword: _password, ...shown } = updates as any;
+      const { costPrice: _cost, costPassword: _password, stockSeen: _seen, ...shown } = updates as any;
       queryClient.setQueryData<any[]>([api.products.list.path], (old) =>
         Array.isArray(old)
           ? old.map((p) => (Number(p?.id) === Number(id) ? { ...p, ...shown } : p))

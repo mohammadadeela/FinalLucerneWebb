@@ -6,6 +6,7 @@ import { useLanguage } from "@/i18n";
 import { useAuth } from "@/hooks/use-auth";
 import { useSiteSettings } from "@/hooks/use-site-settings";
 import { cn } from "@/lib/utils";
+import { pointsFor } from "@shared/orderMoney";
 
 /**
  * The loyalty points this purchase earns, on the product page. The customer sees
@@ -14,12 +15,6 @@ import { cn } from "@/lib/utils";
  * here. The number itself follows the cart's rule (1 point per ₪2 paid for products).
  * Hidden when the admin switches loyalty points off.
  */
-const SHEKELS_PER_POINT = 2;
-
-export function pointsForAmount(amount: number): number {
-  return Math.max(0, Math.floor(amount / SHEKELS_PER_POINT));
-}
-
 export function ProductPointsCard({
   unitPrice,
   quantity,
@@ -37,7 +32,7 @@ export function ProductPointsCard({
   const [open, setOpen] = useState(false);
 
   const enabled = siteSettings?.loyalty_points_enabled !== "false";
-  const points = pointsForAmount(unitPrice * Math.max(1, quantity));
+  const points = pointsFor({ totalAmount: unitPrice * Math.max(1, quantity) });
   if (!enabled || points <= 0) return null;
 
   const steps = ar

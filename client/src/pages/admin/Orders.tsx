@@ -1,7 +1,8 @@
 import { itemName, productLabel } from "@/lib/productNames";
 import { AdminLayout } from "@/components/layout/AdminLayout";
 import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
-import { useOrders, useUpdateOrderStatus, useOrder, useAddOrderItem, useUpdateOrderItem, useRemoveOrderItem } from "@/hooks/use-orders";
+import { orderProblem, useOrders, useUpdateOrderStatus, useBulkUpdateOrderStatus, useOrder, useAddOrderItem, useUpdateOrderItem, useRemoveOrderItem } from "@/hooks/use-orders";
+import { paymentText } from "@shared/orderMoney";
 import { OrderItemEditor, type OrderItemSelection } from "@/components/admin/OrderItemEditor";
 import { getOrderItemImage } from "@/lib/utils";
 import {
@@ -484,7 +485,7 @@ export default function Orders() {
                 <div style="display:inline-block;background:${statusColor};color:#fff;font-size:11px;font-weight:700;padding:3px 10px;border-radius:20px;letter-spacing:0.5px;">
                   ${statusLabel}
                 </div>
-                ${o.paymentMethod ? `<div style="font-size:11px;color:#ccc;margin-top:4px;">${o.paymentMethod === "Exchange" ? (isAr ? "🔄 استبدال" : "🔄 Exchange") : o.paymentMethod}</div>` : ""}
+                ${o.paymentMethod ? `<div style="font-size:11px;color:#ccc;margin-top:4px;">${o.paymentMethod === "Exchange" ? (isAr ? "🔄 استبدال" : "🔄 Exchange") : paymentText(o.paymentMethod, isAr ? "ar" : "en")}</div>` : ""}
               </div>
             </div>
 
@@ -607,51 +608,29 @@ export default function Orders() {
     try {
       await updateStatus.mutateAsync({ id, status });
       toast({
-        title: `${t.profile.orderNumber} #${id} ${t.admin.orderMarkedAs} ${status}`,
+        title: `${t.profile.orderNumber} #${id} ${t.admin.orderMarkedAs} ${(t.orderStatus as any)[status] ?? status}`,
       });
     } catch (err: any) {
-      toast({
-        title: t.admin.failedToUpdate,
-        description: err.message,
-        variant: "destructive",
-      });
+      toast({ title: t.admin.failedToUpdate, description: orderProblem(err, isAr), variant: "destructive" });
     }
   };
 
-  const bulkUpdateMutation = useMutation({
-    mutationFn: async ({ ids, status }: { ids: number[]; status: string }) => {
-      const res = await fetch("/api/orders/bulk-status", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ ids, status }),
-      });
-      if (!res.ok) throw new Error("Failed to update");
-      return res.json();
-    },
-    onSuccess: ({ updated }) => {
-      queryClient.invalidateQueries({ queryKey: [api.orders.list.path] });
-      toast({
-        title: isAr
-          ? `تم تحديث ${updated} طلب بنجاح`
-          : `${updated} order(s) updated successfully`,
-      });
-      setSelectedIds(new Set());
-    },
-    onError: (err: any) => {
-      toast({
-        title: t.admin.failedToUpdate,
-        description: err.message,
-        variant: "destructive",
-      });
-    },
-  });
-
+  const bulkUpdate = useBulkUpdateOrderStatus();
   const handleBulkUpdate = () => {
     if (selectedIds.size === 0) return;
-    bulkUpdateMutation.mutate({
-      ids: Array.from(selectedIds),
-      status: bulkStatus,
+    bulkUpdate.mutate({ ids: Array.from(selectedIds), status: bulkStatus }, {
+      onSuccess: ({ updated, failed }) => {
+        if (updated > 0) toast({ title: isAr ? `تم تحديث ${updated} طلب بنجاح` : `${updated} order(s) updated successfully` });
+        // What could not be moved stays chosen, with the reason.
+        setSelectedIds(new Set(failed.map((f) => f.id)));
+        if (failed.length === 0) return;
+        toast({
+          title: isAr ? "طلبات ما تحدّثت" : "Orders not updated",
+          description: failed.slice(0, 6).map((f) => `#${f.id}${f.piece ? ` · ${isAr ? "المخزون ما بكفي:" : "not in stock:"} ${f.piece}` : ""}`).join("\n"),
+          variant: "destructive",
+        });
+      },
+      onError: (err: any) => toast({ title: t.admin.failedToUpdate, description: orderProblem(err, isAr), variant: "destructive" }),
     });
   };
 
@@ -884,7 +863,7 @@ export default function Orders() {
     } catch (err: any) {
       toast({
         title: isAr ? "خطأ" : "Error",
-        description: err?.message || (isAr ? "فشلت العملية" : "Operation failed"),
+        description: orderProblem(err, isAr),
         variant: "destructive",
       });
     }
@@ -897,10 +876,7 @@ export default function Orders() {
       toast({ title: isAr ? "تم حذف المنتج من الطلب" : "Product removed from order" });
       setItemPendingDelete(null);
     } catch (err: any) {
-      const msg = err?.message === "cannot_remove_last_item"
-        ? (isAr ? "لا يمكن حذف آخر منتج في الطلب" : "Can't remove the last item in an order")
-        : err?.message || (isAr ? "فشل الحذف" : "Failed to remove");
-      toast({ title: isAr ? "خطأ" : "Error", description: msg, variant: "destructive" });
+      toast({ title: isAr ? "خطأ" : "Error", description: orderProblem(err, isAr), variant: "destructive" });
       setItemPendingDelete(null);
     }
   };
@@ -1172,11 +1148,11 @@ export default function Orders() {
             <Button
               size="sm"
               onClick={handleBulkUpdate}
-              disabled={bulkUpdateMutation.isPending}
+              disabled={bulkUpdate.isPending}
               className="bg-background text-foreground hover:bg-background/90 text-xs h-7 px-4 font-bold"
               data-testid="button-bulk-update"
             >
-              {bulkUpdateMutation.isPending
+              {bulkUpdate.isPending
                 ? isAr
                   ? "جاري..."
                   : "Updating…"
@@ -1604,7 +1580,7 @@ export default function Orders() {
                         🔄 {isAr ? "استبدال" : "Exchange"}
                       </span>
                     ) : (
-                      orderDetails.order.paymentMethod
+                      paymentText(orderDetails.order.paymentMethod, isAr ? "ar" : "en")
                     )}
                   </p>
                   <OrderDiscountTags order={orderDetails.order} items={orderDetails.items} />

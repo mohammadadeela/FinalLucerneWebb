@@ -4,6 +4,9 @@ import { existsSync } from "fs";
 import { sql } from "drizzle-orm";
 import { db, pool } from "./db";
 import { getEnvStaffEmails } from "./staff-env";
+import { orderDiscounts } from "@shared/orderDiscounts";
+import { paymentText } from "@shared/orderMoney";
+import type { Order } from "@shared/schema";
 
 let transporter: nodemailer.Transporter | null = null;
 
@@ -353,24 +356,10 @@ export async function sendOrderNotification(orderDetails: {
 
 export async function sendOrderConfirmationToCustomer(
   customerEmail: string,
-  orderDetails: {
-    orderId: number;
-    customerName: string;
-    phone: string;
-    address: string;
-    city: string;
-    totalAmount: string;
-    shippingCost: string;
-    shippingRegion: string;
-    paymentMethod: string;
-    items: {
-      name: string;
-      quantity: number;
-      price: string;
-      size?: string | null;
-      color?: string | null;
-    }[];
-  },
+  order: Order,
+  items: { name: string; quantity: number; price: string; originalPrice?: string | null; size?: string | null; color?: string | null }[],
+  /** The delivery zone's name; null when she collects it from the shop. */
+  region: string | null,
 ): Promise<void> {
   // Phone-only signups have a fake @phone.lucerne address in this field —
   // never a real inbox, so there's nothing to send to.
@@ -380,18 +369,26 @@ export async function sendOrderConfirmationToCustomer(
   // don't send a customer confirmation to that address.
   if (isStaffEmail(customerEmail)) {
     console.log(
-      `[email] Skipping order confirmation for order #${orderDetails.orderId} — recipient is a staff (admin/employee) email`,
+      `[email] Skipping order confirmation for order #${order.id} — recipient is a staff (admin/employee) email`,
     );
     return;
   }
   const t = getTransporter();
 
-  const subtotal = orderDetails.items.reduce(
-    (acc, item) => acc + Number(item.price) * item.quantity,
-    0,
-  );
+  const number = `#${order.id.toString().padStart(6, "0")}`;
+  const sums = orderDiscounts(order, items);
+  const sumRow = (label: string, amount: string) =>
+    `<tr><td style="color:#888;padding:4px 0;text-align:start;">${label}</td><td style="padding:4px 0;text-align:end;"><span dir="ltr" style="unicode-bidi:isolate;">${amount}</span></td></tr>`;
+  const less = (label: string, amount: number) => (amount > 0 ? sumRow(label, `−₪${amount.toFixed(2)}`) : "");
+  const sumsHtml = [
+    sumRow("المجموع الفرعي", `₪${sums.subtotal.toFixed(2)}`),
+    less(`كود الخصم${sums.code ? ` <span dir="ltr" style="unicode-bidi:isolate;">${esc(sums.code)}</span>` : ""}`, sums.codeDiscount),
+    less("خصم الكمية", sums.bundleDiscount),
+    less("نقاطك", sums.credit),
+    region === null ? "" : sumRow(`التوصيل (${esc(region)})`, sums.freeDelivery ? "مجاني" : `₪${sums.shipping.toFixed(2)}`),
+  ].join("");
 
-  const itemsHtml = orderDetails.items
+  const itemsHtml = items
     .map(
       (item) => `
     <tr>
@@ -404,12 +401,6 @@ export async function sendOrderConfirmationToCustomer(
     )
     .join("");
 
-  const regionNames: Record<string, string> = {
-    westBank: "الضفة الغربية",
-    jerusalem: "القدس",
-    interior: "الداخل",
-  };
-
   const html = `
     <div dir="rtl" style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 30px; background: #fafafa; border: 1px solid #eee;">
       ${EMAIL_LOGO_SVG}
@@ -419,16 +410,17 @@ export async function sendOrderConfirmationToCustomer(
 
       <div style="text-align: center; margin-bottom: 24px;">
         <h2 style="font-size: 18px; color: #333; margin-bottom: 4px;">تم استلام طلبك بنجاح!</h2>
-        <p style="font-size: 14px; color: #888;">رقم الطلب: <strong style="color: #333;">#${orderDetails.orderId.toString().padStart(6, "0")}</strong></p>
+        <p style="font-size: 14px; color: #888;">رقم الطلب: <strong dir="ltr" style="color:#333;unicode-bidi:isolate;">${number}</strong></p>
         <p style="font-size: 13px; color: #888;">الحالة: <strong style="color: #D4A574;">بالانتظار</strong></p>
       </div>
 
       <table style="width: 100%; font-size: 14px; margin-bottom: 16px; border-collapse: collapse;">
-        <tr><td style="color: #888; padding: 6px 0;">الاسم:</td><td style="text-align: start;">${esc(orderDetails.customerName)}</td></tr>
-        <tr><td style="color: #888; padding: 6px 0;">الهاتف:</td><td style="text-align: start;">${esc(orderDetails.phone)}</td></tr>
-        <tr><td style="color: #888; padding: 6px 0;">العنوان:</td><td style="text-align: start;">${esc(orderDetails.address)}, ${esc(orderDetails.city)}</td></tr>
-        <tr><td style="color: #888; padding: 6px 0;">المنطقة:</td><td style="text-align: start;">${esc(regionNames[orderDetails.shippingRegion] || orderDetails.shippingRegion)}</td></tr>
-        <tr><td style="color: #888; padding: 6px 0;">طريقة الدفع:</td><td style="text-align: start;">${esc(orderDetails.paymentMethod)}</td></tr>
+        <tr><td style="color: #888; padding: 6px 0;">الاسم:</td><td style="text-align: start;">${esc(order.fullName)}</td></tr>
+        <tr><td style="color: #888; padding: 6px 0;">الهاتف:</td><td style="text-align: start;"><span dir="ltr" style="unicode-bidi:isolate;">${esc(order.phone)}</span></td></tr>
+        ${region === null
+          ? `<tr><td style="color: #888; padding: 6px 0;">الاستلام:</td><td style="text-align: start;">من المتجر${order.pickupCode ? ` · الرمز <strong dir="ltr" style="unicode-bidi:isolate;">${esc(order.pickupCode)}</strong>` : ""}</td></tr>`
+          : `<tr><td style="color: #888; padding: 6px 0;">العنوان:</td><td style="text-align: start;">${esc([order.address, order.city, region].filter(Boolean).join("، "))}</td></tr>`}
+        <tr><td style="color: #888; padding: 6px 0;">طريقة الدفع:</td><td style="text-align: start;">${esc(paymentText(order.paymentMethod, "ar"))}</td></tr>
       </table>
 
       <table style="width: 100%; font-size: 13px; border-collapse: collapse; margin-bottom: 16px;">
@@ -443,18 +435,9 @@ export async function sendOrderConfirmationToCustomer(
         <tbody>${itemsHtml}</tbody>
       </table>
 
-      <div style="border-top: 1px solid #ddd; padding-top: 12px; font-size: 14px;">
-        <div style="display: flex; justify-content: space-between; margin-bottom: 6px;">
-          <span style="color: #888;">المجموع الفرعي:</span>
-          <span>₪${subtotal.toFixed(2)}</span>
-        </div>
-        <div style="display: flex; justify-content: space-between; margin-bottom: 6px;">
-          <span style="color: #888;">الشحن (${regionNames[orderDetails.shippingRegion] || orderDetails.shippingRegion}):</span>
-          <span>₪${Number(orderDetails.shippingCost).toFixed(2)}</span>
-        </div>
-      </div>
-      <div style="text-align: end; font-size: 20px; font-weight: bold; padding: 14px 0; border-top: 2px solid #333;">
-        الإجمالي: ₪${orderDetails.totalAmount}
+      <table style="width: 100%; font-size: 14px; border-collapse: collapse; border-top: 1px solid #ddd;">${sumsHtml}</table>
+      <div style="text-align: end; font-size: 20px; font-weight: bold; padding: 14px 0; margin-top: 8px; border-top: 2px solid #333;">
+        الإجمالي: <span dir="ltr" style="unicode-bidi:isolate;">₪${Number(order.totalAmount).toFixed(2)}</span>
       </div>
 
       <p style="text-align: center; font-size: 12px; color: #aaa; margin-top: 20px;">شكراً لتسوقك من لوسيرن بوتيك ♥</p>
@@ -463,7 +446,7 @@ export async function sendOrderConfirmationToCustomer(
 
   if (!t) {
     console.log(
-      `[email] FALLBACK — Order confirmation for order #${orderDetails.orderId}`,
+      `[email] FALLBACK — Order confirmation for order ${number}`,
     );
     return;
   }
@@ -472,16 +455,16 @@ export async function sendOrderConfirmationToCustomer(
     await t.sendMail({
       from: `"Lucerne Boutique" <${getSenderEmail()}>`,
       to: customerEmail,
-      subject: `تأكيد طلبك #${orderDetails.orderId.toString().padStart(6, "0")} — Lucerne Boutique`,
+      subject: `تأكيد طلبك ${number} — Lucerne Boutique`,
       html,
     });
     console.log(
-      `[email] Order confirmation #${orderDetails.orderId} sent to ${redactEmail(customerEmail)}`,
+      `[email] Order confirmation ${number} sent to ${redactEmail(customerEmail)}`,
     );
   } catch (err) {
     console.error("[email] Failed to send order confirmation:", err);
     console.log(
-      `[email] FALLBACK — Order confirmation #${orderDetails.orderId} failed`,
+      `[email] FALLBACK — Order confirmation ${number} failed`,
     );
   }
 }

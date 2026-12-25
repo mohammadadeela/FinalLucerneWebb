@@ -9,6 +9,7 @@
 // Only the settings named here are read. Nothing else in the settings table can reach the
 // model, whatever it is called.
 
+import { POINTS_PER_SHEKEL, POINTS_TO_CONVERT } from "@shared/orderMoney";
 import { defaultSettings } from "@shared/defaultSettings";
 import { isInteriorZone, readCartOfferSettings } from "@shared/cartOffers";
 import { excludedFromExchange, exchangeWindowDays, exchangeWindowLabel } from "@shared/exchangePolicy";
@@ -32,10 +33,8 @@ export function shippingZones(settings: Settings): Zone[] {
   return zones.length ? zones : parse(defaultSettings.shipping_zones);
 }
 
-// Loyalty rules as the code applies them (server/storage.ts: points on delivery, conversion).
-export const SHEKELS_PER_POINT_EARNED = 2;
-export const POINTS_PER_SHEKEL = 30;
-export const MIN_POINTS_TO_CONVERT = 450;
+/** Loyalty rules as the code applies them (shared/orderMoney.ts). */
+const SHEKELS_PER_POINT_EARNED = 2;
 
 const clean = (text: unknown, max = 900): string => String(text ?? "").replace(/[ \t]+/g, " ").replace(/\n{2,}/g, "\n").trim().slice(0, max);
 
@@ -125,7 +124,7 @@ export function buildKnowledge(settings: Settings, categories: any[], subcategor
   if (on("loyalty_points_enabled")) {
     out.push("", "LOYALTY POINTS");
     out.push(`- Signed-in customers earn 1 point for every ₪${SHEKELS_PER_POINT_EARNED} of products in an order (delivery cost not counted). Points are added when the order is delivered.`);
-    out.push(`- ${POINTS_PER_SHEKEL} points = ₪1 of store credit. Converting is done in My Account, from ${MIN_POINTS_TO_CONVERT} points (₪${MIN_POINTS_TO_CONVERT / POINTS_PER_SHEKEL}) and up. Store credit is used at checkout.`);
+    out.push(`- ${POINTS_PER_SHEKEL} points = ₪1 of store credit. Converting is done in My Account, from ${POINTS_TO_CONVERT} points (₪${POINTS_TO_CONVERT / POINTS_PER_SHEKEL}) and up. Store credit is used at checkout.`);
   }
 
   /* The site */

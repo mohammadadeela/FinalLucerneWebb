@@ -39,10 +39,8 @@ interface CategoryReportData {
   };
   website: { revenue: number; units: number; orderCount: number; cash: number; card: number; profit?: number };
   pos: { revenue: number; units: number; orderCount: number; cash: number; card: number; profit?: number };
-  subcategories: {
-    id: number; name: string; nameAr: string; isActive: boolean; productCount: number;
-    websiteRevenue: number; websiteUnits: number; posRevenue: number; posUnits: number; totalRevenue: number; profit?: number;
-  }[];
+  /** Its subcategories, and (with no id) the products that are in none of them. */
+  inside: { id: number | null; name: string; nameAr: string; isActive: boolean; productCount: number; totalUnits: number; capital: number; webSales: number; posSales: number; sales: number; profit: number }[];
   bestSellers: {
     id: number; name: string; image: string | null;
     webUnits: number; webRevenue: number; posUnits: number; posRevenue: number;
@@ -148,7 +146,7 @@ export default function CategoryReportDetail() {
     );
   }
 
-  const { category, capital, website, pos, subcategories, bestSellers } = data;
+  const { category, capital, website, pos, inside, bestSellers } = data;
   const combinedRevenue = website.revenue + pos.revenue;
   const combinedCash = website.cash + pos.cash;
   const combinedCard = website.card + pos.card;
@@ -212,7 +210,7 @@ export default function CategoryReportDetail() {
 
       {/* Capital & revenue summary */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 mb-6">
-        <SummaryCard label={isAr ? "رأس المال (50%)" : "Paid-up Capital (50%)"} value={fmt(capital.paidUpCapital)} icon={Wallet} color="text-amber-600" bg="bg-amber-50 dark:bg-amber-950/30" testId="capital" />
+        <SummaryCard label={isAr ? "رأس المال بالمخزن" : "Capital in Stock"} value={fmt(capital.paidUpCapital)} icon={Wallet} color="text-amber-600" bg="bg-amber-50 dark:bg-amber-950/30" testId="capital" />
         <SummaryCard label={isAr ? "قيمة المخزون" : "Inventory Value"} value={fmt(capital.sellingValue)} icon={Warehouse} color="text-emerald-600" bg="bg-emerald-50 dark:bg-emerald-950/30" testId="inventory-value" />
         <SummaryCard label={isAr ? "مبيعات الموقع" : "Website Revenue"} value={fmt(website.revenue)} icon={Globe} color="text-violet-600" bg="bg-violet-50 dark:bg-violet-950/30" testId="website-revenue" />
         <SummaryCard label={isAr ? "مبيعات نقطة البيع" : "POS Revenue"} value={fmt(pos.revenue)} icon={Monitor} color="text-pink-600" bg="bg-pink-50 dark:bg-pink-950/30" testId="pos-revenue" />
@@ -222,13 +220,61 @@ export default function CategoryReportDetail() {
         <SummaryCard label={isAr ? "نفذ من المخزون" : "Out of Stock"} value={String(capital.outOfStockCount)} icon={AlertTriangle} color="text-rose-600" bg="bg-rose-50 dark:bg-rose-950/30" testId="out-of-stock" />
       </div>
 
-      {/* Profit = 50% of product price x units sold */}
+      {/* What the pieces sold for, less what they cost the shop */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
         <SummaryCard label={isAr ? "أرباح الموقع" : "Website Profit"} value={fmt(website.profit ?? 0)} icon={Globe} color="text-violet-600" bg="bg-violet-50 dark:bg-violet-950/30" testId="website-profit" />
         <SummaryCard label={isAr ? "أرباح نقطة البيع" : "POS Profit"} value={fmt(pos.profit ?? 0)} icon={Monitor} color="text-pink-600" bg="bg-pink-50 dark:bg-pink-950/30" testId="pos-profit" />
-        <SummaryCard label={isAr ? "إجمالي الأرباح (50%)" : "Total Profit (50%)"} value={fmt((website.profit ?? 0) + (pos.profit ?? 0))} icon={TrendingUp} color="text-emerald-600" bg="bg-emerald-50 dark:bg-emerald-950/30" testId="total-profit" />
+        <SummaryCard label={isAr ? "إجمالي الأرباح" : "Total Profit"} value={fmt((website.profit ?? 0) + (pos.profit ?? 0))} icon={TrendingUp} color="text-emerald-600" bg="bg-emerald-50 dark:bg-emerald-950/30" testId="total-profit" />
         <SummaryCard label={isAr ? "الربح المتوقع من المخزون" : "Expected profit from stock"} value={fmt(capital.expectedProfit ?? 0)} icon={Warehouse} color="text-teal-600" bg="bg-teal-50 dark:bg-teal-950/30" testId="expected-profit" />
       </div>
+
+      {/* Each subcategory, with its own capital */}
+      {inside.length > 0 && (
+        <div className="bg-card border border-border rounded-xl p-4 sm:p-6 mb-6">
+          <h2 className="text-base font-semibold mb-4 flex items-center gap-2">
+            <Layers className="w-4 h-4 text-amber-500" />
+            {isAr ? "الفئات الفرعية" : "Subcategories"}
+          </h2>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-border">
+                  {[isAr ? "الفئة الفرعية" : "Subcategory", isAr ? "رأس المال" : "Capital", isAr ? "المنتجات" : "Products", isAr ? "القطع" : "Pieces", isAr ? "مبيعات الموقع" : "Website", isAr ? "مبيعات نقطة البيع" : "POS", isAr ? "كل المبيعات" : "All sales", isAr ? "الأرباح" : "Profit"].map((label, i) => (
+                    <th key={label} className={`${i ? "text-end" : "text-start"} whitespace-nowrap py-2 px-3 font-medium text-muted-foreground`}>{label}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {inside.map((c) => (
+                  <tr key={c.id ?? "rest"} className="border-b border-border/50 hover:bg-muted/30 transition-colors" data-testid={`row-subcategory-${c.id ?? "rest"}`}>
+                    <td className="py-3 px-3 font-medium">
+                      {isAr ? c.nameAr || c.name : c.name}
+                      {!c.isActive && <span className="ms-2 text-xs text-muted-foreground">({isAr ? "غير مفعّلة" : "inactive"})</span>}
+                    </td>
+                    <td className="py-3 px-3 text-end font-semibold text-amber-600 dark:text-amber-400">{fmt(c.capital)}</td>
+                    <td className="py-3 px-3 text-end">{c.productCount}</td>
+                    <td className="py-3 px-3 text-end">{c.totalUnits}</td>
+                    <td className="py-3 px-3 text-end text-violet-600 dark:text-violet-400">{fmt(c.webSales)}</td>
+                    <td className="py-3 px-3 text-end text-pink-600 dark:text-pink-400">{fmt(c.posSales)}</td>
+                    <td className="py-3 px-3 text-end font-semibold">{fmt(c.sales)}</td>
+                    <td className="py-3 px-3 text-end font-semibold text-emerald-600 dark:text-emerald-400">{fmt(c.profit)}</td>
+                  </tr>
+                ))}
+                <tr className="bg-muted/40 font-bold">
+                  <td className="py-3 px-3">{isAr ? "المجموع (كل منتج مرة وحدة)" : "Total (each product once)"}</td>
+                  <td className="py-3 px-3 text-end text-amber-600 dark:text-amber-400">{fmt(capital.paidUpCapital)}</td>
+                  <td className="py-3 px-3 text-end">{capital.productCount}</td>
+                  <td className="py-3 px-3 text-end">{capital.totalUnits}</td>
+                  <td className="py-3 px-3 text-end text-violet-600 dark:text-violet-400">{fmt(website.revenue)}</td>
+                  <td className="py-3 px-3 text-end text-pink-600 dark:text-pink-400">{fmt(pos.revenue)}</td>
+                  <td className="py-3 px-3 text-end">{fmt(website.revenue + pos.revenue)}</td>
+                  <td className="py-3 px-3 text-end text-emerald-600 dark:text-emerald-400">{fmt((website.profit ?? 0) + (pos.profit ?? 0))}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* Payment breakdown — website & POS, cash & card each shown separately */}
       <div className="bg-card border border-border rounded-xl p-6 mb-6">
@@ -428,57 +474,6 @@ export default function CategoryReportDetail() {
                     <td className="py-3 px-3 text-end font-semibold text-emerald-600 dark:text-emerald-400">{fmt(p.profit ?? 0)}</td>
                   </tr>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
-      {/* Subcategories breakdown */}
-      <div className="bg-card border border-border rounded-xl p-6">
-        <h2 className="text-base font-semibold mb-4 flex items-center gap-2">
-          <Layers className="w-4 h-4 text-blue-500" />
-          {isAr ? "الفئات الفرعية" : "Subcategories"}
-        </h2>
-        {subcategories.length === 0 ? (
-          <div className="text-center text-muted-foreground py-8 text-sm">{isAr ? "لا توجد فئات فرعية لهذه الفئة" : "This category has no subcategories"}</div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-border">
-                  <th className="text-start py-2 px-3 font-medium text-muted-foreground">{isAr ? "الفئة الفرعية" : "Subcategory"}</th>
-                  <th className="text-end py-2 px-3 font-medium text-muted-foreground">{isAr ? "المنتجات" : "Products"}</th>
-                  <th className="text-end py-2 px-3 font-medium text-muted-foreground">{isAr ? "مبيعات الموقع" : "Website Revenue"}</th>
-                  <th className="text-end py-2 px-3 font-medium text-muted-foreground">{isAr ? "مبيعات نقطة البيع" : "POS Revenue"}</th>
-                  <th className="text-end py-2 px-3 font-medium text-muted-foreground">{isAr ? "الإجمالي" : "Total"}</th>
-                  <th className="text-end py-2 px-3 font-medium text-muted-foreground">{isAr ? "الأرباح" : "Profit"}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {subcategories.map((s) => (
-                  <tr key={s.id} className="border-b border-border/50 hover:bg-muted/30 transition-colors" data-testid={`row-subcategory-${s.id}`}>
-                    <td className="py-3 px-3 font-medium">
-                      {isAr ? s.nameAr || s.name : s.name}
-                      {!s.isActive && (
-                        <span className="ms-2 text-xs text-muted-foreground">({isAr ? "غير مفعّلة" : "inactive"})</span>
-                      )}
-                    </td>
-                    <td className="py-3 px-3 text-end">{s.productCount}</td>
-                    <td className="py-3 px-3 text-end text-violet-600 dark:text-violet-400">{fmt(s.websiteRevenue)}</td>
-                    <td className="py-3 px-3 text-end text-pink-600 dark:text-pink-400">{fmt(s.posRevenue)}</td>
-                    <td className="py-3 px-3 text-end font-semibold">{fmt(s.totalRevenue)}</td>
-                    <td className="py-3 px-3 text-end font-semibold text-emerald-600 dark:text-emerald-400">{fmt(s.profit ?? 0)}</td>
-                  </tr>
-                ))}
-                <tr className="bg-muted/40">
-                  <td className="py-3 px-3 font-bold">{isAr ? "المجموع" : "Total"}</td>
-                  <td className="py-3 px-3 text-end font-bold">{subcategories.reduce((s, r) => s + r.productCount, 0)}</td>
-                  <td className="py-3 px-3 text-end font-bold text-violet-600 dark:text-violet-400">{fmt(subcategories.reduce((s, r) => s + r.websiteRevenue, 0))}</td>
-                  <td className="py-3 px-3 text-end font-bold text-pink-600 dark:text-pink-400">{fmt(subcategories.reduce((s, r) => s + r.posRevenue, 0))}</td>
-                  <td className="py-3 px-3 text-end font-bold">{fmt(subcategories.reduce((s, r) => s + r.totalRevenue, 0))}</td>
-                  <td className="py-3 px-3 text-end font-bold text-emerald-600 dark:text-emerald-400">{fmt(subcategories.reduce((s, r) => s + (r.profit ?? 0), 0))}</td>
-                </tr>
               </tbody>
             </table>
           </div>

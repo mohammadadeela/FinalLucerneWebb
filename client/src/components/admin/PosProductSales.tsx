@@ -36,6 +36,8 @@ interface SaleRow {
   exchangeInvoice: boolean;
   swappedIn: boolean;
   swappedOut: boolean;
+  /** pieces that came back and left the invoice (a delivery nobody took, or a return at the shop) */
+  cameBack: boolean;
   customer: string | null;
   city: string | null;
   seller: string | null;
@@ -237,6 +239,8 @@ function SalesWindow({
     }
     const swappedAway = all.filter((r) => r.swappedOut);
     for (const r of swappedAway) at(r).back += r.qty;
+    const cameBack = all.filter((r) => r.cameBack);
+    for (const r of cameBack) at(r).returned += r.qty;
     const pending = all.filter((r) => r.source === "web" && !r.counted);
     const channelPieces = (c: Channel) => sum(counted.filter((r) => r.channel === c), (r) => r.kept);
     return {
@@ -245,7 +249,7 @@ function SalesWindow({
       exchangedOut: sum(swapped, (r) => r.kept),
       amount: sum(counted, (r) => r.amount),
       invoices: new Set(counted.filter((r) => r.kept > 0).map((r) => `${r.source}-${r.orderId}`)).size,
-      returned: sum(counted, (r) => r.returned),
+      returned: sum(counted, (r) => r.returned) + sum(cameBack, (r) => r.qty),
       exchangedBack: sum(counted, (r) => r.exchanged) + sum(swappedAway, (r) => r.qty),
       pendingPieces: sum(pending, (r) => r.qty),
       pendingOrders: new Set(pending.map((r) => r.orderId)).size,
@@ -276,7 +280,7 @@ function SalesWindow({
       const k = r.size || "";
       const list = bySize.get(k) ?? [];
       bySize.set(k, list);
-      const back = r.swappedOut ? r.qty : r.counted ? r.exchanged + r.returned : 0;
+      const back = r.swappedOut || r.cameBack ? r.qty : r.counted ? r.exchanged + r.returned : 0;
       if (back > 0) list.push({ at: r.backAt || r.createdAt, back: true, row: r, n: back });
       if (isFinal(r)) list.push({ at: r.createdAt, back: false, row: r, n: r.kept });
     }
@@ -348,6 +352,8 @@ function SalesWindow({
   /** Why a line is not a sale, in plain words. */
   const whyNot = (r: SaleRow): string => {
     if (r.source === "web" && !r.counted) return ar ? "لسا ما وصل للزبونة — بينحسب لما يوصل" : "Not delivered yet — counts once delivered";
+    if (r.cameBack && r.channel === "delivery") return ar ? "رجعت مع التوصيل — ما انباعت" : "Came back with the courier — not sold";
+    if (r.cameBack) return ar ? "رجعت للمحل — ما انباعت" : "Brought back to the shop — not sold";
     if (r.swappedOut) return ar ? "انبدلت بقطعة تانية على نفس الفاتورة — ما انباعت" : "Swapped for another piece on the invoice — not sold";
     if (r.exchanged > 0 && r.returned > 0) return ar ? "رجعت كلها (تبديل وإرجاع) — ما انباعت" : "All came back (exchange and return) — not sold";
     if (r.exchanged > 0) return ar ? "رجعت وانبدلت بقطعة تانية — ما انباعت" : "Brought back for an exchange — not sold";

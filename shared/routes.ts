@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { insertProductSchema, insertOrderSchema, insertCategorySchema, products, categories, orders, users, orderItems } from './schema';
+import { insertProductSchema, insertCategorySchema, products, categories, orders, users, orderItems } from './schema';
 
 export const errorSchemas = {
   validation: z.object({
@@ -311,17 +311,35 @@ export const api = {
     create: {
       method: 'POST' as const,
       path: '/api/orders' as const,
+      // What she wants and where it goes. Every price is worked out by the server (server/checkout.ts).
       input: z.object({
-        // The offer columns are worked out by the server only, never sent by the customer.
-        order: insertOrderSchema.omit({ userId: true, totalAmount: true, pickupCode: true, cartOffer: true, shippingDiscount: true, bundleDiscount: true }),
+        order: z.object({
+          fullName: z.string().max(200),
+          phone: z.string().max(40),
+          phone2: z.string().max(40).nullish(),
+          address: z.string().max(1000).nullish(),
+          city: z.string().max(200).nullish(),
+          notes: z.string().max(4000).nullish(),
+          shippingRegion: z.string().max(60).nullish(),
+          deliveryMethod: z.string().max(20).nullish(),
+          guestEmail: z.string().max(320).nullish(),
+          discountCode: z.string().max(80).nullish(),
+        }),
         items: z.array(z.object({
-          productId: z.number(),
-          quantity: z.number().int().min(1),
-          price: z.string(),
-          size: z.string().nullable().optional(),
-          color: z.string().nullable().optional(),
-        })),
-        useCredit: z.number().nonnegative().optional(),
+          productId: z.number().int().positive(),
+          quantity: z.number().int().min(1).max(999),
+          size: z.string().max(80).nullish(),
+          color: z.string().max(200).nullish(),
+        })).min(1).max(200),
+        /** A guest's proof that the phone or email on the order is hers (server/guestVerify.ts). */
+        guestProof: z.string().max(2000).nullish(),
+        /** What she wants to pay with her points, in shekels, and the offer she picked. */
+        useCredit: z.number().nonnegative().nullish(),
+        cartOffer: z.string().max(20).nullish(),
+        /** The total she was shown: an order that comes to more is not placed before she has seen it. */
+        expectedTotal: z.number().nonnegative().nullish(),
+        /** The same for every try of one order, so a try whose answer got lost on the way is not a second order. */
+        clientRef: z.string().max(60).nullish(),
       }),
       responses: {
         201: orderSelectSchema.extend({ guestToken: z.string().optional() }),

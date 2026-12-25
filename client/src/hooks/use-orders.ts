@@ -55,25 +55,37 @@ const url = guestToken ? `${base}?t=${encodeURIComponent(guestToken)}` : base;
   });
 }
 
+/** Sends a change. What the server says when it can't be done comes along on the error. */
+async function send(method: string, path: string, data?: unknown) {
+  const res = await fetch(path, { method, headers: { "Content-Type": "application/json" }, body: data === undefined ? undefined : JSON.stringify(data), credentials: "include" });
+  const answer = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(answer.message || "order_failed"), answer);
+  return answer;
+}
+
+/** Why an order could not be moved or changed, in the admin's language. */
+export function orderProblem(err: any, ar: boolean): string {
+  const say = (a: string, e: string) => (ar ? a : e);
+  switch (err?.message) {
+    case "out_of_stock":
+      return say(`المخزون ما بكفي: ${err.piece} (الموجود ${err.available})`, `Not enough in stock: ${err.piece} (${err.available} left)`);
+    case "order_cancelled": return say("الطلب ملغي، ما بصير يتعدّل", "This order is cancelled and can't be changed");
+    case "cannot_remove_last_item": return say("لا يمكن حذف آخر منتج في الطلب", "Can't remove the last item in an order");
+    case "order_not_found": return say("الطلب مش موجود", "Order not found");
+    case "order_item_not_found": return say("هاي القطعة مش بالطلب", "This piece is no longer in the order");
+    case "product_not_found": return say("المنتج مش موجود", "Product not found");
+    default: return say("ما زبطت، جرّبي مرة ثانية", "Something went wrong. Please try again");
+  }
+}
+
+/** An order paid by card: where the bank's page is ({ url }), or the order itself when nothing is left to pay. */
+export const payByCard = (data: z.infer<typeof api.orders.create.input>): Promise<{ url?: string; order?: { id: number }; guestToken?: string }> =>
+  send("POST", "/api/lahza/create-checkout", data);
+
 export function useCreateOrder() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (data: z.infer<typeof api.orders.create.input>) => {
-      const res = await fetch(api.orders.create.path, {
-        method: api.orders.create.method,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
-        credentials: "include",
-      });
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        const err = new Error(errData.message || "Failed to create order") as any;
-        err.code = errData.code;
-        err.outOfStock = errData.outOfStock;
-        throw err;
-      }
-      return api.orders.create.responses[201].parse(await res.json());
-    },
+    mutationFn: async (data: z.infer<typeof api.orders.create.input>) => api.orders.create.responses[201].parse(await send("POST", api.orders.create.path, data)),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [api.orders.list.path] });
       queryClient.invalidateQueries({ queryKey: [api.products.list.path] });
@@ -85,50 +97,26 @@ export function useCreateOrder() {
   });
 }
 
+/** Moving an order changes the stock and its customer's account too. */
+function afterOrderMoved(queryClient: ReturnType<typeof useQueryClient>) {
+  for (const key of [api.orders.list.path, api.orders.get.path, api.products.list.path, api.products.get.path, "/api/stats"]) queryClient.invalidateQueries({ queryKey: [key] });
+}
+
 export function useUpdateOrderStatus() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, status }: { id: number; status: string }) => {
-      const url = buildUrl(api.orders.updateStatus.path, { id });
-      const res = await fetch(url, {
-        method: api.orders.updateStatus.method,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status }),
-        credentials: "include",
-      });
-      if (!res.ok) throw new Error("Failed to update status");
-      return api.orders.updateStatus.responses[200].parse(await res.json());
-    },
-    onSuccess: (_, { id }) => {
-      queryClient.invalidateQueries({ queryKey: [api.orders.list.path] });
-      queryClient.invalidateQueries({ queryKey: [api.orders.get.path, id] });
-      queryClient.invalidateQueries({ queryKey: [api.products.list.path] });
-      queryClient.invalidateQueries({ queryKey: [api.products.get.path] });
-      queryClient.invalidateQueries({ queryKey: ["/api/stats"] });
-    },
+    mutationFn: async ({ id, status }: { id: number; status: string }) =>
+      api.orders.updateStatus.responses[200].parse(await send(api.orders.updateStatus.method, buildUrl(api.orders.updateStatus.path, { id }), { status })),
+    onSuccess: () => afterOrderMoved(queryClient),
   });
 }
 
+/** `failed`: the orders that could not be moved, with the piece that is out of stock when that is why. */
 export function useBulkUpdateOrderStatus() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ ids, status }: { ids: number[]; status: string }) => {
-      const res = await fetch("/api/orders/bulk-status", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ids, status }),
-        credentials: "include",
-      });
-      if (!res.ok) throw new Error("Failed to update orders");
-      return res.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: [api.orders.list.path] });
-      queryClient.invalidateQueries({ queryKey: [api.orders.get.path] });
-      queryClient.invalidateQueries({ queryKey: [api.products.list.path] });
-      queryClient.invalidateQueries({ queryKey: [api.products.get.path] });
-      queryClient.invalidateQueries({ queryKey: ["/api/stats"] });
-    },
+    mutationFn: ({ ids, status }: { ids: number[]; status: string }): Promise<{ updated: number; failed: { id: number; piece?: string }[] }> => send("PATCH", "/api/orders/bulk-status", { ids, status }),
+    onSuccess: () => afterOrderMoved(queryClient),
   });
 }
 
@@ -142,26 +130,12 @@ function invalidateAfterOrderItemEdit(queryClient: ReturnType<typeof useQueryCli
   queryClient.invalidateQueries({ queryKey: [api.products.get.path] });
 }
 
+type Piece = { productId: number; quantity: number; size?: string | null; color?: string | null };
+
 export function useAddOrderItem() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({
-      orderId,
-      productId,
-      quantity,
-      size,
-      color,
-    }: { orderId: number; productId: number; quantity: number; size?: string | null; color?: string | null }) => {
-      const res = await fetch(`/api/admin/orders/${orderId}/items`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ productId, quantity, size, color }),
-        credentials: "include",
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.message || "Failed to add item");
-      return data;
-    },
+    mutationFn: ({ orderId, ...piece }: { orderId: number } & Piece) => send("POST", `/api/admin/orders/${orderId}/items`, piece),
     onSuccess: (_, { orderId }) => invalidateAfterOrderItemEdit(queryClient, orderId),
   });
 }
@@ -169,24 +143,7 @@ export function useAddOrderItem() {
 export function useUpdateOrderItem() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({
-      orderId,
-      itemId,
-      productId,
-      quantity,
-      size,
-      color,
-    }: { orderId: number; itemId: number; productId?: number; quantity?: number; size?: string | null; color?: string | null }) => {
-      const res = await fetch(`/api/admin/orders/${orderId}/items/${itemId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ productId, quantity, size, color }),
-        credentials: "include",
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.message || "Failed to update item");
-      return data;
-    },
+    mutationFn: ({ orderId, itemId, ...piece }: { orderId: number; itemId: number } & Partial<Piece>) => send("PATCH", `/api/admin/orders/${orderId}/items/${itemId}`, piece),
     onSuccess: (_, { orderId }) => invalidateAfterOrderItemEdit(queryClient, orderId),
   });
 }
@@ -194,15 +151,7 @@ export function useUpdateOrderItem() {
 export function useRemoveOrderItem() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ orderId, itemId }: { orderId: number; itemId: number }) => {
-      const res = await fetch(`/api/admin/orders/${orderId}/items/${itemId}`, {
-        method: "DELETE",
-        credentials: "include",
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.message || "Failed to remove item");
-      return data;
-    },
+    mutationFn: ({ orderId, itemId }: { orderId: number; itemId: number }) => send("DELETE", `/api/admin/orders/${orderId}/items/${itemId}`),
     onSuccess: (_, { orderId }) => invalidateAfterOrderItemEdit(queryClient, orderId),
   });
 }

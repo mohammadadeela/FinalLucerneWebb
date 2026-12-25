@@ -1,8 +1,14 @@
-import { users, categories, subcategories, products, orders, orderItems, wishlist, cartItems, reviews, discountCodes, siteSettings, posOrders, productEvents, exchangeRequests, notifications, productGroups, type User, type InsertUser, type Category, type InsertCategory, type Subcategory, type InsertSubcategory, type Product, type InsertProduct, type ColorVariant, type Order, type InsertOrder, type OrderItem, type InsertOrderItem, type Wishlist, type InsertWishlist, type CartItemRow, type InsertCartItem, type Review, type InsertReview, type DiscountCode, type InsertDiscountCode, type SiteSetting, type PosOrder, type InsertPosOrder, type InsertProductEvent, type ExchangeRequest, type InsertExchangeRequest, type Notification, type InsertNotification, type ProductGroup } from "@shared/schema";
+import { users, categories, subcategories, products, orders, orderItems, wishlist, cartItems, reviews, discountCodes, siteSettings, posOrders, productEvents, exchangeRequests, notifications, pendingPayments, productGroups, type User, type InsertUser, type Category, type InsertCategory, type Subcategory, type InsertSubcategory, type Product, type InsertProduct, type Order, type InsertOrder, type OrderItem, type InsertOrderItem, type Wishlist, type InsertWishlist, type CartItemRow, type InsertCartItem, type Review, type InsertReview, type DiscountCode, type InsertDiscountCode, type SiteSetting, type PosOrder, type InsertPosOrder, type InsertProductEvent, type ExchangeRequest, type InsertExchangeRequest, type Notification, type InsertNotification, type ProductGroup } from "@shared/schema";
+import { discountCoversProduct } from "@shared/discountCodes";
 import { db } from "./db";
 import { colorFamiliesOf } from "../client/src/lib/colorFamilies";
 import { saleOriginalPrice } from "@shared/orderDiscounts";
+import { invoiceRevision, isDeliverySale, isPosCancelled, movedTotals, pieceReturnsOf, planReturn, planReturnUndo, putBack, stockFields, stockSheet, takeOut, type PaidBy, type PieceReturn, type ReturnRequest, type StockSheet } from "@shared/posReturn";
+import { posSale } from "@shared/posMath";
+import { editedSizes, editedStock, type SeenStock } from "@shared/stockEdit";
+import { pointsFor, POINTS_PER_SHEKEL, POINTS_TO_CONVERT, repriceOrder } from "@shared/orderMoney";
 import { pickBestSellers, pickNewSeason } from "./home-rows";
+import { salePriceOf, sellingPrice } from "@shared/pricing";
 import { eq, desc, and, or, sql, inArray, ne, gte } from "drizzle-orm";
 
 function quotePgIdentifier(value: string): string {
@@ -358,7 +364,8 @@ export interface IStorage {
   getNewArrivalsMixed(limit?: number, freshDays?: number, visit?: number, seen?: number): Promise<Product[]>;
   getProduct(id: number): Promise<Product | undefined>;
   createProduct(product: InsertProduct): Promise<Product>;
-  updateProduct(id: number, product: Partial<InsertProduct>): Promise<Product | undefined>;
+  updateProduct(id: number, product: Partial<InsertProduct>, seen?: SeenStock[]): Promise<Product | undefined>;
+  setSizes(id: number, colour: string | null, sent: Record<string, number>, seen?: Record<string, number>): Promise<Product | undefined>;
   deleteProduct(id: number): Promise<boolean>;
 
   // Order
@@ -366,8 +373,10 @@ export interface IStorage {
   getUserOrders(userId: number): Promise<(Order & { items: { id: number; productId: number; product: { categoryId: number | null; subcategoryId: number | null; subcategoryIds: number[] } | null }[] })[]>;
   getOrder(id: number): Promise<{order: Order, items: (OrderItem & {product?: Product})[]} | undefined>;
   getOrderForUser(id: number, userId: number): Promise<Order | undefined>;
-  createOrder(order: InsertOrder, items: Omit<InsertOrderItem, 'orderId'>[], skipStockCheck?: boolean): Promise<Order>;
-  adjustProductSizeStock(productId: number, color: string | null | undefined, size: string | null | undefined, delta: number): Promise<void>;
+  createOrder(order: InsertOrder, items: Omit<InsertOrderItem, 'orderId'>[], opts?: { paid?: boolean }): Promise<Order>;
+  createPaidOrder(reference: string, order: InsertOrder, items: Omit<InsertOrderItem, 'orderId'>[]): Promise<{ order: Order; created: boolean } | undefined>;
+  getOrderByClientRef(ref: string): Promise<Order | undefined>;
+  discountUses(code: string, userId: number): Promise<number>;
   updateOrderStatus(id: number, status: string): Promise<Order | undefined>;
   deleteOrders(ids: number[]): Promise<number>;
   // Admin-only order editing: add/replace/remove a single line item on an
@@ -404,8 +413,6 @@ export interface IStorage {
 
   // Discount Codes
   validateDiscountCode(code: string): Promise<DiscountCode | undefined>;
-  useDiscountCode(code: string): Promise<DiscountCode | undefined>;
-  getUserDiscountCodeUseCount(userId: number, code: string): Promise<number>;
   getAllDiscountCodes(): Promise<DiscountCode[]>;
   createDiscountCode(data: InsertDiscountCode): Promise<DiscountCode>;
   updateDiscountCode(id: number, data: Partial<InsertDiscountCode>): Promise<DiscountCode | undefined>;
@@ -422,7 +429,7 @@ export interface IStorage {
   getUserExchangeRequests(userId: number): Promise<(ExchangeRequest & { product: Product | null; order: Order | null })[]>;
   getAllExchangeRequests(): Promise<(ExchangeRequest & { product: Product | null; order: Order | null; user: User | null })[]>;
   getExchangeRequestById(id: number): Promise<(ExchangeRequest & { product: Product | null; order: Order | null; user: User | null }) | undefined>;
-  updateExchangeRequest(id: number, status: string, adminNote?: string): Promise<ExchangeRequest | undefined>;
+  decideExchange(id: number, status: "approved" | "denied", adminNote: string | null, pickupCode?: string): Promise<ExchangeRequest | undefined>;
 
   // POS
   getProductByBarcode(barcode: string): Promise<Product | undefined>;
@@ -432,8 +439,6 @@ export interface IStorage {
   getPosOrderById(id: number): Promise<PosOrder | undefined>;
   getPosOrderByClientRef(ref: string): Promise<PosOrder | undefined>;
   getPosOrderByOfflineNumber(offlineNumber: string): Promise<PosOrder | undefined>;
-  updatePosOrderExchangeHistory(id: number, history: any[]): Promise<PosOrder | undefined>;
-  updatePosOrderReturnHistory(id: number, history: any[]): Promise<PosOrder | undefined>;
   swapPosOrderItem(
     orderId: number,
     input: {
@@ -442,6 +447,7 @@ export interface IStorage {
       quantity: number;
       replacements: Array<{ productId: number; size?: string | null; color?: string | null; quantity?: number }>;
       keepTotal?: boolean;
+      paidBy?: PaidBy;
     },
     actor: { id: number; name: string; role: string },
   ): Promise<PosOrder>;
@@ -465,6 +471,10 @@ export interface IStorage {
   addProductsToGroup(id: number, newProductIds: number[]): Promise<ProductGroup | undefined>;
   deleteProductGroup(id: number): Promise<boolean>;
 }
+
+/** A row of the products table as the site uses it: clean photos, and a sale price only when it is one. */
+const asProduct = (row: typeof products.$inferSelect): Product =>
+  ({ ...(sanitizeProductMedia(row as any) as Product), discountPrice: salePriceOf(row) === null ? null : row.discountPrice });
 
 export class DatabaseStorage implements IStorage {
   async getUser(id: number): Promise<User | undefined> {
@@ -530,7 +540,8 @@ export class DatabaseStorage implements IStorage {
         deliveredCount: sql<number>`cast(count(case when ${orders.status} = 'Delivered' then 1 end) as int)`,
         cancelledCount: sql<number>`cast(count(case when ${orders.status} = 'Cancelled' then 1 end) as int)`,
         lastCity: sql<string | null>`(SELECT city FROM orders WHERE user_id = ${users.id} ORDER BY created_at DESC LIMIT 1)`,
-        totalSpent: sql<string | null>`cast(sum(case when ${orders.status} != 'Cancelled' then cast(${orders.totalAmount} as numeric) end) as text)`,
+        // What she bought: the pieces of the orders she received, however she paid for them (as the reports count it).
+        totalSpent: sql<string | null>`cast(sum(case when ${orders.status} = 'Delivered' then ${orders.totalAmount} - ${orders.shippingCost} + coalesce(${orders.creditUsed}, 0) end) as text)`,
       })
       .from(users)
       .leftJoin(orders, eq(orders.userId, users.id))
@@ -620,7 +631,7 @@ export class DatabaseStorage implements IStorage {
     } else {
       rows = await db.select().from(products).orderBy(desc(products.createdAt));
     }
-    return rows.map((product) => sanitizeProductMedia(product as any) as Product);
+    return rows.map(asProduct);
   }
 
   /**
@@ -640,27 +651,24 @@ export class DatabaseStorage implements IStorage {
 
   private async salesByProduct(recentDays = 45): Promise<Map<number, { all: number; recent: number }>> {
     if (this.salesCache && this.salesCache.days === recentDays && Date.now() - this.salesCache.at < 120_000) return this.salesCache.rows;
-    const result = await db.execute(sql`
-      SELECT product_id,
-             SUM(quantity)::int AS sold_all,
-             COALESCE(SUM(quantity) FILTER (WHERE sold_at >= now() - make_interval(days => ${recentDays})), 0)::int AS sold_recent
-      FROM (
-        SELECT oi.product_id, oi.quantity, o.created_at AS sold_at
-        FROM order_items oi JOIN orders o ON o.id = oi.order_id
-        WHERE o.status <> 'Cancelled'
-        UNION ALL
-        SELECT NULLIF(item->>'productId', '')::int,
-               COALESCE(NULLIF(item->>'quantity', '')::numeric, 1)::int,
-               po.created_at
-        FROM pos_orders po
-        CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(po.items) = 'array' THEN po.items ELSE '[]'::jsonb END) AS item
-        WHERE (item->>'productId') ~ '^[0-9]+$'
-      ) sales
-      WHERE product_id IS NOT NULL
-      GROUP BY product_id
-    `);
+    const since = Date.now() - recentDays * 86400000;
     const rows = new Map<number, { all: number; recent: number }>();
-    for (const r of result.rows as any[]) rows.set(Number(r.product_id), { all: Number(r.sold_all) || 0, recent: Number(r.sold_recent) || 0 });
+    const add = (productId: number, pieces: number, at: unknown) => {
+      if (!productId || pieces <= 0) return;
+      const row = rows.get(productId) ?? { all: 0, recent: 0 };
+      row.all += pieces;
+      if (+new Date(at as any) >= since) row.recent += pieces;
+      rows.set(productId, row);
+    };
+    // The website: cancelled orders are out, and so are exchange orders (the piece was sold on the first one).
+    const web = await db.execute(sql`
+      SELECT oi.product_id, oi.quantity, (o.created_at AT TIME ZONE 'UTC') AS sold_at
+      FROM order_items oi JOIN orders o ON o.id = oi.order_id
+      WHERE o.status <> 'Cancelled' AND COALESCE(o.discount_code, '') <> 'EXCHANGE'
+    `);
+    for (const r of web.rows as any[]) add(Number(r.product_id), Number(r.quantity) || 0, r.sold_at);
+    // The till: every piece that is still with its customer (returns and exchanged pieces are out).
+    for (const order of await this.getPosOrders()) for (const line of posSale(order).lines) add(line.productId, line.out, order.createdAt);
     this.salesCache = { at: Date.now(), days: recentDays, rows };
     return rows;
   }
@@ -712,7 +720,7 @@ export class DatabaseStorage implements IStorage {
     if (ranked.length > 0) return pickBestSellers(ranked, limit);
     // A brand-new shop with no sales yet: show the featured pieces instead of an empty row.
     const fallback = await db.select().from(products).where(eq(products.isFeatured, true)).limit(limit);
-    return fallback.map((product) => sanitizeProductMedia(product as any) as Product);
+    return fallback.map(asProduct);
   }
 
   /**
@@ -735,38 +743,58 @@ export class DatabaseStorage implements IStorage {
 
   async getProduct(id: number): Promise<Product | undefined> {
     const [product] = await db.select().from(products).where(eq(products.id, id));
-    return product ? (sanitizeProductMedia(product as any) as Product) : undefined;
+    return product ? asProduct(product) : undefined;
   }
 
   async createProduct(product: InsertProduct): Promise<Product> {
     const cleanProduct = sanitizeProductMedia(product as any) as InsertProduct;
+    if (cleanProduct.discountPrice != null && salePriceOf(cleanProduct) === null) cleanProduct.discountPrice = null;
     const [newProduct] = await db.insert(products).values(cleanProduct).returning();
-    return sanitizeProductMedia(newProduct as any) as Product;
+    return asProduct(newProduct);
   }
 
-  async updateProduct(id: number, update: Partial<InsertProduct>): Promise<Product | undefined> {
-    let cleanUpdate: Partial<InsertProduct> = { ...update };
-    const touchesMedia =
-      Object.prototype.hasOwnProperty.call(update, "mainImage") ||
-      Object.prototype.hasOwnProperty.call(update, "images") ||
-      Object.prototype.hasOwnProperty.call(update, "videoUrl") ||
-      Object.prototype.hasOwnProperty.call(update, "colorVariants");
+  /**
+   * Saves changes to a product. `seen` is the stock its page was opened with, colour by colour as in
+   * `update.colorVariants`: what was sold or came back since then stays (shared/stockEdit.ts).
+   */
+  async updateProduct(id: number, update: Partial<InsertProduct>, seen?: SeenStock[]): Promise<Product | undefined> {
+    const saved = await db.transaction(async (tx) => {
+      const [now] = await tx.select().from(products).where(eq(products.id, id)).for("update");
+      if (!now) return undefined;
+      let clean: Partial<InsertProduct> = { ...update };
+      if (["mainImage", "images", "videoUrl", "colorVariants"].some((key) => Object.prototype.hasOwnProperty.call(update, key))) {
+        const merged = sanitizeProductMedia({ ...now, ...update } as any);
+        clean = { ...clean, mainImage: merged.mainImage, images: merged.images, colorVariants: merged.colorVariants, videoUrl: merged.videoUrl };
+      }
+      if (seen && update.colorVariants) Object.assign(clean, editedStock(now, clean.colorVariants as any[], seen));
 
-    if (touchesMedia) {
-      const existing = await this.getProduct(id);
-      if (!existing) return undefined;
-      const merged = sanitizeProductMedia({ ...existing, ...update } as any);
-      cleanUpdate = {
-        ...cleanUpdate,
-        mainImage: merged.mainImage,
-        images: merged.images,
-        colorVariants: merged.colorVariants,
-        videoUrl: merged.videoUrl,
-      };
-    }
+      // A sale price is always under the product's own price: when either of them changes and it no
+      // longer is, the sale ends (and a sale of 0 never was one).
+      if (clean.price !== undefined || clean.discountPrice != null) {
+        const after = { price: clean.price ?? now.price, discountPrice: clean.discountPrice === undefined ? now.discountPrice : clean.discountPrice };
+        if (after.discountPrice != null && salePriceOf(after) === null) clean.discountPrice = null;
+      }
+      const [row] = Object.keys(clean).length > 0 ? await tx.update(products).set(clean).where(eq(products.id, id)).returning() : [now];
+      return row;
+    });
+    return saved ? asProduct(saved) : undefined;
+  }
 
-    const [updatedProduct] = await db.update(products).set(cleanUpdate).where(eq(products.id, id)).returning();
-    return updatedProduct ? (sanitizeProductMedia(updatedProduct as any) as Product) : undefined;
+  /** The stock window of one colour (or of a product without colours): `seen` is what it was opened with. */
+  async setSizes(id: number, colour: string | null, sent: Record<string, number>, seen?: Record<string, number>): Promise<Product | undefined> {
+    const saved = await db.transaction(async (tx) => {
+      const [now] = await tx.select().from(products).where(eq(products.id, id)).for("update");
+      if (!now) return undefined;
+      const sheet = stockSheet(now);
+      const shelf = sheet.colorVariants.length > 0 ? sheet.colorVariants.find((v) => v.name === colour) : sheet;
+      if (!shelf) return undefined;
+      shelf.sizeInventory = seen ? editedSizes(shelf.sizeInventory, sent, seen) : sent;
+      shelf.sizes = Object.keys(shelf.sizeInventory);
+      if (sheet.colorVariants.length > 0) sheet.sizes = Array.from(new Set(sheet.colorVariants.flatMap((v) => v.sizes as string[])));
+      const [row] = await tx.update(products).set(stockFields(sheet) as any).where(eq(products.id, id)).returning();
+      return row;
+    });
+    return saved ? asProduct(saved) : undefined;
   }
 
   async deleteProduct(id: number): Promise<boolean> {
@@ -927,346 +955,259 @@ export class DatabaseStorage implements IStorage {
     return order;
   }
 
-  async createOrder(order: InsertOrder, items: Omit<InsertOrderItem, 'orderId'>[], skipStockCheck = false): Promise<Order> {
-    return await db.transaction(async (tx) => {
-      const [newOrder] = await tx.insert(orders).values(order).returning();
-
-      for (const item of items) {
-        await tx.insert(orderItems).values({ ...item, orderId: newOrder.id });
-
-        if (skipStockCheck) continue;
-
-        // Lock the product row to prevent concurrent overselling
-        const lockResult = await tx.execute(
-          sql`SELECT * FROM products WHERE id = ${item.productId} FOR UPDATE`
-        );
-        const product = (lockResult as any).rows?.[0] ?? (lockResult as any)[0];
-        if (!product) continue;
-
-        const colorVariants = ((product.color_variants) || []) as Array<{name: string; sizeInventory: Record<string, number>; sizes: string[]; mainImage: string; images: string[]; colorCode: string}>;
-        const itemColor = (item as any).color;
-        const itemSize = (item as any).size;
-
-        if (colorVariants.length > 0 && itemColor) {
-          const variantIdx = colorVariants.findIndex(v => v.name === itemColor);
-          if (variantIdx >= 0 && itemSize) {
-            const vInv = { ...(colorVariants[variantIdx].sizeInventory || {}) };
-            const avail = vInv[itemSize] ?? 0;
-            if (avail < item.quantity) {
-              throw new Error(`STOCK_ERROR:${product.name} (${itemColor} / ${itemSize}) — only ${avail} left`);
-            }
-            vInv[itemSize] = avail - item.quantity;
-            colorVariants[variantIdx] = { ...colorVariants[variantIdx], sizeInventory: vInv };
-          }
-          const mergedInv: Record<string, number> = {};
-          colorVariants.forEach(v => {
-            Object.entries(v.sizeInventory || {}).forEach(([s, q]) => {
-              mergedInv[s] = (mergedInv[s] || 0) + (q as number);
-            });
-          });
-          const totalStock = Object.values(mergedInv).reduce((s, q) => s + (q as number), 0);
-          // Always persist colorVariants + sizeInventory, even when totalStock is 0 —
-          // otherwise the per-size/per-color numbers stay stale at their old (nonzero)
-          // value and every future order still sees "stock available" for that size/color.
-          await tx.update(products).set({
-            colorVariants,
-            sizeInventory: mergedInv,
-            stockQuantity: totalStock,
-          }).where(eq(products.id, item.productId));
-        } else {
-          const sizeInv = { ...((product.size_inventory as Record<string, number>) || {}) };
-          if (itemSize && sizeInv[itemSize] !== undefined) {
-            const avail = sizeInv[itemSize] ?? 0;
-            if (avail < item.quantity) {
-              throw new Error(`STOCK_ERROR:${product.name} (${itemSize}) — only ${avail} left`);
-            }
-            sizeInv[itemSize] = avail - item.quantity;
-            const totalStock = Object.values(sizeInv).reduce((s, q) => s + (q as number), 0);
-            // Same fix as above: always write sizeInventory, even at 0 total stock.
-            await tx.update(products).set({ sizeInventory: sizeInv, stockQuantity: totalStock }).where(eq(products.id, item.productId));
-          } else {
-            const avail = (product.stock_quantity as number) ?? 0;
-            if (avail < item.quantity) {
-              throw new Error(`STOCK_ERROR:${product.name} — only ${avail} left`);
-            }
-            const newStock = avail - item.quantity;
-            if (newStock === 0) {
-              await tx.update(products).set({ stockQuantity: 0 }).where(eq(products.id, item.productId));
-            } else {
-              await tx.update(products).set({ stockQuantity: newStock }).where(eq(products.id, item.productId));
-            }
-          }
-        }
-      }
-
-      return newOrder;
-    });
+  /**
+   * Saves an order and everything that goes with it, or nothing at all: its pieces leave the stock, its code
+   * is counted and the points she spends leave her account.
+   * Throws STOCK_ERROR:<left>|<piece>, CODE_ENDED (used up or over since she typed it), CODE_USED (by her,
+   * as often as it may be) and CREDIT_CHANGED (she spent her points elsewhere).
+   * `paid`: the money was taken already (by card), so the order is made whatever happened in the meantime,
+   * and what is missing is written on it.
+   */
+  async createOrder(order: InsertOrder, items: Omit<InsertOrderItem, 'orderId'>[], { paid = false } = {}): Promise<Order> {
+    return await db.transaction((tx) => this.placeOrder(tx, order, items, paid));
   }
 
   /**
-   * Adjusts stock for a single size/color combination by `delta` (positive to
-   * restock, negative to deduct), clamped at 0 — never throws, never blocks.
-   * Used by the exchange-approval flow: the returned size gets +1 back into
-   * inventory, the newly-shipped size gets -1, without failing the whole
-   * approval if stock happens to be tight.
+   * The order of a card payment that went through. A payment makes one order, however many times it is asked for
+   * (the page reloaded, the money seen by the check in server/checkout.ts at the same moment): `created` says
+   * whether this call made it. undefined: no such payment.
    */
-  async adjustProductSizeStock(
-    productId: number,
-    color: string | null | undefined,
-    size: string | null | undefined,
-    delta: number,
-  ): Promise<void> {
+  async createPaidOrder(reference: string, order: InsertOrder, items: Omit<InsertOrderItem, 'orderId'>[]): Promise<{ order: Order; created: boolean } | undefined> {
     return await db.transaction(async (tx) => {
-      const lockResult = await tx.execute(
-        sql`SELECT * FROM products WHERE id = ${productId} FOR UPDATE`
+      const [payment] = await tx.select().from(pendingPayments).where(eq(pendingPayments.reference, reference)).for("update");
+      if (!payment) return undefined;
+      if (payment.orderId) {
+        const [made] = await tx.select().from(orders).where(eq(orders.id, payment.orderId));
+        return made ? { order: made, created: false } : undefined;
+      }
+      const [owner] = order.userId ? await tx.select({ id: users.id }).from(users).where(eq(users.id, order.userId)) : [];
+      const made = await this.placeOrder(tx, { ...order, userId: owner?.id ?? null }, items, true);
+      // Her details are on the order now: they are not kept twice.
+      await tx.update(pendingPayments).set({ orderId: made.id, data: {} }).where(eq(pendingPayments.reference, reference));
+      return { order: made, created: true };
+    });
+  }
+
+  /** The order a browser placed under this mark of its own, if it did (see clientRef). */
+  async getOrderByClientRef(ref: string): Promise<Order | undefined> {
+    const [order] = await db.select().from(orders).where(eq(orders.clientRef, ref));
+    return order;
+  }
+
+  private async placeOrder(tx: any, order: InsertOrder, items: Omit<InsertOrderItem, 'orderId'>[], paid: boolean): Promise<Order> {
+    const short = await this.movePieces(tx, items.map((it) => ({ ...it, by: -it.quantity })), paid);
+    if (order.discountCode) {
+      const stands = and(
+        eq(discountCodes.isActive, true),
+        sql`(${discountCodes.maxUses} IS NULL OR COALESCE(${discountCodes.usedCount}, 0) < ${discountCodes.maxUses})`,
+        sql`(${discountCodes.expiresAt} IS NULL OR ${discountCodes.expiresAt} > NOW())`,
       );
-      const product = (lockResult as any).rows?.[0] ?? (lockResult as any)[0];
-      if (!product) return;
+      // Two orders with the code at once wait for each other here, so neither can slip past its limits.
+      const [counted] = await tx.update(discountCodes).set({ usedCount: sql`COALESCE(${discountCodes.usedCount}, 0) + 1` }).where(and(eq(discountCodes.code, order.discountCode), paid ? undefined : stands)).returning();
+      if (!counted && !paid) throw new Error("CODE_ENDED");
+      if (counted?.maxUsesPerUser && !paid && order.userId && (await this.discountUses(counted.code, order.userId, tx)) >= counted.maxUsesPerUser) throw new Error("CODE_USED");
+    }
+    const credit = Number(order.creditUsed || 0);
+    if (credit > 0 && order.userId) {
+      const taken = await tx.execute(sql`UPDATE users SET credit = GREATEST(0, credit::numeric - ${credit}) WHERE id = ${order.userId} AND (${paid} OR credit::numeric >= ${credit}) RETURNING id`);
+      if (taken.rows.length === 0 && !paid) throw new Error("CREDIT_CHANGED");
+    }
+    const notes = short.length > 0 ? [order.notes, `[مدفوع بالبطاقة، والمخزون ناقص: ${short.join("، ")}]`].filter(Boolean).join("\n") : order.notes;
+    const [made] = await tx.insert(orders).values({ ...order, notes }).returning();
+    await tx.insert(orderItems).values(items.map((item) => ({ ...item, orderId: made.id })));
+    return made;
+  }
 
-      const colorVariants = ((product.color_variants) || []) as ColorVariant[];
+  /** How often this account used a code. A cancelled order does not count. (Codes are for accounts: a guest has none.) */
+  async discountUses(code: string, userId: number, tx: any = db): Promise<number> {
+    const [row] = await tx.select({ n: sql<number>`cast(count(*) as int)` }).from(orders).where(and(sql`upper(${orders.discountCode}) = upper(${code})`, ne(orders.status, "Cancelled"), eq(orders.userId, userId)));
+    return Number(row?.n) || 0;
+  }
 
-      if (colorVariants.length > 0 && color) {
-        const variantIdx = colorVariants.findIndex((v) => v.name === color);
-        if (variantIdx >= 0 && size) {
-          const vInv = { ...(colorVariants[variantIdx].sizeInventory || {}) };
-          const current = vInv[size] ?? 0;
-          vInv[size] = Math.max(0, current + delta);
-          colorVariants[variantIdx] = { ...colorVariants[variantIdx], sizeInventory: vInv };
+  /**
+   * Moves the pieces of an order: `by` of each back onto the shelf (+) or off it (−). When there are fewer
+   * than asked, nothing moves and STOCK_ERROR:<left>|<piece> is thrown; with `anyway` it takes what is there
+   * and says what was missing.
+   */
+  private async movePieces(tx: any, pieces: { productId: number; size?: string | null; color?: string | null; by: number }[], anyway = false): Promise<string[]> {
+    const short: string[] = [];
+    await this.moveStock(tx, pieces.map((it) => it.productId), (sheets, names) => {
+      // What comes back first: a piece can be changed for another of the same size.
+      for (const it of [...pieces].sort((a, b) => b.by - a.by)) {
+        const sheet = sheets.get(it.productId);
+        if (!sheet || !it.by) continue;
+        const piece = { size: it.size ?? undefined, color: it.color ?? undefined, quantity: Math.abs(it.by) };
+        if (it.by > 0) {
+          putBack(sheet, piece);
+          continue;
         }
-        const mergedInv: Record<string, number> = {};
-        colorVariants.forEach((v) => {
-          Object.entries(v.sizeInventory || {}).forEach(([s, q]) => {
-            mergedInv[s] = (mergedInv[s] || 0) + (q as number);
-          });
-        });
-        const totalStock = Object.values(mergedInv).reduce((s, q) => s + (q as number), 0);
-        await tx.update(products).set({
-          colorVariants,
-          sizeInventory: mergedInv,
-          stockQuantity: totalStock,
-        }).where(eq(products.id, productId));
-      } else {
-        const sizeInv = { ...((product.size_inventory as Record<string, number>) || {}) };
-        if (size && sizeInv[size] !== undefined) {
-          const current = sizeInv[size] ?? 0;
-          sizeInv[size] = Math.max(0, current + delta);
-          const totalStock = Object.values(sizeInv).reduce((s, q) => s + (q as number), 0);
-          await tx.update(products).set({ sizeInventory: sizeInv, stockQuantity: totalStock }).where(eq(products.id, productId));
-        } else {
-          const avail = (product.stock_quantity as number) ?? 0;
-          const newStock = Math.max(0, avail + delta);
-          await tx.update(products).set({ stockQuantity: newStock }).where(eq(products.id, productId));
-        }
+        const there = takeOut(sheet, piece);
+        if (there >= piece.quantity) continue;
+        const label = [names.get(it.productId), it.color, it.size].filter(Boolean).join(" · ");
+        if (!anyway) throw new Error(`STOCK_ERROR:${there}|${label}`);
+        if (there > 0) takeOut(sheet, { ...piece, quantity: there });
+        short.push(`${label} ×${piece.quantity - there}`);
       }
     });
+    return short;
   }
 
   /**
-   * Recomputes an order's totalAmount from its current line items, keeping
-   * shippingCost/discountAmount/creditUsed exactly as they were set at
-   * checkout. Used after admin add/replace/remove edits to a placed order.
+   * The admin changes the pieces of an order that was placed. The stock moves with it, and the order's sums
+   * are worked out again (shared/orderMoney.ts): the code and the quantity offer follow the pieces, points
+   * that are no longer needed go back to her, and a delivered order's own points follow its new total.
+   * Throws ORDER_NOT_FOUND, ORDER_CANCELLED and whatever `change` throws; then nothing changed at all.
    */
-  private async recalculateOrderTotal(orderId: number): Promise<void> {
-    const [order] = await db.select().from(orders).where(eq(orders.id, orderId));
-    if (!order) return;
-    const items = await db.select().from(orderItems).where(eq(orderItems.orderId, orderId));
-    const subtotal = items.reduce((sum, it) => sum + Number(it.price) * it.quantity, 0);
-    const discountAmount = Number(order.discountAmount || 0);
-    const creditUsed = Number(order.creditUsed || 0);
-    const shippingCost = Number(order.shippingCost || 0);
-    const totalAmount = Math.max(0, subtotal - discountAmount - creditUsed + shippingCost);
-    await db.update(orders).set({ totalAmount: totalAmount.toFixed(2) }).where(eq(orders.id, orderId));
+  private async editOrder(orderId: number, change: (tx: any, items: OrderItem[]) => Promise<void>): Promise<{order: Order, items: (OrderItem & {product?: Product})[]}> {
+    await db.transaction(async (tx) => {
+      const [order] = await tx.select().from(orders).where(eq(orders.id, orderId)).for("update");
+      if (!order) throw new Error("ORDER_NOT_FOUND");
+      if (order.status === "Cancelled") throw new Error("ORDER_CANCELLED");
+      const lines = () => tx.select().from(orderItems).where(eq(orderItems.orderId, orderId)).orderBy(orderItems.id);
+      const before = await lines();
+      await change(tx, before);
+      const after = await lines();
+
+      const code = order.discountCode && order.discountCode !== "EXCHANGE" ? await this.codeNamed(order.discountCode) : undefined;
+      const ids = Array.from(new Set([...before, ...after].map((it) => it.productId)));
+      const inOrder = new Map((await tx.select({ id: products.id, categoryId: products.categoryId, subcategoryId: products.subcategoryId, subcategoryIds: products.subcategoryIds }).from(products).where(inArray(products.id, ids))).map((p) => [p.id, p] as const));
+      const placed = (list: OrderItem[]) => list.map((it) => ({ price: it.price, quantity: it.quantity, covered: !code || discountCoversProduct(code, inOrder.get(it.productId)) }));
+      const sums = repriceOrder(order, placed(before), placed(after), code?.discountPercent);
+      const orNull = (n: number) => (n > 0 ? n.toFixed(2) : null);
+      const [updated] = await tx.update(orders).set({
+        totalAmount: sums.total.toFixed(2), discountAmount: orNull(sums.discount), bundleDiscount: orNull(sums.bundleDiscount), creditUsed: orNull(sums.credit),
+      }).where(eq(orders.id, orderId)).returning();
+      if (sums.creditBack > 0 && order.userId) await tx.execute(sql`UPDATE users SET credit = credit::numeric + ${sums.creditBack} WHERE id = ${order.userId}`);
+      if (order.status === "Delivered" && order.userId && order.pointsAwarded != null && order.pointsAwarded > 0) {
+        const points = pointsFor(updated);
+        await tx.update(orders).set({ pointsAwarded: points }).where(eq(orders.id, orderId));
+        await tx.execute(sql`UPDATE users SET points = GREATEST(0, points + ${points - order.pointsAwarded}) WHERE id = ${order.userId}`);
+      }
+    });
+    return (await this.getOrder(orderId))!;
   }
 
-  /**
-   * Admin-only: adds a new line item to an already-placed order. Deducts
-   * stock for the added quantity/color/size the same way a normal checkout
-   * would, then recalculates the order total.
-   */
+  /** Admin-only: adds a piece to an order, at the price it sells for today. */
   async addOrderItem(
     orderId: number,
     item: { productId: number; quantity: number; size?: string | null; color?: string | null },
   ): Promise<{order: Order, items: (OrderItem & {product?: Product})[]}> {
-    const [order] = await db.select().from(orders).where(eq(orders.id, orderId));
-    if (!order) throw new Error("ORDER_NOT_FOUND");
-    const [product] = await db.select().from(products).where(eq(products.id, item.productId));
-    if (!product) throw new Error("PRODUCT_NOT_FOUND");
-
-    const price = product.discountPrice || product.price;
-
-    await this.adjustProductSizeStock(item.productId, item.color, item.size, -item.quantity);
-
-    await db.insert(orderItems).values({
-      orderId,
-      productId: item.productId,
-      quantity: item.quantity,
-      price: String(price),
-      originalPrice: saleOriginalPrice(product),
-      size: item.size ?? null,
-      color: item.color ?? null,
+    return this.editOrder(orderId, async (tx) => {
+      const [product] = await tx.select().from(products).where(eq(products.id, item.productId));
+      if (!product) throw new Error("PRODUCT_NOT_FOUND");
+      await this.movePieces(tx, [{ ...item, by: -item.quantity }]);
+      await tx.insert(orderItems).values({
+        orderId, productId: item.productId, quantity: item.quantity, price: String(sellingPrice(product)), originalPrice: saleOriginalPrice(product), size: item.size ?? null, color: item.color ?? null,
+      });
     });
-
-    await this.recalculateOrderTotal(orderId);
-    return (await this.getOrder(orderId))!;
   }
 
   /**
-   * Admin-only: replaces the product, color, size, and/or quantity of an
-   * existing line item. Restocks the old combination in full and deducts
-   * the new one, so inventory always reflects what's actually shipping.
+   * Admin-only: another product, colour, size or number on a line of an order. The same product keeps the price
+   * it was sold at; another one takes today's.
    */
   async updateOrderItem(
     orderId: number,
     itemId: number,
     changes: { productId?: number; quantity?: number; size?: string | null; color?: string | null },
   ): Promise<{order: Order, items: (OrderItem & {product?: Product})[]}> {
-    const [existing] = await db.select().from(orderItems).where(eq(orderItems.id, itemId));
-    if (!existing || existing.orderId !== orderId) throw new Error("ORDER_ITEM_NOT_FOUND");
+    return this.editOrder(orderId, async (tx, items) => {
+      const line = items.find((it) => it.id === itemId);
+      if (!line) throw new Error("ORDER_ITEM_NOT_FOUND");
+      const next = {
+        productId: changes.productId ?? line.productId,
+        quantity: changes.quantity ?? line.quantity,
+        size: (changes.size !== undefined ? changes.size : line.size) ?? null,
+        color: (changes.color !== undefined ? changes.color : line.color) ?? null,
+      };
+      const [product] = await tx.select().from(products).where(eq(products.id, next.productId));
+      if (!product) throw new Error("PRODUCT_NOT_FOUND");
+      await this.movePieces(tx, [{ ...line, by: line.quantity }, { ...next, by: -next.quantity }]);
+      const price = next.productId === line.productId ? {} : { price: String(sellingPrice(product)), originalPrice: saleOriginalPrice(product) };
+      await tx.update(orderItems).set({ ...next, ...price }).where(eq(orderItems.id, itemId));
+    });
+  }
 
-    // Give back the stock the original line item was holding.
-    await this.adjustProductSizeStock(existing.productId, existing.color, existing.size, existing.quantity);
-
-    const newProductId = changes.productId ?? existing.productId;
-    const newQuantity = changes.quantity ?? existing.quantity;
-    const newSize = changes.size !== undefined ? changes.size : existing.size;
-    const newColor = changes.color !== undefined ? changes.color : existing.color;
-
-    const [product] = await db.select().from(products).where(eq(products.id, newProductId));
-    if (!product) throw new Error("PRODUCT_NOT_FOUND");
-    const price = product.discountPrice || product.price;
-
-    // Deduct stock for whatever the item now actually is.
-    await this.adjustProductSizeStock(newProductId, newColor, newSize, -newQuantity);
-
-    await db.update(orderItems).set({
-      productId: newProductId,
-      quantity: newQuantity,
-      size: newSize ?? null,
-      color: newColor ?? null,
-      price: String(price),
-      originalPrice: saleOriginalPrice(product),
-    }).where(eq(orderItems.id, itemId));
-
-    await this.recalculateOrderTotal(orderId);
-    return (await this.getOrder(orderId))!;
+  /** Admin-only: takes a line off an order. Not its last one: then the order is cancelled instead. */
+  async removeOrderItem(orderId: number, itemId: number): Promise<{order: Order, items: (OrderItem & {product?: Product})[]}> {
+    return this.editOrder(orderId, async (tx, items) => {
+      const line = items.find((it) => it.id === itemId);
+      if (!line) throw new Error("ORDER_ITEM_NOT_FOUND");
+      if (items.length <= 1) throw new Error("CANNOT_REMOVE_LAST_ITEM");
+      await this.movePieces(tx, [{ ...line, by: line.quantity }]);
+      await tx.delete(orderItems).where(eq(orderItems.id, itemId));
+    });
   }
 
   /**
-   * Admin-only: removes a line item from an order entirely and restocks it.
-   * Refuses to remove the last remaining item — an order can't have zero
-   * items; the admin should cancel the order instead in that case.
+   * Moves an order along. Cancelled, its pieces go back into stock, and the points she spent on it and the
+   * code's use go back too; brought back, it takes all of that again. Delivered, it gives its points.
+   * Throws STOCK_ERROR:<left>|<piece> when a cancelled order is brought back and a piece was sold since.
    */
-  async removeOrderItem(orderId: number, itemId: number): Promise<{order: Order, items: (OrderItem & {product?: Product})[]}> {
-    const [existing] = await db.select().from(orderItems).where(eq(orderItems.id, itemId));
-    if (!existing || existing.orderId !== orderId) throw new Error("ORDER_ITEM_NOT_FOUND");
-
-    const allItems = await db.select().from(orderItems).where(eq(orderItems.orderId, orderId));
-    if (allItems.length <= 1) throw new Error("CANNOT_REMOVE_LAST_ITEM");
-
-    await this.adjustProductSizeStock(existing.productId, existing.color, existing.size, existing.quantity);
-    await db.delete(orderItems).where(eq(orderItems.id, itemId));
-    await this.recalculateOrderTotal(orderId);
-    return (await this.getOrder(orderId))!;
-  }
-
   async updateOrderStatus(id: number, status: string): Promise<Order | undefined> {
     return await db.transaction(async (tx) => {
-      // Serialize status transitions so repeated/concurrent cancellations restore once.
-      const [currentOrder] = await tx.select().from(orders).where(eq(orders.id, id)).for("update");
-      if (!currentOrder) return undefined;
+      // One change at a time, so a second press restores nothing twice.
+      const [order] = await tx.select().from(orders).where(eq(orders.id, id)).for("update");
+      if (!order) return undefined;
+      const set: Partial<typeof orders.$inferInsert> = { status };
+      const cancelled = status === "Cancelled", delivered = status === "Delivered";
 
-      const wasDelivered = currentOrder.status === "Delivered";
-      const isDelivered = status === "Delivered";
-
-      const wasCanc = currentOrder.status === "Cancelled";
-      const isCanc = status === "Cancelled";
-
-      if (wasCanc !== isCanc) {
-        const items = await tx.select().from(orderItems).where(eq(orderItems.orderId, id)).orderBy(orderItems.productId, orderItems.id);
-
-        for (const item of items) {
-          // Lock in product-id order to avoid lost updates and cross-order deadlocks.
-          const [product] = await tx.select().from(products).where(eq(products.id, item.productId)).for("update");
-          if (!product) continue;
-
-          const delta = isCanc ? item.quantity : -item.quantity;
-          const colorVariants = ((product as any).colorVariants || []) as Array<{
-            name: string;
-            sizeInventory: Record<string, number>;
-            sizes: string[];
-            mainImage: string;
-            images: string[];
-            colorCode: string;
-          }>;
-          const itemColor = (item as any).color;
-          const itemSize = (item as any).size;
-
-          if (colorVariants.length > 0 && itemColor) {
-            const variantIdx = colorVariants.findIndex((v) => v.name === itemColor);
-            if (variantIdx >= 0 && itemSize) {
-              const vInv = colorVariants[variantIdx].sizeInventory || {};
-              if (itemSize) {
-                vInv[itemSize] = Math.max(0, (vInv[itemSize] ?? 0) + delta);
-              }
-              colorVariants[variantIdx].sizeInventory = vInv;
-            } else {
-              const newStock = Math.max(0, product.stockQuantity + delta);
-              await tx.update(products).set({ stockQuantity: newStock }).where(eq(products.id, item.productId));
-              continue;
-            }
-            const mergedInv: Record<string, number> = {};
-            colorVariants.forEach((v) => {
-              Object.entries(v.sizeInventory || {}).forEach(([s, q]) => {
-                mergedInv[s] = (mergedInv[s] || 0) + q;
-              });
-            });
-            const totalStock = Object.values(mergedInv).reduce((s, q) => s + q, 0);
-            await tx
-              .update(products)
-              .set({ colorVariants, sizeInventory: mergedInv, stockQuantity: totalStock })
-              .where(eq(products.id, item.productId));
-          } else {
-            const sizeInv = (product.sizeInventory as Record<string, number>) || {};
-            // Legacy products may carry an order size but track only total stock.
-            // Mirror checkout's deduction path instead of replacing that total.
-            if (itemSize && sizeInv[itemSize] !== undefined) {
-              sizeInv[itemSize] = Math.max(0, (sizeInv[itemSize] ?? 0) + delta);
-              const totalStock = Object.values(sizeInv).reduce((s, q) => s + q, 0);
-              await tx
-                .update(products)
-                .set({ sizeInventory: sizeInv, stockQuantity: totalStock })
-                .where(eq(products.id, item.productId));
-            } else {
-              const newStock = Math.max(0, product.stockQuantity + delta);
-              await tx
-                .update(products)
-                .set({ stockQuantity: newStock })
-                .where(eq(products.id, item.productId));
-            }
-          }
-        }
+      if ((order.status === "Cancelled") !== cancelled) {
+        const items = await tx.select().from(orderItems).where(eq(orderItems.orderId, id));
+        const moves = items.map((it) => ({ productId: it.productId, size: it.size, color: it.color, by: cancelled ? it.quantity : -it.quantity }));
+        // An exchange that is called off: she keeps the piece that was counted back into stock when it was approved.
+        const [kept] = await tx.select({ productId: orderItems.productId, size: orderItems.size, color: orderItems.color }).from(exchangeRequests)
+          .innerJoin(orderItems, eq(orderItems.id, exchangeRequests.orderItemId)).where(eq(exchangeRequests.newOrderId, id));
+        if (kept) moves.push({ ...kept, by: cancelled ? -1 : 1 });
+        await this.movePieces(tx, moves, cancelled);
+        Object.assign(set, await this.settleCancelled(tx, order, cancelled));
       }
-
-      const setData: any = { status };
-      if (isDelivered && !wasDelivered) setData.deliveredAt = new Date();
-      const [updatedOrder] = await tx.update(orders).set(setData).where(eq(orders.id, id)).returning();
-
-      // Loyalty points: award when transitioning to Delivered, revoke when leaving Delivered
-      if (updatedOrder && updatedOrder.userId && wasDelivered !== isDelivered) {
-        const totalAmount = Number(updatedOrder.totalAmount || 0);
-        const shippingCost = Number(updatedOrder.shippingCost || 0);
-        const productsTotal = Math.max(0, totalAmount - shippingCost);
-        const earnable = Math.floor(productsTotal / 2);
-        if (earnable > 0) {
-          const delta = isDelivered ? earnable : -earnable;
-          await tx.execute(
-            sql`UPDATE users SET points = GREATEST(0, points + ${delta}) WHERE id = ${updatedOrder.userId}`
-          );
-        }
+      if ((order.status === "Delivered") !== delivered) {
+        if (delivered) set.deliveredAt = new Date();
+        if (order.userId) Object.assign(set, await this.settlePoints(tx, { ...order, ...set }, delivered));
       }
-
-      return updatedOrder;
+      const [updated] = await tx.update(orders).set(set).where(eq(orders.id, id)).returning();
+      return updated;
     });
+  }
+
+  /**
+   * What an order took besides its pieces, given back when it is cancelled: the points she paid with and one use
+   * of the code. Brought back, it takes them again; points she has spent since are asked for in money instead.
+   * (An order cancelled before this was kept, with no `cancelSettled`, gave nothing back and takes nothing.)
+   */
+  private async settleCancelled(tx: any, order: Order, cancelled: boolean): Promise<Partial<typeof orders.$inferInsert>> {
+    if (!cancelled && !order.cancelSettled) return {};
+    const credit = Number(order.creditUsed || 0);
+    if (order.discountCode && order.discountCode !== "EXCHANGE") {
+      await tx.update(discountCodes).set({ usedCount: sql`GREATEST(0, COALESCE(${discountCodes.usedCount}, 0) + ${cancelled ? -1 : 1})` }).where(eq(discountCodes.code, order.discountCode));
+    }
+    if (credit <= 0 || !order.userId) return { cancelSettled: cancelled };
+    if (cancelled) {
+      await tx.execute(sql`UPDATE users SET credit = credit::numeric + ${credit} WHERE id = ${order.userId}`);
+      return { cancelSettled: true };
+    }
+    const [owner] = await tx.select({ credit: users.credit }).from(users).where(eq(users.id, order.userId)).for("update");
+    const taken = Math.min(credit, Number(owner?.credit || 0)), missing = credit - taken;
+    if (taken > 0) await tx.execute(sql`UPDATE users SET credit = credit::numeric - ${taken} WHERE id = ${order.userId}`);
+    return {
+      cancelSettled: false,
+      ...(missing > 0.004 ? { creditUsed: taken > 0 ? taken.toFixed(2) : null, totalAmount: (Number(order.totalAmount) + missing).toFixed(2) } : {}),
+    };
+  }
+
+  /** The points of an order: given to her account when it is delivered, taken back when it no longer is. */
+  private async settlePoints(tx: any, order: Order, delivered: boolean): Promise<Partial<typeof orders.$inferInsert>> {
+    if (delivered) {
+      const on = (await this.getSiteSetting("loyalty_points_enabled")) !== "false";
+      const points = on ? pointsFor(order) : 0;
+      if (points > 0) await tx.execute(sql`UPDATE users SET points = points + ${points} WHERE id = ${order.userId}`);
+      return { pointsAwarded: points };
+    }
+    // Exactly what this order gave (one delivered before that was written down gave the usual sum).
+    const points = order.pointsAwarded ?? pointsFor(order);
+    if (points > 0) await tx.execute(sql`UPDATE users SET points = GREATEST(0, points - ${points}) WHERE id = ${order.userId}`);
+    return { pointsAwarded: null };
   }
 
   /**
@@ -1295,49 +1236,28 @@ export class DatabaseStorage implements IStorage {
 
   async convertUserPoints(userId: number, requestedPoints?: number): Promise<{ points: number; credit: string; converted: number; creditAdded: number }> {
     return await db.transaction(async (tx) => {
-      const [u] = await tx.select().from(users).where(eq(users.id, userId));
+      const [u] = await tx.select().from(users).where(eq(users.id, userId)).for("update");
       if (!u) throw new Error("User not found");
-      const currentPoints = (u as any).points ?? 0;
-      const currentCredit = Number((u as any).credit ?? 0);
-      if (currentPoints < 450) throw new Error("NOT_ENOUGH_POINTS");
-      const desired = requestedPoints && requestedPoints > 0
-        ? Math.floor(requestedPoints)
-        : currentPoints;
-      const capped = Math.min(desired, currentPoints);
-      // Convert in whole-shekel units only: 30 points = ₪1
-      const wholeShekels = Math.floor(capped / 30);
-      const consumePoints = wholeShekels * 30;
-      if (consumePoints < 450) throw new Error("NOT_ENOUGH_POINTS");
-      const creditAdded = wholeShekels;
-      const newPoints = currentPoints - consumePoints;
-      const newCredit = Math.round((currentCredit + creditAdded) * 100) / 100;
-      await tx.update(users).set({ points: newPoints, credit: newCredit.toString() } as any).where(eq(users.id, userId));
-      return { points: newPoints, credit: newCredit.toString(), converted: consumePoints, creditAdded };
+      const have = u.points ?? 0;
+      const wanted = requestedPoints && requestedPoints > 0 ? Math.min(Math.floor(requestedPoints), have) : have;
+      // Whole shekels only.
+      const creditAdded = Math.floor(wanted / POINTS_PER_SHEKEL), converted = creditAdded * POINTS_PER_SHEKEL;
+      if (converted < POINTS_TO_CONVERT) throw new Error("NOT_ENOUGH_POINTS");
+      const points = have - converted, credit = (Math.round((Number(u.credit ?? 0) + creditAdded) * 100) / 100).toString();
+      await tx.update(users).set({ points, credit }).where(eq(users.id, userId));
+      return { points, credit, converted, creditAdded };
     });
   }
 
-  async deductUserCredit(userId: number, amount: number): Promise<void> {
-    if (amount <= 0) return;
-    await db.execute(
-      sql`UPDATE users SET credit = GREATEST(0, credit::numeric - ${amount}) WHERE id = ${userId}`
-    );
-  }
-
   async getStats(): Promise<{totalProducts: number, totalUsers: number, totalOrders: number, totalSales: number, lowStockCount: number}> {
-    const productsList = await db.select().from(products);
-    const usersList = await db.select().from(users);
-    const ordersList = await db.select().from(orders);
-    
-    const totalSales = ordersList.filter(o => o.status === "Delivered").reduce((acc, order) => acc + Number(order.totalAmount || 0) - Number(order.shippingCost || 0), 0);
-    const lowStockCount = productsList.filter(p => p.stockQuantity <= 2).length;
-
-    return {
-      totalProducts: productsList.length,
-      totalUsers: usersList.length,
-      totalOrders: ordersList.length,
-      totalSales,
-      lowStockCount
-    };
+    const [stock] = await db.select({ all: sql<number>`cast(count(*) as int)`, low: sql<number>`cast(count(*) filter (where ${products.stockQuantity} <= 2) as int)` }).from(products);
+    const [people] = await db.select({ all: sql<number>`cast(count(*) as int)` }).from(users);
+    // An exchange's order is not another sale, and points are a way of paying (the reports' rules).
+    const [sold] = await db.select({
+      orders: sql<number>`cast(count(*) filter (where ${orders.status} <> 'Cancelled') as int)`,
+      sales: sql<string | null>`sum(${orders.totalAmount} - ${orders.shippingCost} + coalesce(${orders.creditUsed}, 0)) filter (where ${orders.status} = 'Delivered')`,
+    }).from(orders).where(sql`coalesce(${orders.discountCode}, '') <> 'EXCHANGE'`);
+    return { totalProducts: stock.all, totalUsers: people.all, totalOrders: sold.orders, totalSales: Number(sold.sales || 0), lowStockCount: stock.low };
   }
 
   async getWishlist(userId: number): Promise<Wishlist[]> {
@@ -1444,38 +1364,21 @@ export class DatabaseStorage implements IStorage {
   }
 
   async validateDiscountCode(code: string): Promise<DiscountCode | undefined> {
-    const [discount] = await db.select().from(discountCodes).where(eq(discountCodes.code, code));
+    const discount = await this.codeNamed(code);
     if (!discount || !discount.isActive) return undefined;
     if (discount.expiresAt && new Date(discount.expiresAt) < new Date()) return undefined;
     if (discount.maxUses && discount.usedCount && discount.usedCount >= discount.maxUses) return undefined;
     return discount;
   }
 
-  async useDiscountCode(code: string): Promise<DiscountCode | undefined> {
-    const [updated] = await db.update(discountCodes)
-      .set({ usedCount: sql`COALESCE(${discountCodes.usedCount}, 0) + 1` })
-      .where(
-        and(
-          eq(discountCodes.code, code),
-          eq(discountCodes.isActive, true),
-          sql`(${discountCodes.maxUses} IS NULL OR COALESCE(${discountCodes.usedCount}, 0) < ${discountCodes.maxUses})`,
-          sql`(${discountCodes.expiresAt} IS NULL OR ${discountCodes.expiresAt} > NOW())`
-        )
-      )
-      .returning();
-    return updated;
+  /** A code by its name, usable or not. */
+  private async codeNamed(code: string): Promise<DiscountCode | undefined> {
+    const [discount] = await db.select().from(discountCodes).where(eq(discountCodes.code, code));
+    return discount;
   }
 
   async getAllDiscountCodes(): Promise<DiscountCode[]> {
     return await db.select().from(discountCodes).orderBy(discountCodes.createdAt);
-  }
-
-  async getUserDiscountCodeUseCount(userId: number, code: string): Promise<number> {
-    const [row] = await db
-      .select({ count: sql<number>`COUNT(*)` })
-      .from(orders)
-      .where(and(eq(orders.userId, userId), eq(orders.discountCode, code)));
-    return Number(row?.count ?? 0);
   }
 
   async createDiscountCode(data: InsertDiscountCode): Promise<DiscountCode> {
@@ -1531,7 +1434,8 @@ export class DatabaseStorage implements IStorage {
     opts?: { allowOversell?: boolean }
   ): Promise<PosOrder> {
     return await db.transaction(async (tx) => {
-      for (const item of items) {
+      // In the same order everywhere, so two sales of the same shoes never wait for each other.
+      for (const item of [...items].sort((a, b) => a.productId - b.productId)) {
         // Lock the product row so concurrent transactions must wait
         const lockResult = await tx.execute(
           sql`SELECT * FROM products WHERE id = ${item.productId} FOR UPDATE`
@@ -1661,24 +1565,6 @@ export class DatabaseStorage implements IStorage {
     return orders.find((order) => Number(order.id) === Number(id));
   }
 
-  async updatePosOrderExchangeHistory(id: number, history: any[]): Promise<PosOrder | undefined> {
-    const [updated] = await db
-      .update(posOrders)
-      .set({ exchangeHistory: Array.isArray(history) ? history : [] } as any)
-      .where(eq(posOrders.id, id))
-      .returning();
-    return updated;
-  }
-
-  async updatePosOrderReturnHistory(id: number, history: any[]): Promise<PosOrder | undefined> {
-    const [updated] = await db
-      .update(posOrders)
-      .set({ returnHistory: Array.isArray(history) ? history : [] } as any)
-      .where(eq(posOrders.id, id))
-      .returning();
-    return updated;
-  }
-
   /**
    * Swaps piece(s) on an invoice (any sales channel; who may and when is the route's job) for one or
    * more other pieces (another size, colour or model — e.g. one ₪140 piece for
@@ -1704,6 +1590,8 @@ export class DatabaseStorage implements IStorage {
       quantity: number;
       replacements: Array<{ productId: number; size?: string | null; color?: string | null; quantity?: number }>;
       keepTotal?: boolean;
+      /** How the difference is paid or given back, when it isn't the way the invoice was paid. */
+      paidBy?: PaidBy;
     },
     actor: { id: number; name: string; role: string },
   ): Promise<PosOrder> {
@@ -1715,6 +1603,7 @@ export class DatabaseStorage implements IStorage {
       // Lock the invoice so two swaps (or a swap and a payment edit) can't overlap.
       const [order] = await tx.select().from(posOrders).where(eq(posOrders.id, orderId)).for("update");
       if (!order) throw new Error("SWAP_ORDER_NOT_FOUND");
+      if (isPosCancelled(order)) throw new Error("SWAP_CANCELLED");
       // Any invoice: delivery invoices from the invoice view, shop invoices from the exchange window.
 
       const items: any[] = (Array.isArray(order.items) ? order.items : []).map((it: any) => ({ ...it }));
@@ -1938,24 +1827,11 @@ export class DatabaseStorage implements IStorage {
       }
 
       // 5) Totals move by the price difference only, so any discount on the invoice stays as it was.
-      const oldTotal = parseFloat(order.totalAmount) || 0;
-      const newTotal = Math.max(0, oldTotal + diff);
-      const set: Record<string, unknown> = { items, totalAmount: newTotal.toFixed(2) };
+      //    (A delivery's money is with the courier: it moves the way the invoice is paid.)
+      const paidBy = isDeliverySale(order) || diff === 0 ? undefined : input.paidBy;
+      const set: Record<string, unknown> = { items, ...movedTotals(order, newC - returnedC, paidBy) };
       if (order.subtotalAmount != null) {
         set.subtotalAmount = Math.max(0, (parseFloat(order.subtotalAmount) || 0) + diff).toFixed(2);
-      }
-      // Keep the cash/card columns equal to the new total — the cash/card reports read them.
-      const method = order.paymentMethod || "cash";
-      if (method === "card") {
-        set.cardAmount = newTotal.toFixed(2);
-      } else if (method === "split") {
-        let cash = (parseFloat(order.cashAmount ?? "0") || 0) + diff;
-        let card = parseFloat(order.cardAmount ?? "0") || 0;
-        if (cash < 0) { card = Math.max(0, card + cash); cash = 0; }
-        set.cashAmount = cash.toFixed(2);
-        set.cardAmount = card.toFixed(2);
-      } else if (order.cashAmount != null) {
-        set.cashAmount = newTotal.toFixed(2);
       }
 
       const toItems = newLines.map((nl) => ({
@@ -1982,6 +1858,7 @@ export class DatabaseStorage implements IStorage {
           to: toItems[0],
           toItems,
           priceDifference: diff.toFixed(2),
+          ...(paidBy ? { paidBy } : {}),
           byUserId: actor.id,
           byName: actor.name,
           byRole: actor.role,
@@ -1991,6 +1868,82 @@ export class DatabaseStorage implements IStorage {
       const [updated] = await tx.update(posOrders).set(set as any).where(eq(posOrders.id, orderId)).returning();
       return updated;
     });
+  }
+
+  /**
+   * Pieces of an invoice came back (a delivery nobody took, or a return at the shop): all of them (the
+   * invoice is cancelled) or the ones in `pieces`. They go back into stock and the return is noted on
+   * the invoice, in one transaction. `seen` is the invoice's revision on the screen, so a second press
+   * can't take the same pieces in twice.
+   * Throws RETURN_ORDER_NOT_FOUND, RETURN_CHANGED and the codes of planReturn().
+   */
+  async returnPosPieces(
+    orderId: number,
+    input: { pieces?: ReturnRequest[]; seen: number; paidBy?: PaidBy },
+    actor: { id: number; name: string; role: string },
+  ): Promise<void> {
+    await db.transaction(async (tx) => {
+      const [order] = await tx.select().from(posOrders).where(eq(posOrders.id, orderId)).for("update");
+      if (!order) throw new Error("RETURN_ORDER_NOT_FOUND");
+      if (isPosCancelled(order)) throw new Error("RETURN_CANCELLED");
+      if (invoiceRevision(order) !== input.seen) throw new Error("RETURN_CHANGED");
+      const plan = planReturn(order, input.pieces, isDeliverySale(order) ? undefined : input.paidBy);
+      await this.moveStock(tx, plan.items.map((it) => it.productId), (sheets) => {
+        for (const it of plan.items) {
+          const sheet = sheets.get(it.productId);
+          if (sheet) it.stocked = putBack(sheet, it);
+        }
+      });
+      const now = new Date();
+      const event: PieceReturn = {
+        at: now.toISOString(), whole: plan.whole, items: plan.items, amount: plan.amount, card: plan.card, discount: plan.discount,
+        byUserId: actor.id, byName: actor.name, byRole: actor.role,
+      };
+      await tx.update(posOrders)
+        .set({ ...plan.set, ...(plan.whole ? { cancelledAt: now } : {}), pieceReturns: [...pieceReturnsOf(order), event] } as any)
+        .where(eq(posOrders.id, orderId));
+    });
+  }
+
+  /**
+   * Undoes the last return on an invoice: its pieces go out of stock again and the invoice is
+   * what it was before. Throws RETURN_ORDER_NOT_FOUND, RETURN_CHANGED, RETURN_NONE and
+   * STOCK_ERROR:<available>|<piece> when a piece was sold in the meantime (nothing changes then).
+   */
+  async undoPosReturn(orderId: number, seen: number, actor: { name: string }): Promise<void> {
+    await db.transaction(async (tx) => {
+      const [order] = await tx.select().from(posOrders).where(eq(posOrders.id, orderId)).for("update");
+      if (!order) throw new Error("RETURN_ORDER_NOT_FOUND");
+      if (invoiceRevision(order) !== seen) throw new Error("RETURN_CHANGED");
+      const { position, event, set } = planReturnUndo(order);
+      await this.moveStock(tx, event.items.map((it) => it.productId), (sheets) => {
+        for (const it of event.items) {
+          if (it.stocked <= 0) continue;
+          const sheet = sheets.get(it.productId);
+          const there = sheet ? takeOut(sheet, { size: it.size, color: it.color, quantity: it.stocked }) : 0;
+          if (there < it.stocked) throw new Error(`STOCK_ERROR:${there}|${[it.name, it.size, it.color].filter(Boolean).join(" · ")}`);
+        }
+      });
+      const pieceReturns = pieceReturnsOf(order).map((r, i) => (i === position ? { ...r, undoneAt: new Date().toISOString(), undoneBy: actor.name } : r));
+      await tx.update(posOrders).set({ ...set, pieceReturns } as any).where(eq(posOrders.id, orderId));
+    });
+  }
+
+  /** Locks these products (in the same order everywhere), lets `change` move their stock, and writes it. */
+  private async moveStock(tx: any, productIds: number[], change: (sheets: Map<number, StockSheet>, names: Map<number, string>) => void): Promise<void> {
+    const sheets = new Map<number, StockSheet>(), names = new Map<number, string>();
+    for (const id of Array.from(new Set(productIds)).sort((a, b) => a - b)) {
+      if (!Number.isInteger(id) || id <= 0) continue;
+      const [row] = await tx.select().from(products).where(eq(products.id, id)).for("update");
+      if (!row) continue;
+      sheets.set(id, stockSheet(row));
+      names.set(id, row.name);
+    }
+    const before = new Map(Array.from(sheets, ([id, sheet]) => [id, JSON.stringify(sheet)] as const));
+    change(sheets, names);
+    for (const [id, sheet] of Array.from(sheets)) {
+      if (JSON.stringify(sheet) !== before.get(id)) await tx.update(products).set(stockFields(sheet) as any).where(eq(products.id, id));
+    }
   }
 
   /**
@@ -2099,7 +2052,8 @@ export class DatabaseStorage implements IStorage {
         FROM pos_orders po
         CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(po.items) = 'array' THEN po.items ELSE '[]'::jsonb END) AS mine
         CROSS JOIN LATERAL jsonb_array_elements(po.items) AS other
-        WHERE mine->>'productId' = ${String(productId)}
+        WHERE po.cancelled_at IS NULL
+          AND mine->>'productId' = ${String(productId)}
           AND (other->>'productId') ~ '^[0-9]+$'
           AND other->>'productId' <> ${String(productId)}
         GROUP BY 1
@@ -2191,13 +2145,39 @@ export class DatabaseStorage implements IStorage {
     return { ...r.exchange_requests, product: r.products, order: r.orders, user: r.users };
   }
 
-  async updateExchangeRequest(id: number, status: string, adminNote?: string): Promise<ExchangeRequest | undefined> {
-    const [row] = await db
-      .update(exchangeRequests)
-      .set({ status, adminNote: adminNote ?? null, resolvedAt: status === "pending" ? null : new Date() })
-      .where(eq(exchangeRequests.id, id))
-      .returning();
-    return row;
+  /**
+   * The admin's answer to an exchange request. It is given once: a second press, or another admin at the same
+   * moment, gets EXCHANGE_DECIDED. Approved, a new order sends her the piece she asked for against the price she
+   * paid for the first one, and the stock follows both: the piece coming back goes on the shelf, the other leaves
+   * it (never refused for stock: the shelf stops at 0).
+   */
+  async decideExchange(id: number, status: "approved" | "denied", adminNote: string | null, pickupCode?: string): Promise<ExchangeRequest | undefined> {
+    return await db.transaction(async (tx) => {
+      const [request] = await tx.select().from(exchangeRequests).where(eq(exchangeRequests.id, id)).for("update");
+      if (!request) return undefined;
+      if (request.status !== "pending") throw new Error("EXCHANGE_DECIDED");
+      let newOrderId: number | null = null;
+      if (status === "approved") {
+        const [from] = await tx.select().from(orders).where(eq(orders.id, request.orderId));
+        const [piece] = await tx.select().from(orderItems).where(eq(orderItems.id, request.orderItemId));
+        // What she really paid for the piece, not what it sells for today.
+        const price = Number(piece.price).toFixed(2), shippingCost = Number(from.shippingCost || 0).toFixed(2);
+        const [made] = await tx.insert(orders).values({
+          userId: request.userId, status: "Pending", paymentMethod: "Exchange",
+          fullName: from.fullName, phone: from.phone, phone2: from.phone2, address: from.address, city: from.city,
+          shippingRegion: from.shippingRegion, shippingCost, totalAmount: shippingCost,
+          deliveryMethod: from.deliveryMethod, pickupCode: from.deliveryMethod === "pickup" ? pickupCode ?? null : null,
+          discountCode: "EXCHANGE", discountAmount: price, cartOffer: "none",
+          notes: `استبدال لطلب رقم #${String(from.id).padStart(6, "0")} · السعر الأصلي: ₪${price}`,
+        }).returning();
+        const next = { productId: request.productId, size: request.preferredSize, color: request.preferredColor };
+        await tx.insert(orderItems).values({ ...next, orderId: made.id, quantity: 1, price });
+        await this.movePieces(tx, [{ productId: piece.productId, size: piece.size, color: piece.color, by: 1 }, { ...next, by: -1 }], true);
+        newOrderId = made.id;
+      }
+      const [updated] = await tx.update(exchangeRequests).set({ status, adminNote, newOrderId, resolvedAt: new Date() }).where(eq(exchangeRequests.id, id)).returning();
+      return updated;
+    });
   }
 
   async createNotification(data: InsertNotification): Promise<Notification> {

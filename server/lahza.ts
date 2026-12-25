@@ -1,5 +1,6 @@
 const LAHZA_SECRET_KEY = process.env.LAHZA_SECRET_KEY || "";
-const LAHZA_BASE_URL = "https://api.lahza.io";
+// LAHZA_BASE_URL is for trying payments out against a stand-in on one's own computer.
+const LAHZA_BASE_URL = process.env.LAHZA_BASE_URL || "https://api.lahza.io";
 
 export interface LahzaInitResult {
   authorization_url: string;

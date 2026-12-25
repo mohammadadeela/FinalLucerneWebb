@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useCallback, useMemo, memo } from "react";
 import JsBarcode from "jsbarcode";
-import { format, startOfMonth, endOfMonth, parse, isValid } from "date-fns";
+import { format, startOfMonth, endOfMonth, parse, isValid, subDays } from "date-fns";
 import { ar as arLocale, enUS } from "date-fns/locale";
 import type { DateRange } from "react-day-picker";
 import { AdminLayout } from "@/components/layout/AdminLayout";
@@ -36,7 +36,6 @@ import {
   Truck,
   Banknote,
   CreditCard,
-  Star,
   Tag,
   BarChart3,
   ShoppingCart,
@@ -85,11 +84,21 @@ import ExcelJS from "exceljs";
 import type { Product, Category, ColorVariant, Subcategory } from "@shared/schema";
 import { optimizeCloudinaryUrl, sortSizes } from "@/lib/utils";
 import { RECEIPT_SITE_QR_SVG, RECEIPT_SITE_HOST } from "@/lib/receipt-qr";
+import { dayIsEmpty, daySummary, daySummaryPapers } from "@/lib/daySummary";
 import { ensureOnline, isNetworkError, isTimeoutError, timeoutSignal } from "@/lib/connection";
 import { applyPendingToProducts, enqueueSale, loadProductsSnapshot, newClientRef, saveProductsSnapshot, useOfflineQueue } from "@/lib/offline-pos";
 import ConnectionBanner from "@/components/ConnectionBanner";
 import OfflineSyncPanel from "@/components/pos/OfflineSyncPanel";
 import InvoiceSwapDialog from "@/components/pos/InvoiceSwapDialog";
+import { DeliveryPickList, PieceReturnDialog, PieceReturnNote } from "@/components/pos/PieceReturn";
+import { MoneyDone, PayWindow, type Done, type Payment, type PayMethod } from "@/components/pos/PayWindow";
+import { pieceCount } from "@/lib/counted";
+import { normalizeArabicDigits } from "@/lib/digits";
+import { hasExchangeInvoice, standingReturns } from "@shared/posReturn";
+import {
+  invoiceDiscount as getPosOrderDiscount, invoiceSubtotal as getPosOrderStoredSubtotal, invoiceTotal as getPosOrderTotal,
+  isDeliverySale, isExchangeInvoice, isPosCancelled, posSale, type PosSale,
+} from "@shared/posMath";
 import { isProductNumber, productNumberFirst, typedProductNumber } from "@/lib/productNumber";
 import { registerPosServiceWorker } from "@/lib/pos-sw";
 import { describePrintFailure } from "@/lib/print-errors";
@@ -204,11 +213,6 @@ const PosProductCard = memo(function PosProductCard({
           {hasDiscount && !isSoldOut && (
             <div className="absolute top-2 start-2 bg-red-500 text-white text-[9px] font-bold px-2 py-0.5 rounded-full shadow">
               SALE
-            </div>
-          )}
-          {(product as any).isBestSeller && !isSoldOut && (
-            <div className="absolute top-2 end-2 w-6 h-6 bg-amber-400 rounded-full flex items-center justify-center shadow">
-              <Star className="w-3 h-3 fill-white text-white" />
             </div>
           )}
           {isSoldOut && (
@@ -348,13 +352,6 @@ interface PosCartItem {
   // and the checkout payload flag it so the server creates the size and
   // nets its stock to 0 instead of rejecting the sale for insufficient stock.
   isNewSize?: boolean;
-}
-interface ExchangeReplacementItem {
-  product: Product;
-  quantity: number;
-  size?: string;
-  color?: string;
-  unitPrice: number;
 }
 
 interface HeldCart {
@@ -514,11 +511,8 @@ function renderBarcodeSvg(
   }
 }
 
-// Shared with the receipt printer below — an order is an exchange invoice
-// when its note carries the exchange summary header written by processExchange().
-function isExchangeOrder(note: string | null | undefined): boolean {
-  return !!note && (note.includes("فاتورة تبديل") || note.includes("EXCHANGE INVOICE"));
-}
+/** The second invoice of an exchange made the old way (its note says so). */
+const isExchangeOrder = (note: string | null | undefined): boolean => isExchangeInvoice({ note });
 
 type ParsedExchangeNoteItem = {
   name: string;
@@ -656,69 +650,29 @@ function getHistoryItemsSignature(items: any[]): string {
     .join("||");
 }
 
-function getPosOrderLineSubtotal(order: any): number {
-  return (order.items || []).reduce(
-    (s: number, it: any) => s + parseFloat(it.price || 0) * (it.quantity || 1),
-    0,
-  );
+/* What an invoice is worth comes from shared/posMath.ts, the rules the reports go by too. Every sum on this
+   page adds up `kept`: what the till kept of the invoice's money, with the pieces that came back out of it. */
+const sales = new WeakMap<object, PosSale>();
+function saleOf(order: any): PosSale {
+  let sale = sales.get(order);
+  if (!sale) sales.set(order, (sale = posSale(order)));
+  return sale;
 }
-
-function getPosOrderStoredSubtotal(order: any): number {
-  const stored = parseFloat(order.subtotal_amount ?? order.subtotalAmount ?? 0);
-  if (stored > 0) return stored;
-  return getPosOrderLineSubtotal(order);
-}
-
-function getPosOrderDiscount(order: any): number {
-  const stored = parseFloat(order.discount_amount ?? order.discountAmount ?? 0);
-  if (stored > 0) return stored;
-  const lineSub = getPosOrderLineSubtotal(order);
-  const total = parseFloat(order.total_amount ?? order.totalAmount ?? 0);
-  const method = order.payment_method || order.paymentMethod || "cash";
-  const cash = parseFloat(order.cash_amount ?? order.cashAmount ?? 0) || 0;
-  const card = parseFloat(order.card_amount ?? order.cardAmount ?? 0) || 0;
-  if (method === "card" && card > 0 && card < lineSub - 0.005) return lineSub - card;
-  if (method === "split" && cash + card > 0 && cash + card < lineSub - 0.005) {
-    return lineSub - (cash + card);
-  }
-  if (total < lineSub - 0.005) return lineSub - total;
-  return 0;
-}
-
-function getPosOrderTotal(order: any): number {
-  const lineSub = getPosOrderLineSubtotal(order);
-  const discount = getPosOrderDiscount(order);
-  const storedTotal = parseFloat(order.total_amount ?? order.totalAmount ?? 0);
-  const method = order.payment_method || order.paymentMethod || "cash";
-  const cash = parseFloat(order.cash_amount ?? order.cashAmount ?? 0) || 0;
-  const card = parseFloat(order.card_amount ?? order.cardAmount ?? 0) || 0;
-
-  if (discount > 0) {
-    if (Math.abs(storedTotal - lineSub) < 0.01) {
-      return Math.max(0, lineSub - discount);
-    }
-    return storedTotal;
-  }
-  if (method === "card" && card > 0) return card;
-  if (method === "split" && cash + card > 0) return cash + card;
-  return storedTotal;
-}
+/** What was given back for pieces of this invoice (all of it when it came back whole). */
+const returnedValue = (order: any): number =>
+  standingReturns(order).reduce((s, r) => s + (parseFloat(r.amount) || 0), 0) + saleOf(order).lines.reduce((s, l) => s + l.returned * l.paid, 0);
+/** The discount on the pieces that stayed sold. */
+const soldDiscount = (order: any): number => Math.max(0, saleOf(order).gross - saleOf(order).net);
 
 function getPosOrderPaymentSplit(order: any): { cash: number; card: number } {
-  const total = getPosOrderTotal(order);
-  const method = order.payment_method || order.paymentMethod || "cash";
-  const cash = parseFloat(order.cash_amount ?? order.cashAmount ?? 0) || 0;
-  const card = parseFloat(order.card_amount ?? order.cardAmount ?? 0) || 0;
-  if (method === "cash") return { cash: total, card: 0 };
-  if (method === "card") return { cash: 0, card: total };
-  if (method === "split" && cash + card > 0) return { cash, card };
-  return { cash: total, card: 0 };
+  return { cash: saleOf(order).keptCash, card: saleOf(order).keptCard };
 }
 
 // Only invoices that actually include a card payment can be marked as
 // "Transferred" in the admin POS report. Cash-only invoices are never
 // eligible; split invoices remain eligible when they contain a card amount.
 function canMarkPosOrderTransferred(order: any): boolean {
+  if (isPosCancelled(order)) return false;
   const method = String(order.payment_method || order.paymentMethod || "cash").toLowerCase();
   if (method === "card") return true;
   if (method !== "split") return false;
@@ -732,15 +686,15 @@ function getPosOrderScopedRevenue(
   shoeCategoryIds: Set<number>,
   productCategoryById: Map<number, number>,
 ): number {
-  const total = getPosOrderTotal(order);
+  const total = saleOf(order).kept;
   if (scope === "all") return total;
   const items = order.items || [];
   let shoesSub = 0;
   let allSub = 0;
-  for (const it of items) {
-    const line = parseFloat(it.price || 0) * (it.quantity || 1);
+  for (const l of saleOf(order).lines) {
+    const line = l.price * l.out;
     allSub += line;
-    const catId = productCategoryById.get(it.productId);
+    const catId = productCategoryById.get(l.productId);
     if (catId !== undefined && shoeCategoryIds.has(catId)) shoesSub += line;
   }
   if (allSub <= 0) {
@@ -786,56 +740,16 @@ function orderHasNonShoeItems(
   );
 }
 
-function orderMatchesShiftScope(
-  order: any,
-  scope: "all" | "shoes" | "other",
-  shoeCategoryIds: Set<number>,
-  productCategoryById: Map<number, number>,
-): boolean {
-  if (scope === "all") return true;
-  if (scope === "shoes") {
-    return orderHasShoeItems(order, shoeCategoryIds, productCategoryById);
-  }
-  // "other" = every category except shoes
-  return orderHasNonShoeItems(order, shoeCategoryIds, productCategoryById);
-}
-
+/** The discount on the pieces that stayed sold, as this column's part of it. */
 function getPosOrderScopedDiscount(
   order: any,
   scope: "all" | "shoes" | "other",
   shoeCategoryIds: Set<number>,
   productCategoryById: Map<number, number>,
 ): number {
-  const discount = getPosOrderDiscount(order);
+  const discount = soldDiscount(order), total = saleOf(order).kept;
   if (discount <= 0 || scope === "all") return discount;
-  const total = getPosOrderTotal(order);
-  if (total <= 0) return 0;
-  const scoped = getPosOrderScopedRevenue(
-    order,
-    scope,
-    shoeCategoryIds,
-    productCategoryById,
-  );
-  return discount * (scoped / total);
-}
-
-function countPosOrderScopedItems(
-  order: any,
-  scope: "all" | "shoes" | "other",
-  shoeCategoryIds: Set<number>,
-  productCategoryById: Map<number, number>,
-): number {
-  const items = order.items || [];
-  if (scope === "all") {
-    return items.reduce((s: number, it: any) => s + (it.quantity || 1), 0);
-  }
-  return items.reduce((s: number, it: any) => {
-    const catId = productCategoryById.get(it.productId);
-    const isShoe = catId !== undefined && shoeCategoryIds.has(catId);
-    if (scope === "shoes" && !isShoe) return s;
-    if (scope === "other" && isShoe) return s;
-    return s + (it.quantity || 1);
-  }, 0);
+  return total > 0 ? discount * (getPosOrderScopedRevenue(order, scope, shoeCategoryIds, productCategoryById) / total) : 0;
 }
 
 type PosDateFilterPreset = "today" | "week" | "month" | "all" | "custom";
@@ -1461,14 +1375,15 @@ function PosReportDateFilter({
    columns instead of one combined list. Both columns share the same date
    filter (applied by the caller before splitting), but each gets its own
    cash/card payment filter, select-all, and delete-selected. */
+type PosPaymentFilter = "all" | "cash" | "card" | "split" | "delivery" | "cancelled";
 interface PosInvoicesColumnProps {
   ar: boolean;
   title: string;
   icon: React.ReactNode;
   orders: any[];
   testIdPrefix: string;
-  paymentFilter: "all" | "cash" | "card" | "split" | "delivery";
-  onPaymentFilterChange: (v: "all" | "cash" | "card" | "split" | "delivery") => void;
+  paymentFilter: PosPaymentFilter;
+  onPaymentFilterChange: (v: PosPaymentFilter) => void;
   selectedOrderIds: Set<number>;
   toggleOrderSelected: (id: number) => void;
   setSelectedOrderIds: (updater: (prev: Set<number>) => Set<number>) => void;
@@ -1541,7 +1456,7 @@ function PosInvoicesColumn({
         productCategoryById,
       );
     }
-    return getPosOrderTotal(order);
+    return saleOf(order).kept;
   };
   const getColumnDiscount = (order: any): number => {
     if (revenueScope && shoeCategoryIds && productCategoryById) {
@@ -1552,7 +1467,7 @@ function PosInvoicesColumn({
         productCategoryById,
       );
     }
-    return getPosOrderDiscount(order);
+    return soldDiscount(order);
   };
   // Cash/card breakdown for this order, scaled down to match whatever share
   // of the order belongs to this column (shoes vs. everything else) — a
@@ -1562,7 +1477,7 @@ function PosInvoicesColumn({
     const full = getPosOrderPaymentSplit(order);
     if (revenueScope && shoeCategoryIds && productCategoryById) {
       const scopedRevenue = getColumnAmount(order);
-      const fullTotal = Math.max(getPosOrderTotal(order), 0.01);
+      const fullTotal = Math.max(saleOf(order).kept, 0.01);
       const share = scopedRevenue / fullTotal;
       return { cash: full.cash * share, card: full.card * share };
     }
@@ -1572,10 +1487,17 @@ function PosInvoicesColumn({
     if (paymentFilter === "all") return true;
     // delivery: the sales sent out from the page (marked delivery on the POS), whatever they were paid with
     if (paymentFilter === "delivery") return (o.saleChannel ?? o.sale_channel) === "delivery";
+    // What came back whole was not paid in any way.
+    if (paymentFilter === "cancelled" || isPosCancelled(o)) return paymentFilter === "cancelled" && isPosCancelled(o);
     const method = o.payment_method || o.paymentMethod || "cash";
     return method === paymentFilter;
   });
-  const visibleTotal = visibleOrders.reduce(
+  // Invoices that came back whole stay in the list and out of every sum.
+  const standingOrders = visibleOrders.filter((o: any) => !isPosCancelled(o));
+  const cancelledCount = visibleOrders.length - standingOrders.length;
+  const filters: PosPaymentFilter[] = ["all", "cash", "card", "split", "delivery"];
+  if (paymentFilter === "cancelled" || orders.some(isPosCancelled)) filters.push("cancelled");
+  const visibleTotal = standingOrders.reduce(
     (s: number, o: any) => s + getColumnAmount(o),
     0,
   );
@@ -1584,18 +1506,18 @@ function PosInvoicesColumn({
   // how much went through the card machine, including each split
   // invoice's own cash/card portions (previously split invoices' card
   // amounts were invisible here, which under-counted the card total).
-  const visibleCash = visibleOrders.reduce(
+  const visibleCash = standingOrders.reduce(
     (s: number, o: any) => s + getColumnSplit(o).cash,
     0,
   );
-  const visibleCard = visibleOrders.reduce(
+  const visibleCard = standingOrders.reduce(
     (s: number, o: any) => s + getColumnSplit(o).card,
     0,
   );
   // In the Split filter, show how much of the card portion has already
   // been marked as transferred. Only transferred, card-eligible invoices
   // contribute to this figure; the cash portion is never counted.
-  const visibleTransferredCard = visibleOrders.reduce((s: number, o: any) => {
+  const visibleTransferredCard = standingOrders.reduce((s: number, o: any) => {
     const transferred = o.transferred === true || o.transferred === "true";
     if (!transferred || !canMarkPosOrderTransferred(o)) return s;
     return s + getColumnSplit(o).card;
@@ -1620,7 +1542,7 @@ function PosInvoicesColumn({
           {icon}
           {title}
           <span className="text-xs text-muted-foreground bg-muted px-2 py-0.5 rounded-full">
-            {visibleOrders.length}
+            {paymentFilter === "cancelled" ? cancelledCount : standingOrders.length}
           </span>
         </h3>
         <div className="flex items-center gap-1 flex-wrap">
@@ -1662,7 +1584,7 @@ function PosInvoicesColumn({
               </button>
             </>
           )}
-          {(["all", "cash", "card", "split", "delivery"] as const).map((f) => (
+          {filters.map((f) => (
             <button
               key={f}
               onClick={() => onPaymentFilterChange(f)}
@@ -1677,6 +1599,8 @@ function PosInvoicesColumn({
                 <Split className="w-2.5 h-2.5" />
               ) : f === "delivery" ? (
                 <Truck className="w-2.5 h-2.5" />
+              ) : f === "cancelled" ? (
+                <Undo2 className="w-2.5 h-2.5" />
               ) : (
                 <Filter className="w-2.5 h-2.5" />
               )}
@@ -1696,6 +1620,10 @@ function PosInvoicesColumn({
                       ? ar
                         ? "توصيل"
                         : "Delivery"
+                      : f === "cancelled"
+                        ? ar
+                          ? "رجعت"
+                          : "Came back"
                       : ar
                         ? "مختلط"
                         : "Split"}
@@ -1741,16 +1669,17 @@ function PosInvoicesColumn({
               order.created_at || order.createdAt || Date.now(),
             );
             const items = order.items || [];
-            const totalQty = items.reduce(
-              (s: number, it: any) => s + (it.quantity || 1),
-              0,
-            );
             const method =
               order.payment_method || order.paymentMethod || "cash";
             const isSelected = selectedOrderIds.has(order.id);
             const isTransferred =
               canMarkPosOrderTransferred(order) &&
               (order.transferred === true || order.transferred === "true");
+            const isCancelled = isPosCancelled(order);
+            const totalQty = isCancelled ? saleOf(order).lines.reduce((s, l) => s + l.quantity, 0) : saleOf(order).units;
+            // A delivery is looked for by what is in it, so its sizes and colours are said too.
+            const itemWords = (it: any) =>
+              [itemName(it.name, it.productId), ...(isDeliverySale(order) ? [it.size, it.color] : [])].filter(Boolean).join(" ");
             return (
               <div
                 key={order.id ?? i}
@@ -1769,9 +1698,11 @@ function PosInvoicesColumn({
                   )}
                 </button>
                 <div
-                  className={`w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 ${method === "card" ? "bg-blue-100 dark:bg-blue-950 text-blue-600" : method === "split" ? "bg-purple-100 dark:bg-purple-950 text-purple-600" : "bg-green-100 dark:bg-green-950 text-green-600"}`}
+                  className={`w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 ${isCancelled ? "bg-red-50 dark:bg-red-950/40 text-red-500" : method === "card" ? "bg-blue-100 dark:bg-blue-950 text-blue-600" : method === "split" ? "bg-purple-100 dark:bg-purple-950 text-purple-600" : "bg-green-100 dark:bg-green-950 text-green-600"}`}
                 >
-                  {method === "card" ? (
+                  {isCancelled ? (
+                    <Undo2 className="w-3.5 h-3.5" />
+                  ) : method === "card" ? (
                     <CreditCard className="w-3.5 h-3.5" />
                   ) : method === "split" ? (
                     <Split className="w-3.5 h-3.5" />
@@ -1779,11 +1710,21 @@ function PosInvoicesColumn({
                     <Banknote className="w-3.5 h-3.5" />
                   )}
                 </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-1.5">
+                <div className={`flex-1 min-w-0 ${isCancelled ? "opacity-70" : ""}`}>
+                  <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
                     <span className="text-xs font-bold ltr-num">
                       #{order.id}
                     </span>
+                    {isCancelled ? (
+                      <span className="flex items-center gap-0.5 rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-bold text-red-700 dark:bg-red-950 dark:text-red-300" data-testid={`badge-cancelled-${testIdPrefix}-${order.id}`}>
+                        {isDeliverySale(order) ? (ar ? "ملغي · رجع" : "Cancelled · came back") : ar ? "رجعت كلها" : "Returned"}
+                      </span>
+                    ) : (standingReturns(order).length > 0 || saleOf(order).lines.some((l) => l.returned > 0)) && (
+                      <span className="flex items-center gap-0.5 rounded-full bg-orange-100 px-1.5 py-0.5 text-[9px] font-bold text-orange-800 dark:bg-orange-950 dark:text-orange-300" data-testid={`badge-part-back-${testIdPrefix}-${order.id}`}>
+                        <Undo2 className="w-2.5 h-2.5" />
+                        {ar ? "رجع منها" : "Part came back"}
+                      </span>
+                    )}
                     {(order.saleChannel ?? order.sale_channel) === "delivery" && (
                       <span
                         className="flex items-center gap-0.5 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300"
@@ -1837,21 +1778,22 @@ function PosInvoicesColumn({
                         {ar ? "تم التحويل" : "Transferred"}
                       </span>
                     )}
-                    <span className="text-[10px] text-muted-foreground ltr-num">
-                      · {format(date, "yyyy-MM-dd · hh:mm a")}
+                    <span className="text-[11px] text-muted-foreground">
+                      <span aria-hidden="true">· </span>
+                      <span className="ltr-num">{format(date, "yyyy-MM-dd · hh:mm a")}</span>
                     </span>
                   </div>
-                  <p className="text-[10px] text-muted-foreground mt-0.5">
-                    {totalQty} {ar ? "قطعة" : "items"}
+                  <p className="text-[11px] text-muted-foreground mt-0.5">
+                    {pieceCount(totalQty, ar)}
                     {items.length > 0 &&
                       ` · ${items
                         .slice(0, 2)
-                        .map((it: any) => itemName(it.name, it.productId))
+                        .map(itemWords)
                         .join(tx("، ", ", "))}${items.length > 2 ? "..." : ""}`}
                   </p>
                   {getPosOrderCashierName(order) && (
                     <p
-                      className="text-[10px] text-muted-foreground mt-0.5 truncate"
+                      className="text-[11px] text-muted-foreground mt-0.5 truncate"
                       data-testid={`text-cashier-${testIdPrefix}-${order.id}`}
                     >
                       {ar ? "كاشير: " : "Cashier: "}
@@ -1861,18 +1803,18 @@ function PosInvoicesColumn({
                 </div>
                 <div className="flex items-center gap-2 flex-shrink-0">
                   <div className="text-end">
-                    {getColumnDiscount(order) > 0 && (
-                      <p className="text-[9px] text-muted-foreground line-through ltr-num">
+                    {getColumnDiscount(order) > 0 && !isCancelled && (
+                      <p className="mx-1 text-[9px] text-muted-foreground line-through ltr-num">
                         ₪
                         {(
                           getColumnAmount(order) + getColumnDiscount(order)
                         ).toFixed(2)}
                       </p>
                     )}
-                    <span className="text-sm font-bold ltr-num">
-                      ₪{getColumnAmount(order).toFixed(2)}
+                    <span className={`text-sm font-bold ltr-num ${isCancelled ? "font-semibold text-muted-foreground line-through" : ""}`}>
+                      ₪{(isCancelled ? getPosOrderTotal(order) : getColumnAmount(order)).toFixed(2)}
                     </span>
-                    {method === "split" && (() => {
+                    {method === "split" && !isCancelled && (() => {
                       const { cash, card } = getColumnSplit(order);
                       return (
                         <p className="text-[9px] text-muted-foreground ltr-num flex items-center gap-1 justify-end mt-0.5">
@@ -1883,7 +1825,7 @@ function PosInvoicesColumn({
                       );
                     })()}
                   </div>
-                  <button
+                  {!isCancelled && <button
                     onClick={(e) => {
                       e.stopPropagation();
                       reprintOrder(order);
@@ -1893,7 +1835,7 @@ function PosInvoicesColumn({
                     data-testid={`button-reprint-order-${testIdPrefix}-${order.id}`}
                   >
                     <Printer className="w-3.5 h-3.5" />
-                  </button>
+                  </button>}
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
@@ -1921,11 +1863,12 @@ function PosInvoicesColumn({
           })}
         </div>
       )}
-      {visibleOrders.length > 0 && (
+      {standingOrders.length > 0 && (
         <div className="border-t border-border bg-muted/40">
           <div className="flex items-center justify-between px-4 py-3 text-sm font-semibold">
             <span className="text-muted-foreground">
               {ar ? "إجمالي الفواتير المعروضة" : "Filtered invoices total"}
+              {cancelledCount > 0 && <span className="text-xs font-normal"> {ar ? `(بدون ${cancelledCount} رجعت)` : `(without ${cancelledCount} that came back)`}</span>}
             </span>
             <span className="text-base font-bold ltr-num">₪{visibleTotal.toFixed(2)}</span>
           </div>
@@ -2011,12 +1954,13 @@ export default function POS() {
   const [heldCarts, setHeldCarts] = useState<HeldCart[]>([]);
 
   /* Payment */
-  const [paymentMethod, setPaymentMethod] = useState<
-    "cash" | "card" | "split" | null
-  >(null);
-  const [cashReceived, setCashReceived] = useState("");
-  const [cardReceived, setCardReceived] = useState("");
+  // The payment window, and the way of paying it opens on.
+  const [paying, setPaying] = useState<PayMethod | null>(null);
+  // What to hand back after a sale, an exchange or a return: it closes by itself.
+  const [done, setDone] = useState<Done | null>(null);
   const [completing, setCompleting] = useState(false);
+  const completingRef = useRef(false);
+  // The last sale stays in the empty invoice, to print it again or read its change.
   const [completedOrder, setCompletedOrder] = useState<CompletedOrder | null>(
     null,
   );
@@ -2071,16 +2015,11 @@ export default function POS() {
   /* Return / refund */
   const [returnMode, setReturnMode] = useState(false);
   const [returnSearch, setReturnSearch] = useState("");
-  const [returnOrder, setReturnOrder] = useState<any | null>(null);
-  const [returnQtys, setReturnQtys] = useState<Record<number, number>>({});
-  const [processingReturn, setProcessingReturn] = useState(false);
 
   /* Exchange */
   const [exchangeMode, setExchangeMode] = useState(false);
   const [exchangeSearch, setExchangeSearch] = useState("");
   const [exchangeOrder, setExchangeOrder] = useState<any | null>(null);
-  const [exchangeQtys, setExchangeQtys] = useState<Record<number, number>>({});
-  const [processingExchange, setProcessingExchange] = useState(false);
   const [exchangeOverride, setExchangeOverride] = useState(false);
   const [dressOverrideItems, setDressOverrideItems] = useState<Set<number>>(new Set());
 
@@ -2088,24 +2027,19 @@ export default function POS() {
      The dialog reads scanned barcodes itself, so the POS scanner capture
      below stands down while it is open (swapOpenRef). */
   const [swapTarget, setSwapTarget] = useState<{ order: any; itemIndex: number; override?: boolean } | null>(null);
-  // How many swaps the invoice had when the exchange window opened it: the ones after are this visit's,
-  // and their price differences add up to what the shop takes or hands back now.
+  // How many swaps the invoice had when the exchange window opened it: the ones after are this visit's.
   const [exchangeSwapBase, setExchangeSwapBase] = useState(0);
+  const closeExchange = () => {
+    setExchangeMode(false);
+    setExchangeOrder(null);
+    setExchangeSearch("");
+    setExchangeOverride(false);
+    setDressOverrideItems(new Set());
+  };
+  // The invoice whose pieces came back, being taken in (admin only).
+  const [pieceReturn, setPieceReturn] = useState<any | null>(null);
   const swapOpenRef = useRef(false);
-  swapOpenRef.current = !!swapTarget;
-
-  /* Exchange — replacement products (one exchange can contain many new items) */
-  const [exchangeNewSearch, setExchangeNewSearch] = useState("");
-  const [exchangeReplacementResultsOpen, setExchangeReplacementResultsOpen] = useState(false);
-  const [exchangeNewProduct, setExchangeNewProduct] = useState<Product | null>(null);
-  const [exchangeNewSize, setExchangeNewSize] = useState("");
-  const [exchangeNewColor, setExchangeNewColor] = useState("");
-  const [exchangeNewQty, setExchangeNewQty] = useState(1);
-  const [exchangeReplacementItems, setExchangeReplacementItems] = useState<ExchangeReplacementItem[]>([]);
-  const [exchangeCategoryFilter, setExchangeCategoryFilter] = useState<number | "all">("all");
-  const [exchangeSubcategoryFilter, setExchangeSubcategoryFilter] = useState<number | "all">("all");
-  const [exchangeOpenSubcategoryFor, setExchangeOpenSubcategoryFor] = useState<number | null>(null);
-  const exchangeLastCatTapRef = useRef<{ id: number | "all"; time: number }>({ id: "all", time: 0 });
+  swapOpenRef.current = !!swapTarget || !!pieceReturn || !!paying;
 
   /* Collapsible cart extras */
   const [showNote, setShowNote] = useState(false);
@@ -2125,39 +2059,17 @@ export default function POS() {
   /* Refs */
   const barcodeRef = useRef<HTMLInputElement>(null);
   const exchangeSearchRef = useRef<HTMLInputElement>(null);
-  const exchangeReplacementSearchRef = useRef<HTMLDivElement>(null);
   const returnSearchRef = useRef<HTMLInputElement>(null);
-  // Scan-speed detection for the exchange/return invoice fields — see the
-  // onChange handlers on those inputs below for how these are used.
-  const exchangeLastChangeTime = useRef(0);
-  const exchangeScanTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const returnLastChangeTime = useRef(0);
-  const returnScanTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The invoice's number, for a return or an exchange: the search waiting to start, how the keys come in
+  // (a scanner's are a few ms apart), and the last search asked for, so a slow answer never replaces a newer one.
+  const invoiceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const invoiceKeys = useRef({ last: 0, quick: 0 });
+  const invoiceLookup = useRef(0);
   const printFrameRef = useRef<HTMLIFrameElement | null>(null);
-  const cashRef = useRef<HTMLInputElement>(null);
-  const cardRef = useRef<HTMLInputElement>(null);
   const cartEndRef = useRef<HTMLDivElement>(null);
 
-  // Replacement search behaves like a normal dropdown: clicking anywhere
-  // outside the search/results area closes only the result panel while keeping
-  // the chosen category/subcategory filter in place.
-  useEffect(() => {
-    if (!exchangeMode || !exchangeReplacementResultsOpen) return;
-    const closeReplacementSearch = (event: MouseEvent | TouchEvent) => {
-      const target = event.target as Node | null;
-      if (target && exchangeReplacementSearchRef.current?.contains(target)) return;
-      setExchangeReplacementResultsOpen(false);
-    };
-    document.addEventListener("mousedown", closeReplacementSearch);
-    document.addEventListener("touchstart", closeReplacementSearch, { passive: true });
-    return () => {
-      document.removeEventListener("mousedown", closeReplacementSearch);
-      document.removeEventListener("touchstart", closeReplacementSearch);
-    };
-  }, [exchangeMode, exchangeReplacementResultsOpen]);
-
   /* Queries */
-  const { data: rawProducts = [], isError: productsFailed } = useProducts();
+  const { data: rawProducts = [], isError: productsFailed, isPending: productsPending } = useProducts();
   const queuedSales = useOfflineQueue((st) => st.sales);
   // Let the POS open with no internet next time (production build only; POS pages only).
   useEffect(() => { registerPosServiceWorker(); }, []);
@@ -2181,11 +2093,14 @@ export default function POS() {
   const { data: subcategories = [] } = useQuery<Subcategory[]>({
     queryKey: ["/api/subcategories"],
   });
-  const { data: posOrders = [], refetch: refetchOrders } = useQuery<any[]>({
+  const { data: allPosOrders = [], refetch: refetchOrders } = useQuery<any[]>({
     queryKey: ["/api/pos/orders"],
     staleTime: 30_000,
     refetchOnWindowFocus: false,
   });
+  // An invoice that came back whole stays in the list, but it is no sale: every figure on this page
+  // (the day, the months, the chart, the export) goes by the invoices that stand.
+  const posOrders = useMemo(() => allPosOrders.filter((o: any) => !isPosCancelled(o)), [allPosOrders]);
 
   const parsedExchangeInvoices = useMemo(
     () =>
@@ -2523,26 +2438,39 @@ export default function POS() {
     if (activeTab === "pos") focusField(barcodeRef);
   }, [activeTab, focusField]);
 
+  /** Nothing is looked up any more, and an answer still on its way is dropped. */
+  const stopInvoiceLookup = useCallback(() => {
+    if (invoiceTimer.current) clearTimeout(invoiceTimer.current);
+    invoiceTimer.current = null;
+    invoiceLookup.current += 1;
+  }, []);
+  /** A number coming in: a scan is looked up as soon as it ends; one typed by hand waits for `pause`, or for Enter. */
+  const invoiceTyped = (value: string, look: (code: string, quiet?: boolean) => void, pause?: number) => {
+    const now = Date.now(), keys = invoiceKeys.current;
+    keys.quick = now - keys.last <= 60 ? keys.quick + 1 : 0;
+    keys.last = now;
+    stopInvoiceLookup();
+    if (!value.trim()) return;
+    if (keys.quick >= 2) invoiceTimer.current = setTimeout(() => look(value), 80);
+    else if (pause) invoiceTimer.current = setTimeout(() => look(value, true), pause);
+  };
+
   // Exchange/Return open with the invoice number field ready to type or
   // scan into immediately — no extra click needed before a cashier can
   // start the lookup.
   useEffect(() => {
     if (exchangeMode) {
       focusField(exchangeSearchRef);
-    } else if (exchangeScanTimer.current) {
-      clearTimeout(exchangeScanTimer.current);
-      exchangeScanTimer.current = null;
     }
-  }, [exchangeMode, focusField]);
+    return stopInvoiceLookup;
+  }, [exchangeMode, focusField, stopInvoiceLookup]);
 
   useEffect(() => {
     if (returnMode) {
       focusField(returnSearchRef);
-    } else if (returnScanTimer.current) {
-      clearTimeout(returnScanTimer.current);
-      returnScanTimer.current = null;
     }
-  }, [returnMode, focusField]);
+    return stopInvoiceLookup;
+  }, [returnMode, focusField, stopInvoiceLookup]);
 
   // Coming back to this browser tab/window (alt-tab, or the OS-level POS
   // window regaining focus) should also drop the cursor back into the
@@ -2676,6 +2604,27 @@ export default function POS() {
       sellerName: getPosOrderSellerName(order) || undefined,
       sellerRole: getPosOrderSellerRole(order) || undefined,
     });
+  };
+
+  /* An invoice whose lines, total or state just changed (a swap, a delivery that came back): the open
+     window shows it straight away, in both key styles the lists read, and stock and figures follow. */
+  const showChangedInvoice = (updated: any) => {
+    setExpandedOrder((prev: any) =>
+      prev && prev.id === updated.id
+        ? {
+            ...prev,
+            ...updated,
+            total_amount: updated.totalAmount,
+            subtotal_amount: updated.subtotalAmount,
+            discount_amount: updated.discountAmount,
+            cash_amount: updated.cashAmount,
+            card_amount: updated.cardAmount,
+          }
+        : prev,
+    );
+    for (const key of ["/api/products", "/api/pos/orders", "/api/stats", "/api/admin/low-stock", "/api/admin/pos-profit"]) {
+      qc.invalidateQueries({ queryKey: [key] });
+    }
   };
 
   /* ── Delete a single invoice from the reports list ──────────────── */
@@ -3000,10 +2949,24 @@ export default function POS() {
     // asking to type, so the keyboard must never auto-open for it.
     const isBarcodeField = (el: Element | null) => !!el && el === barcodeRef.current;
 
+    // A press closes the keyboard when it is over, not when it starts: a window that was lifted above
+    // the keyboard comes down as it goes, and a button that moves away under the finger is never
+    // clicked (every button in the returns and exchange windows needed two presses).
+    let pressing = false;
+    let openedByPress = false;
+    let pressTimer: number | undefined;
+    const pressDone = () => {
+      window.clearTimeout(pressTimer);
+      if (pressing && !openedByPress) setOskTarget(null);
+      pressing = false;
+      openedByPress = false;
+    };
+
     const onFocusIn = (e: FocusEvent) => {
       const t = e.target as Element;
       if (isBarcodeField(t)) return;
       if (isEditable(t)) {
+        openedByPress = pressing;
         setOskTarget(t);
         // Let the keyboard finish rendering first, then bring the field
         // (and whatever modal/section it's in — exchange, return, etc.)
@@ -3022,27 +2985,44 @@ export default function POS() {
       // on mousedown), so this never fires just from tapping a key.
       setTimeout(() => {
         const active = document.activeElement;
-        if (isBarcodeField(active) || !isEditable(active)) setOskTarget(null);
+        if (!pressing && (isBarcodeField(active) || !isEditable(active))) setOskTarget(null);
       }, 0);
     };
     // Belt-and-braces: clicking anything that isn't a text field and isn't
     // the keyboard itself (product cards, buttons, empty space — none of
     // which necessarily steal DOM focus the way a real field does) closes
-    // the keyboard immediately, so it never lingers over the screen.
+    // the keyboard as soon as the click is made, so it never lingers over the screen.
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as Element;
       if (oskContainerRef.current?.contains(target)) return;
       if (isBarcodeField(target)) return;
       if (isEditable(target)) return;
-      setOskTarget(null);
+      window.clearTimeout(pressTimer);
+      pressing = true;
+      openedByPress = false;
+    };
+    // The click comes after the finger lifts (on a touch screen a moment after); a press that ends in
+    // no click at all (a scroll) is over a moment later.
+    const onPointerEnd = () => {
+      if (pressing) pressTimer = window.setTimeout(pressDone, 350);
+    };
+    const onClick = () => {
+      if (pressing) setTimeout(pressDone, 0);
     };
     document.addEventListener("focusin", onFocusIn);
     document.addEventListener("focusout", onFocusOut);
     document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("pointerup", onPointerEnd, true);
+    document.addEventListener("pointercancel", onPointerEnd, true);
+    document.addEventListener("click", onClick, true);
     return () => {
+      window.clearTimeout(pressTimer);
       document.removeEventListener("focusin", onFocusIn);
       document.removeEventListener("focusout", onFocusOut);
       document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("pointerup", onPointerEnd, true);
+      document.removeEventListener("pointercancel", onPointerEnd, true);
+      document.removeEventListener("click", onClick, true);
     };
   }, [oskEnabled]);
 
@@ -3076,26 +3056,6 @@ export default function POS() {
       return Math.max(0, rawStock - inCart);
     },
     [cart],
-  );
-
-  // During an exchange, the selected returned quantity is put back into
-  // stock before the replacement sale is completed. Include that incoming
-  // stock when showing/capping replacement quantities, while getAvailableStock
-  // already subtracts anything reserved in the current POS cart.
-  const getExchangeProjectedAvailableStock = useCallback(
-    (product: Product, size?: string, color?: string): number => {
-      const returningQty = exchangeOrder
-        ? ((exchangeOrder.items || []) as any[]).reduce((sum: number, item: any, idx: number) => {
-            const sameVariant =
-              Number(item.productId ?? item.product_id) === product.id &&
-              String(item.size || "") === String(size || "") &&
-              String(item.color || "") === String(color || "");
-            return sameVariant ? sum + Math.max(0, exchangeQtys[idx] || 0) : sum;
-          }, 0)
-        : 0;
-      return Math.max(0, getAvailableStock(product, size, color) + returningQty);
-    },
-    [exchangeOrder, exchangeQtys, getAvailableStock],
   );
 
   /* ── Check if product has any stock at all (size-inventory aware) ───
@@ -3172,20 +3132,13 @@ export default function POS() {
     return roundMoney(Math.min(v, cartSubtotal));
   }, [cartSubtotal, discountType, discountValue]);
   const cartTotal = roundMoney(Math.max(0, cartSubtotal - discountAmount));
-  const cashAmt = parseFloat(cashReceived) || 0;
-  const cardAmt = parseFloat(cardReceived) || 0;
-  const splitTotal = cashAmt + cardAmt;
-  const changeAmount =
-    paymentMethod === "split"
-      ? Math.max(0, splitTotal - cartTotal)
-      : Math.max(0, cashAmt - cartTotal);
-  // The same values under other names, for completeSale, which replaces them for delivery orders.
-  const paymentMethodChoice = paymentMethod;
-  const cashAmtEntered = cashAmt;
-  const changeEntered = changeAmount;
 
   /* ── Broadcast cart to customer screen (deferred so UI stays snappy) ── */
+  // After a sale her screen shows the thanks and her change; the empty invoice behind it must not wipe that.
+  const justSold = useRef(false);
   useEffect(() => {
+    if (cart.length > 0) justSold.current = false;
+    else if (justSold.current) return;
     const payload = {
       items: cart.map((i) => ({
         productName: (i.product as any).nameEn || i.product.name,
@@ -3199,7 +3152,6 @@ export default function POS() {
       subtotal: cartSubtotal,
       discountAmount,
       total: cartTotal,
-      paymentMethod,
       completed: false,
       currency: "₪",
     };
@@ -3211,7 +3163,11 @@ export default function POS() {
       } catch {}
     });
     return () => cancelAnimationFrame(id);
-  }, [cart, discountAmount, cartTotal, paymentMethod, cartSubtotal]);
+  }, [cart, discountAmount, cartTotal, cartSubtotal]);
+  // The next customer's first piece puts the last one's change away.
+  useEffect(() => {
+    if (cart.length > 0) setDone(null);
+  }, [cart.length]);
 
   /* ── Product filter (uses debounced search to avoid per-keystroke re-renders) */
   const filteredProducts = useMemo(() => {
@@ -3548,10 +3504,17 @@ export default function POS() {
   };
 
   /* ── Barcode lookup — shared by manual field entry & global scanner capture ── */
+  const waitingCode = useRef<{ code: string; byNumber: boolean } | null>(null);
   const processBarcode = useCallback(
     (rawCode: string, allowProductNumber = false) => {
       const code = rawCode.trim().toLowerCase();
       if (!code) return;
+      // The till was just opened and its products are still coming: the code waits for them.
+      if (products.length === 0 && (productsPending || productsFailed)) {
+        waitingCode.current = { code: rawCode, byNumber: allowProductNumber };
+        toast({ title: ar ? "لحظة، المنتجات لسا بتحمّل" : "One moment, the products are still loading", duration: 2500 });
+        return;
+      }
       // Search cached products list by barcode — instant, no network round-trip.
       // Checks the product's main barcode first, then falls back to each
       // color's own barcode, so scanning a color-specific tag opens that
@@ -3575,177 +3538,21 @@ export default function POS() {
       if (!found && !byNumber) {
         toast({
           title: ar ? "لم يُعثر على المنتج" : "Product not found",
-          description: rawCode.trim(),
+          description: ar ? `ما في منتج بهاد الرقم: ${rawCode.trim()}` : `No product has this code: ${rawCode.trim()}`,
           variant: "destructive",
         });
         return;
       }
       openPicker((found || byNumber)!, matchedColor);
     },
-    [products, ar, toast, openPicker],
+    [products, productsPending, productsFailed, ar, toast, openPicker],
   );
-
-  /* ── Barcode lookup for exchange replacement product ──────────────── */
-  const processExchangeNewBarcode = useCallback(
-    (rawCode: string, allowProductNumber = false) => {
-      const code = rawCode.trim().toLowerCase();
-      if (!code) return;
-      let matchedColor = "";
-      const byBarcode = products.find((p) => {
-        if (((p as any).barcode ?? "").toLowerCase() === code) return true;
-        const variants = (p.colorVariants as ColorVariant[] | undefined) || [];
-        const colorMatch = variants.find(
-          (cv) => (cv.barcode ?? "").toLowerCase() === code,
-        );
-        if (colorMatch) {
-          matchedColor = colorMatch.name;
-          return true;
-        }
-        return false;
-      });
-      // Typed by hand: no barcode matched, so try it as the product number.
-      const typedId = !byBarcode && allowProductNumber ? typedProductNumber(rawCode) : null;
-      const found = byBarcode || (typedId !== null ? products.find((p) => Number(p.id) === typedId) : undefined);
-      if (!found) {
-        toast({
-          title: ar ? "لم يُعثر على المنتج" : "Product not found",
-          description: rawCode.trim(),
-          variant: "destructive",
-        });
-        return;
-      }
-      const variants = (found.colorVariants as ColorVariant[] | undefined) || [];
-      const selectedColor = matchedColor || (variants.length > 0 ? variants[0].name : "");
-      const selectedVariant = variants.find((cv) => cv.name === selectedColor);
-      const sizes = sortSizes(
-        variants.length > 0
-          ? ((selectedVariant?.sizes as string[] | undefined) || [])
-          : ((found.sizes as string[]) || []),
-      );
-      const firstAvailableSize = sizes.find((size) => {
-        const alreadySelected = exchangeReplacementItems
-          .filter((item) =>
-            item.product.id === found.id &&
-            item.size === size &&
-            item.color === (selectedColor || undefined),
-          )
-          .reduce((sum, item) => sum + item.quantity, 0);
-        return getExchangeProjectedAvailableStock(found, size, selectedColor || undefined) - alreadySelected > 0;
-      }) || "";
-      setExchangeNewProduct(found);
-      setExchangeNewSearch("");
-      setExchangeReplacementResultsOpen(false);
-      setExchangeNewSize(firstAvailableSize);
-      setExchangeNewColor(selectedColor);
-      setExchangeNewQty(1);
-    },
-    [products, ar, toast, exchangeReplacementItems, getExchangeProjectedAvailableStock],
-  );
-
-  const addExchangeReplacementDraft = useCallback(() => {
-    if (!exchangeNewProduct) return;
-
-    const variants =
-      (exchangeNewProduct.colorVariants as ColorVariant[] | undefined) || [];
-    if (variants.length > 0 && !exchangeNewColor) {
-      toast({
-        title: ar ? "اختر لون القطعة البديلة" : "Select a replacement color",
-        variant: "destructive",
-      });
-      return;
-    }
-
-    const selectedVariant = variants.find((cv) => cv.name === exchangeNewColor);
-    const availableSizes = sortSizes(
-      variants.length > 0
-        ? selectedVariant
-          ? (selectedVariant.sizes as string[]) || []
-          : []
-        : ((exchangeNewProduct.sizes as string[]) || []),
-    );
-    if (availableSizes.length > 0 && !exchangeNewSize) {
-      toast({
-        title: ar ? "اختر مقاس القطعة البديلة" : "Select a replacement size",
-        variant: "destructive",
-      });
-      return;
-    }
-
-    const sameAlreadySelected = exchangeReplacementItems
-      .filter(
-        (item) =>
-          item.product.id === exchangeNewProduct.id &&
-          item.size === (exchangeNewSize || undefined) &&
-          item.color === (exchangeNewColor || undefined),
-      )
-      .reduce((sum, item) => sum + item.quantity, 0);
-    const available = getExchangeProjectedAvailableStock(
-      exchangeNewProduct,
-      exchangeNewSize || undefined,
-      exchangeNewColor || undefined,
-    );
-    const remaining = Math.max(0, available - sameAlreadySelected);
-    if (remaining <= 0) {
-      toast({
-        title: ar ? "لا يوجد مخزون إضافي لهذه القطعة" : "No more stock for this item",
-        variant: "destructive",
-      });
-      return;
-    }
-    if (exchangeNewQty > remaining) {
-      toast({
-        title: ar
-          ? `الكمية المتوفرة للإضافة فقط ${remaining}`
-          : `Only ${remaining} more available`,
-        variant: "destructive",
-      });
-      return;
-    }
-
-    const unitPrice = parseFloat(
-      (exchangeNewProduct.discountPrice as string | null) || exchangeNewProduct.price,
-    );
-    setExchangeReplacementItems((prev) => {
-      const idx = prev.findIndex(
-        (item) =>
-          item.product.id === exchangeNewProduct.id &&
-          item.size === (exchangeNewSize || undefined) &&
-          item.color === (exchangeNewColor || undefined),
-      );
-      if (idx >= 0) {
-        return prev.map((item, i) =>
-          i === idx
-            ? { ...item, quantity: item.quantity + exchangeNewQty }
-            : item,
-        );
-      }
-      return [
-        ...prev,
-        {
-          product: exchangeNewProduct,
-          quantity: exchangeNewQty,
-          size: exchangeNewSize || undefined,
-          color: exchangeNewColor || undefined,
-          unitPrice,
-        },
-      ];
-    });
-    setExchangeNewProduct(null);
-    setExchangeNewSearch("");
-    setExchangeReplacementResultsOpen(false);
-    setExchangeNewSize("");
-    setExchangeNewColor("");
-    setExchangeNewQty(1);
-  }, [
-    exchangeNewProduct,
-    exchangeNewColor,
-    exchangeNewSize,
-    exchangeNewQty,
-    exchangeReplacementItems,
-    getExchangeProjectedAvailableStock,
-    toast,
-    ar,
-  ]);
+  useEffect(() => {
+    const waiting = waitingCode.current;
+    if (!waiting || products.length === 0) return;
+    waitingCode.current = null;
+    processBarcode(waiting.code, waiting.byNumber);
+  }, [products, processBarcode]);
 
   const handleBarcodeEnter = useCallback(
     (e: React.KeyboardEvent) => {
@@ -3783,9 +3590,6 @@ export default function POS() {
     setDeliveryRegion("");
     setDeliveryCity("");
     setDeliveryCustomer("");
-    setPaymentMethod(null);
-    setCashReceived("");
-    setCardReceived("");
     toast({ title: ar ? "تم تعليق الفاتورة" : "Cart held" });
   };
   const recallCart = (id: number) => {
@@ -3804,9 +3608,6 @@ export default function POS() {
     setDeliveryRegion(held.deliveryRegion || "");
     setDeliveryCity(held.deliveryCity || "");
     setDeliveryCustomer(held.deliveryCustomer || "");
-    setPaymentMethod(null);
-    setCashReceived("");
-    setCardReceived("");
     setHeldCarts((prev) => prev.filter((h) => h.id !== id));
     toast({ title: ar ? "تم استرجاع الفاتورة" : "Cart recalled" });
   };
@@ -4009,7 +3810,7 @@ export default function POS() {
       .map(
         (item) => `
       <tr>
-        <td class="td-name">${escHtml(item.product.name)}${item.size || item.color ? `<span class="variant">${[item.size, item.color].filter(Boolean).join(" · ")}</span>` : ""}</td>
+        <td class="td-name">${escHtml(item.product.name)}${item.size || item.color ? `<span class="variant">${escHtml([item.size, item.color].filter(Boolean).join(" · "))}</span>` : ""}</td>
         <td class="td-qty" style="direction:ltr;unicode-bidi:isolate;">${item.quantity}</td>
         <td class="td-price" style="direction:ltr;unicode-bidi:isolate;">₪${(item.unitPrice * item.quantity).toFixed(2)}</td>
       </tr>`,
@@ -4110,232 +3911,71 @@ ${noteHtml}
   ${order.discountAmount > 0 ? `<div class="totals-divider"></div><div class="totals-row"><span>المجموع الفرعي</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${order.subtotal.toFixed(2)}</span></div><div class="totals-row discount"><span>خصم</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">- ₪${order.discountAmount.toFixed(2)}</span></div>` : ""}
   <div class="totals-final"><span class="label">الإجمالي</span><span class="amount" style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${order.total.toFixed(2)}</span></div>
   ${splitHtml}
-  ${order.paymentMethod === "cash" && order.cashReceived > 0 ? `<div class="cash-row"><span>المبلغ المدفوع</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${order.cashReceived.toFixed(2)}</span></div><div class="change-row"><span class="label">الباقي للزبون</span><span class="amount" style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${order.change.toFixed(2)}</span></div>` : ""}
+  ${order.paymentMethod === "cash" && order.change > 0.004 ? `<div class="cash-row"><span>المبلغ المدفوع</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${order.cashReceived.toFixed(2)}</span></div><div class="change-row"><span class="label">الباقي للزبون</span><span class="amount" style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${order.change.toFixed(2)}</span></div>` : ""}
 </div>
 <div class="inv-barcode">${renderBarcodeSvg(String(order.offlineNumber ?? order.id), { height: 40, width: 1.8, fontSize: 12 })}</div>
 <div class="ftr"><div class="ftr-dots">· · · · · · · · · · · ·</div><div class="ftr-thanks">شكراً لتسوقكم</div><div class="ftr-brand">LUCERNE BOUTIQUE</div>${isExchangeInvoice ? `<div class="ftr-policy exchange-lock">أي منتج في فاتورة التبديل هذه لا يمكن تبديله مرة أخرى</div>` : `<div class="ftr-policy strong">يجب إحضار هذه الفاتورة لإتمام أي عملية تبديل</div><div class="ftr-policy">مدة التبديل: يومان (٤٨ ساعة) من تاريخ الشراء فقط</div>`}<div class="ftr-policy">القطع الرسمية لا تبدل &nbsp;·&nbsp; الفساتين لا تبدل &nbsp;·&nbsp; العبايات لا تبدل &nbsp;·&nbsp; لا يوجد ترجيع لجميع القطع</div></div>
 <div class="ftr-qr"><div class="ftr-qr-title">امسح الرمز</div><div class="ftr-qr-sub">لتتسوق عبر موقعنا الإلكتروني</div><div class="ftr-qr-code">${RECEIPT_SITE_QR_SVG}</div><div class="ftr-qr-url">${RECEIPT_SITE_HOST}</div></div>
 </body></html>`;
 
-    // Running inside the Lucerne POS desktop app (Electron)? Print truly
-    // silently — straight to the configured/default printer, with NO
-    // system print dialog and NO click required at all.
-    const electronPOS = (window as any).electronPOS;
-    if (electronPOS?.printReceipt) {
-      electronPOS
-        .printReceipt(receiptHtml)
-        .then((res: any) => {
-          if (res && res.ok === false) {
-            toast({ ...describePrintFailure(res.error, ar, { invoiceSaved: true }), variant: "destructive" });
-          }
-        })
-        .catch((err: any) => {
-          toast({ ...describePrintFailure(err, ar, { invoiceSaved: true }), variant: "destructive" });
-        });
-      return;
-    }
-
-    // Fallback for plain browser tabs (no Electron bridge available): use
-    // the hidden iframe + window.print(). Browsers always show their own
-    // native print dialog here — that click can only be skipped by running
-    // the desktop app above, or by launching Chrome with the
-    // --kiosk-printing flag.
-    const iframe = printFrameRef.current;
-    if (!iframe) return;
-    const doc = iframe.contentDocument || iframe.contentWindow?.document;
-    if (!doc) return;
-    doc.open();
-    doc.write(receiptHtml);
-    doc.close();
-    const win = iframe.contentWindow;
-    if (win) {
-      setTimeout(() => {
-        win.focus();
-        win.print();
-      }, 150);
-    }
+    void printPage(receiptHtml, true);
   };
 
-  /* ── Shift summary print ─────────────────────────────────────────── */
-  const printShiftSummary = (
-    scope: "all" | "shoes" | "other" = "all",
-    ordersOverride?: any[],
-  ) => {
-    // Bug fix: comparing new Date().toISOString() (always UTC) against each
-    // order's raw created_at string mismatched the actual local business
-    // day by several hours depending on the server's timezone — orders
-    // placed late at night could vanish from, or get pulled into, the
-    // wrong day's summary. Comparing local calendar dates (via date-fns
-    // format(), which reads local time) instead fixes that.
-    const todayStr = format(new Date(), "yyyy-MM-dd");
-    // Bug fix: callers do `await refetchOrders(); printShiftSummary()`.
-    // refetchOrders() resolving does NOT mean this component has
-    // re-rendered yet, so the `posOrders` this closure captured could
-    // still be the array from before the refetch — printing a summary
-    // that's missing the latest invoice(s) of the day. Callers now pass
-    // the freshly-resolved orders straight from refetch's result so the
-    // summary always reflects what's actually in the database right now.
-    const sourceOrders = ordersOverride ?? posOrders;
-    const todayOrders = sourceOrders.filter((o: any) => {
-      const raw = o.created_at || o.createdAt;
-      if (!raw) return false;
-      if (format(new Date(raw), "yyyy-MM-dd") !== todayStr) return false;
-      return orderMatchesShiftScope(
-        o,
-        scope,
-        shoeCategoryIds,
-        productCategoryById,
-      );
-    });
-    const cashOrders = todayOrders.filter(
-      (o: any) => (o.payment_method || o.paymentMethod) === "cash",
-    );
-    const cardOrders = todayOrders.filter(
-      (o: any) => (o.payment_method || o.paymentMethod) === "card",
-    );
-    const splitOrders = todayOrders.filter(
-      (o: any) => (o.payment_method || o.paymentMethod) === "split",
-    );
-    const totalRev = todayOrders.reduce(
-      (s: number, o: any) =>
-        s + getPosOrderScopedRevenue(o, scope, shoeCategoryIds, productCategoryById),
-      0,
-    );
-    // Delivery orders are saved as cash, but that money arrives later from the courier.
-    const deliveryOrders = todayOrders.filter((o: any) => (o.saleChannel ?? o.sale_channel) === "delivery");
-    const deliveryRev = deliveryOrders.reduce(
-      (s: number, o: any) => s + getPosOrderScopedRevenue(o, scope, shoeCategoryIds, productCategoryById),
-      0,
-    );
-    // Pure cash/card orders only — kept separate from the split share so
-    // the invoice counts shown next to each amount stay accurate.
-    const pureCashRev = cashOrders.reduce(
-      (s: number, o: any) =>
-        s + getPosOrderScopedRevenue(o, scope, shoeCategoryIds, productCategoryById),
-      0,
-    );
-    const pureCardRev = cardOrders.reduce(
-      (s: number, o: any) =>
-        s + getPosOrderScopedRevenue(o, scope, shoeCategoryIds, productCategoryById),
-      0,
-    );
-    // Each split invoice's own cash/card portions, scaled to this scope.
-    const splitCashRev = splitOrders.reduce((s: number, o: any) => {
-      const share =
-        getPosOrderScopedRevenue(o, scope, shoeCategoryIds, productCategoryById) /
-        Math.max(getPosOrderTotal(o), 0.01);
-      return s + getPosOrderPaymentSplit(o).cash * share;
-    }, 0);
-    const splitCardRev = splitOrders.reduce((s: number, o: any) => {
-      const share =
-        getPosOrderScopedRevenue(o, scope, shoeCategoryIds, productCategoryById) /
-        Math.max(getPosOrderTotal(o), 0.01);
-      return s + getPosOrderPaymentSplit(o).card * share;
-    }, 0);
-    // What should actually be in the cash drawer / went through the card
-    // machine today — pure cash/card invoices PLUS each split invoice's
-    // matching share. This is the number that must reconcile against the
-    // register and the card machine, so it's shown as its own bold total.
-    const cashRev = pureCashRev + splitCashRev;
-    const cardRev = pureCardRev + splitCardRev;
-    const totalDiscount = todayOrders.reduce(
-      (s: number, o: any) =>
-        s +
-        getPosOrderScopedDiscount(
-          o,
-          scope,
-          shoeCategoryIds,
-          productCategoryById,
-        ),
-      0,
-    );
-    const totalItems = todayOrders.reduce(
-      (s: number, o: any) =>
-        s + countPosOrderScopedItems(o, scope, shoeCategoryIds, productCategoryById),
-      0,
-    );
-    const dateStr = todayStr;
-    const scopeLabel =
-      scope === "shoes"
-        ? tx(" · قسم الأحذية", " · Shoes")
-        : scope === "other"
-          ? tx(" · باقي الأقسام", " · Other departments")
-          : "";
-    const summaryTitle = tx("ملخص اليوم", "Daily summary");
-    const pageTitle = scope === "all" ? summaryTitle : `${summaryTitle}${scopeLabel}`;
-    const summaryHtml = `<!DOCTYPE html><html dir="${tx("rtl", "ltr")}" lang="${tx("ar", "en")}"><head><meta charset="UTF-8"><title>${pageTitle}</title>
-<style>
-*{margin:0;padding:0;box-sizing:border-box}
-body{font-family:'Segoe UI',Tahoma,Arial,sans-serif;padding:6px 20px 20px;max-width:340px;margin:0 auto;color:#000}
-h1{text-align:center;font-size:24px;font-weight:800;letter-spacing:3px;margin-bottom:6px}
-p.sub{text-align:center;font-size:14px;font-weight:600;color:#444;margin-bottom:18px}
-.row{display:flex;justify-content:space-between;align-items:center;padding:11px 0;border-bottom:1.5px dashed #999;font-size:17px;font-weight:600}
-.row span:last-child{font-weight:800;font-size:18px}
-.subrow{display:flex;justify-content:space-between;align-items:center;padding:5px 0 5px 14px;border-bottom:1px dashed #ccc;font-size:13px;font-weight:500;color:#555}
-.subrow span:last-child{font-weight:700;font-size:13px;color:#333}
-.section-label{font-size:11px;font-weight:700;letter-spacing:1px;color:#888;text-transform:uppercase;margin:14px 0 2px}
-.total-row{display:flex;justify-content:space-between;align-items:center;padding:16px 0 6px;font-size:24px;font-weight:800;border-top:3px solid #000;margin-top:8px}
-@media print{
-  @page{size:80mm auto;margin:0 4mm 4mm 4mm}
-  *{-webkit-print-color-adjust:exact !important;print-color-adjust:exact !important;color-adjust:exact !important;}
-  body,h1,p.sub,.row,.row span,.subrow,.subrow span,.section-label,.total-row{color:#000 !important;font-weight:700 !important;-webkit-text-stroke:0.2px #000;}
-  .row{border-color:#000 !important;}
-  .subrow{border-color:#000 !important;}
-  .total-row{border-color:#000 !important;}
-}
-</style></head><body>
-<h1>LUCERNE BOUTIQUE</h1><p class="sub">${summaryTitle}${scopeLabel} · ${dateStr}</p>
-<div class="row"><span>${tx("عدد الفواتير", "Invoices")}</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">${todayOrders.length}</span></div>
-<div class="row"><span>${tx("قطع مباعة", "Items sold")}</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">${totalItems}</span></div>
-<div class="row"><span>${tx("نقدي فقط", "Cash only")}</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${pureCashRev.toFixed(2)} (${cashOrders.length})</span></div>
-${deliveryOrders.length ? `<div class="subrow"><span>${tx("↳ منها توصيل (لم تُستلم بعد)", "↳ of which delivery (not collected yet)")}</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${deliveryRev.toFixed(2)} (${deliveryOrders.length})</span></div>
-<div class="subrow"><span>${tx("↳ نقدي في الدرج", "↳ Cash in the drawer")}</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${Math.max(0, pureCashRev - deliveryRev).toFixed(2)}</span></div>` : ""}
-<div class="row"><span>${tx("بطاقة فقط", "Card only")}</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${pureCardRev.toFixed(2)} (${cardOrders.length})</span></div>
-${splitOrders.length ? `<div class="row"><span>${tx("مختلط", "Split")}</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">${splitOrders.length} ${tx("فاتورة", "invoices")}</span></div>
-<div class="subrow"><span>${tx("↳ نقدي", "↳ Cash")}</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${splitCashRev.toFixed(2)}</span></div>
-<div class="subrow"><span>${tx("↳ بطاقة", "↳ Card")}</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${splitCardRev.toFixed(2)}</span></div>` : ""}
-<div class="section-label">${tx("الإجمالي حسب طريقة الدفع", "Totals by payment method")}</div>
-<div class="row"><span>${tx("إجمالي النقدي", "Total cash")}</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${cashRev.toFixed(2)}</span></div>
-<div class="row"><span>${tx("إجمالي البطاقة", "Total card")}</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${cardRev.toFixed(2)}</span></div>
-${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصومات", "Total discounts")}</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">- ₪${totalDiscount.toFixed(2)}</span></div>` : ""}
-<div class="total-row"><span>${tx("الإجمالي", "Total")}</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${totalRev.toFixed(2)}</span></div>
-</body></html>`;
-
-    // Same silent, no-dialog path as receipts when running in the desktop
-    // app — more reliable than a popup window, which can be blocked.
+  /**
+   * Prints a page on the till's printer. In the desktop app it goes straight to the printer, with no
+   * dialog and no click; a browser shows its own print window. False when it could not be printed (it has been said).
+   */
+  const printPage = async (html: string, invoiceSaved = false): Promise<boolean> => {
     const electronPOS = (window as any).electronPOS;
     if (electronPOS?.printReceipt) {
-      electronPOS
-        .printReceipt(summaryHtml)
-        .then((res: any) => {
-          if (res && res.ok === false) {
-            toast({ ...describePrintFailure(res.error, ar, { invoiceSaved: false }), variant: "destructive" });
-          }
-        })
-        .catch((err: any) => {
-          toast({ ...describePrintFailure(err, ar, { invoiceSaved: false }), variant: "destructive" });
-        });
-      return;
+      const failed = await electronPOS.printReceipt(html).then((res: any) => (res && res.ok === false ? res.error : null), (err: any) => err || "failed");
+      if (failed) toast({ ...describePrintFailure(failed, ar, { invoiceSaved }), variant: "destructive" });
+      return !failed;
     }
+    const doc = printFrameRef.current?.contentDocument || printFrameRef.current?.contentWindow?.document;
+    const win = printFrameRef.current?.contentWindow;
+    if (!doc || !win) return false;
+    doc.open();
+    doc.write(html);
+    doc.close();
+    setTimeout(() => {
+      win.focus();
+      win.print();
+    }, 150);
+    return true;
+  };
 
-    const w = window.open("", "_blank", "width=400,height=500");
-    if (!w) {
-      toast({
-        title: ar ? "تم حظر النافذة المنبثقة" : "Popup blocked",
-        description: ar
-          ? "اسمح بالنوافذ المنبثقة لهذا الموقع لطباعة الملخص"
-          : "Allow popups for this site to print the summary",
-        variant: "destructive",
-      });
-      return;
+  /* ── The day on paper: everything, the shoes alone, or the other departments alone ── */
+  const [printingDay, setPrintingDay] = useState(false);
+  const printDay = async (scope: "all" | "shoes" | "other") => {
+    if (printingDay) return;
+    setPrintingDay(true);
+    try {
+      // What is on the server right now, and the sales still waiting on this device. With no connection
+      // it prints what the till already has.
+      let orders: any[] = allPosOrders;
+      if (navigator.onLine) {
+        const fresh = await Promise.race([refetchOrders().then((r) => r.data, () => undefined), new Promise<undefined>((r) => setTimeout(r, 6000))]);
+        if (fresh) orders = fresh;
+      }
+      const waiting = useOfflineQueue.getState().sales, now = new Date();
+      const isShoes = (id: number) => { const c = productCategoryById.get(id); return c != null && shoeCategoryIds.has(c); };
+      const inScope = scope === "all" ? undefined : scope === "shoes" ? isShoes : (id: number) => !isShoes(id);
+      let day = daySummary(orders, waiting, now, inScope);
+      // Counted after midnight: the drawer is still last night's.
+      if (dayIsEmpty(day) && now.getHours() < 6) day = daySummary(orders, waiting, subDays(now, 1), inScope);
+      if (dayIsEmpty(day)) {
+        toast({ title: ar ? "لسا ما في مبيعات اليوم" : "No sales today yet" });
+        return;
+      }
+      // The browser cuts a long page itself; the till's printer gets one paper after the other.
+      const inApp = !!(window as any).electronPOS?.printReceipt;
+      const department = scope === "shoes" ? (ar ? "قسم الأحذية" : "Shoes") : scope === "other" ? (ar ? "باقي الأقسام" : "Other departments") : "";
+      const papers = daySummaryPapers(day, { ar, detail: false, department, ...(inApp ? {} : { linesOnPaper: Infinity }) });
+      for (const html of papers) if (!(await printPage(html))) return;
+    } finally {
+      setPrintingDay(false);
     }
-    w.document.write(
-      summaryHtml.replace(
-        "</body></html>",
-        `<script>window.onload=function(){window.print();window.onafterprint=function(){window.close();};}</script></body></html>`,
-      ),
-    );
-    w.document.close();
   };
 
   /* ── Export to Excel ─────────────────────────────────────────────── */
@@ -4344,9 +3984,11 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
       [tx("رقم الفاتورة", "Invoice No.")]: o.id,
       [tx("التاريخ", "Date")]: o.created_at || o.createdAt ? format(new Date(o.created_at || o.createdAt), "yyyy-MM-dd hh:mm a") : "",
       [tx("طريقة الدفع", "Payment method")]: o.payment_method || o.paymentMethod || "",
-      [tx("المجموع الفرعي", "Subtotal")]: getPosOrderStoredSubtotal(o).toFixed(2),
-      [tx("الخصم", "Discount")]: getPosOrderDiscount(o).toFixed(2),
-      [tx("الإجمالي", "Total")]: getPosOrderTotal(o).toFixed(2),
+      [tx("القطع", "Pieces")]: saleOf(o).units,
+      [tx("المجموع الفرعي", "Subtotal")]: saleOf(o).gross.toFixed(2),
+      [tx("الخصم", "Discount")]: soldDiscount(o).toFixed(2),
+      [tx("الإجمالي", "Total")]: saleOf(o).kept.toFixed(2),
+      [tx("رجع منها", "Returned")]: returnedValue(o).toFixed(2),
       [tx("ملاحظة", "Note")]: o.note || "",
       [tx("المنتجات", "Items")]: (o.items || [])
         .map((i: any) => `${itemName(i.name, i.productId)}×${i.quantity}`)
@@ -4373,30 +4015,13 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
   };
 
   /* ── Complete sale ───────────────────────────────────────────────── */
-  const completeSale = async () => {
+  const completeSale = async (payment?: Payment) => {
     // A delivery order is paid to the courier later, so nothing is asked at the till: it is
     // saved as cash for the exact total (no "received" amount, no change) and no receipt prints.
     const delivery = isDelivery;
-    const paymentMethod = delivery ? ("cash" as const) : paymentMethodChoice;
-    const cashAmt = delivery ? cartTotal : cashAmtEntered;
-    const changeAmount = delivery ? 0 : changeEntered;
-    if (cart.length === 0 || !paymentMethod) return;
-    if (paymentMethod === "cash" && cashAmt < cartTotal) {
-      toast({
-        title: ar ? "المبلغ المدفوع أقل من الإجمالي" : "Insufficient amount",
-        variant: "destructive",
-      });
-      return;
-    }
-    if (paymentMethod === "split" && Math.abs(splitTotal - cartTotal) > 0.01) {
-      toast({
-        title: ar
-          ? `مجموع الدفع لا يتطابق مع الإجمالي (₪${cartTotal.toFixed(2)})`
-          : `Split amounts must equal ₪${cartTotal.toFixed(2)}`,
-        variant: "destructive",
-      });
-      return;
-    }
+    const { method: paymentMethod, cash: cashAmt, card: cardAmt, change: changeAmount } = delivery || !payment ? { method: "cash" as const, cash: cartTotal, card: 0, change: 0 } : payment;
+    if (cart.length === 0 || completingRef.current || (!delivery && !payment)) return;
+    completingRef.current = true;
     setCompleting(true);
     // One unique id per sale, sent with the request. If the connection dies mid-request we can't know whether the
     // server saved it, so the sale is retried later with the SAME id: the server then returns the invoice it already
@@ -4476,10 +4101,12 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
           subtotal: finished.subtotal,
           discountAmount: finished.discountAmount,
           total: finished.total,
-          paymentMethod: finished.paymentMethod,
+          received: finished.change > 0 ? finished.cashReceived : undefined,
+          change: finished.change > 0 ? finished.change : undefined,
           completed: true,
           currency: "₪",
         };
+        justSold.current = true;
         posChannel.current?.postMessage({ type: "CART_UPDATE", payload: completedPayload });
         localStorage.setItem("lucerne_pos_cart", JSON.stringify(completedPayload));
       } catch {}
@@ -4490,25 +4117,23 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
     setDeliveryRegion("");
     setDeliveryCity("");
     setDeliveryCustomer("");
-      setPaymentMethod(null);
-      setCashReceived("");
-      setCardReceived("");
+      setPaying(null);
       qc.invalidateQueries({ queryKey: ["/api/products"] });
       qc.invalidateQueries({ queryKey: ["/api/pos/orders"] });
       qc.invalidateQueries({ queryKey: ["/api/stats"] });
       qc.invalidateQueries({ queryKey: ["/api/admin/low-stock"] });
-      toast(
-        offlineNumber
-          ? {
-              title: ar ? `✓ حُفظ على الجهاز — فاتورة مؤقتة ${offlineNumber}` : `✓ Saved on this device — temporary invoice ${offlineNumber}`,
-              description: ar ? "ستُرسل تلقائياً عند عودة الاتصال." : "It will upload automatically when the connection is back.",
-            }
-          : {
-              title: ar
-                ? `✓ تم البيع — فاتورة #${order.id}`
-                : `✓ Sale done — Invoice #${order.id}`,
-            },
-      );
+      setDone({
+        id: Date.now(),
+        title: delivery ? (ar ? "تم تسجيل طلب التوصيل" : "Delivery order saved") : ar ? "تم البيع" : "Sale done",
+        number: offlineNumber ?? `#${order.id}`,
+        change: changeAmount,
+        note: [
+          paymentMethod === "card" ? (ar ? "مدفوعة بالبطاقة." : "Paid by card.") : "",
+          paymentMethod === "split" ? (ar ? `نقدي ₪${cashAmt.toFixed(2)} وبطاقة ₪${cardAmt.toFixed(2)}.` : `Cash ₪${cashAmt.toFixed(2)} and card ₪${cardAmt.toFixed(2)}.`) : "",
+          offlineNumber ? (ar ? "ما في اتصال: محفوظة على الجهاز وبترتفع لحالها لما يرجع." : "No connection: saved on this device, it uploads by itself when it is back.") : "",
+        ].filter(Boolean).join(" ") || undefined,
+        onPrint: delivery ? undefined : () => triggerPrint(finished),
+      });
       // Delivery orders are packed, not handed over the counter: no receipt is printed.
       if (autoPrint && !delivery) triggerPrint(finished);
       barcodeRef.current?.focus();
@@ -4555,13 +4180,19 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         const stockError = res.status === 409;
+        // The invoice has to be looked at first: a size that ran out, a price that changed.
+        setPaying(null);
         toast({
           title: stockError
             ? (ar ? "مخزون غير كافٍ" : "Out of Stock")
             : (ar ? "فشل في إتمام البيع" : "Sale failed"),
-          description: body.message || undefined,
+          description:
+            body.message === "split_mismatch"
+              ? (ar ? `النقدي والبطاقة لازم يكونوا مع بعض ₪${cartTotal.toFixed(2)}.` : `Cash and card must add up to ₪${cartTotal.toFixed(2)}.`)
+              : body.message || undefined,
           variant: "destructive",
         });
+        if (body.message === "price_changed") qc.invalidateQueries({ queryKey: ["/api/products"] });
         if (stockError) {
           qc.invalidateQueries({ queryKey: ["/api/products"] });
           /* Reconcile the cart against real, fresh stock so the cashier can
@@ -4645,94 +4276,41 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
         });
       }
     } finally {
+      completingRef.current = false;
       setCompleting(false);
     }
   };
 
   /* ── Return/Refund ───────────────────────────────────────────────── */
   const searchReturn = useCallback(async (codeOverride?: string) => {
-    const code = (codeOverride ?? returnSearch).trim();
+    const code = normalizeArabicDigits(codeOverride ?? returnSearch).replace(/#/g, "").trim();
     if (!code) return;
+    stopInvoiceLookup();
+    const lookup = invoiceLookup.current;
     try {
-      const res = await fetch(`/api/pos/orders/${code}`, {
-        credentials: "include",
-      });
-      if (!res.ok) {
-        toast({
-          title: ar ? "الفاتورة غير موجودة" : "Invoice not found",
-          variant: "destructive",
-        });
+      const res = await fetch(`/api/pos/orders/${encodeURIComponent(code)}`, { credentials: "include" });
+      const order = await res.json().catch(() => null);
+      if (lookup !== invoiceLookup.current) return;
+      if (!res.ok || !order?.id) {
+        toast({ title: ar ? "الفاتورة غير موجودة" : "Invoice not found", description: ar ? `ما في فاتورة رقمها ${code}` : `There is no invoice ${code}`, variant: "destructive" });
         return;
       }
-      const order = await res.json();
-      setReturnOrder(order);
-      const qtys: Record<number, number> = {};
-      (order.items || []).forEach((item: any, i: number) => {
-        qtys[i] = 0;
-      });
-      setReturnQtys(qtys);
-    } catch {
-      toast({
-        title: ar ? "خطأ في البحث" : "Search error",
-        variant: "destructive",
-      });
-    }
-  }, [returnSearch, ar, toast]);
-
-  const processReturn = async () => {
-    if (!returnOrder) return;
-    const itemsToReturn = (returnOrder.items || [])
-      .map((item: any, i: number) => ({
-        ...item,
-        returnQty: returnQtys[i] || 0,
-      }))
-      .filter((item: any) => item.returnQty > 0);
-    if (itemsToReturn.length === 0) {
-      toast({
-        title: ar ? "اختر كميات للإرجاع" : "Select return quantities",
-        variant: "destructive",
-      });
-      return;
-    }
-    setProcessingReturn(true);
-    try {
-      const res = await fetch("/api/pos/return", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({
-          orderId: returnOrder.id,
-          items: itemsToReturn.map((item: any) => ({
-            productId: item.productId,
-            quantity: item.returnQty,
-            size: item.size,
-            color: item.color,
-          })),
-        }),
-      });
-      if (!res.ok) throw new Error();
-      qc.invalidateQueries({ queryKey: ["/api/products"] });
-      qc.invalidateQueries({ queryKey: ["/api/pos/orders"] });
-      qc.invalidateQueries({ queryKey: ["/api/stats"] });
-      qc.invalidateQueries({ queryKey: ["/api/admin/low-stock"] });
-      toast({
-        title: ar
-          ? "✓ تم المرتجع وتحديث المخزون"
-          : "✓ Return processed, stock updated",
-      });
+      if (isPosCancelled(order)) {
+        toast({ title: ar ? `الفاتورة #${order.id} رجعت من قبل` : `Invoice #${order.id} came back before`, description: ar ? "كل قطعها رجعت للمخزون." : "All its pieces are back in stock.", variant: "destructive" });
+        return;
+      }
+      if (hasExchangeInvoice(order)) {
+        toast({ title: ar ? `الفاتورة #${order.id} عليها تبديل قديم` : `Invoice #${order.id} has an old exchange`, description: ar ? "انعمل التبديل بفاتورة ثانية، فما بترجع من هون." : "It was made on a second invoice, so it can't be returned here.", variant: "destructive" });
+        return;
+      }
       setReturnMode(false);
-      setReturnOrder(null);
       setReturnSearch("");
-      setReturnQtys({});
-    } catch {
-      toast({
-        title: ar ? "فشل في معالجة المرتجع" : "Return failed",
-        variant: "destructive",
-      });
-    } finally {
-      setProcessingReturn(false);
+      setPieceReturn(order);
+    } catch (err: any) {
+      if (lookup !== invoiceLookup.current) return;
+      toast({ title: ar ? "ما زبط البحث" : "The search didn't work", description: isNetworkError(err) ? (ar ? "ما في اتصال بالإنترنت. جرّب لما يرجع." : "No connection. Try again when it is back.") : err?.message, variant: "destructive" });
     }
-  };
+  }, [returnSearch, ar, toast, stopInvoiceLookup]);
 
   /* ── Exchange ────────────────────────────────────────────────────── */
   const EXCHANGE_DAYS_LIMIT = 2;
@@ -4749,47 +4327,32 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
     return p ? p.categoryId : null;
   };
 
-  const searchExchange = useCallback(async (codeOverride?: string) => {
-    const code = (codeOverride ?? exchangeSearch).trim();
+  const searchExchange = useCallback(async (codeOverride?: string, quiet = false) => {
+    const code = normalizeArabicDigits(codeOverride ?? exchangeSearch).replace(/#/g, "").trim();
     if (!code) return;
+    stopInvoiceLookup();
+    const lookup = invoiceLookup.current;
     try {
-      const res = await fetch(`/api/pos/orders/${code}`, {
-        credentials: "include",
-      });
-      if (!res.ok) {
-        toast({
-          title: ar ? "الفاتورة غير موجودة" : "Invoice not found",
-          variant: "destructive",
-        });
+      const res = await fetch(`/api/pos/orders/${encodeURIComponent(code)}`, { credentials: "include" });
+      const order = await res.json().catch(() => null);
+      if (lookup !== invoiceLookup.current) return;
+      if (!res.ok || !order?.id) {
+        if (!quiet) toast({ title: ar ? "الفاتورة غير موجودة" : "Invoice not found", description: ar ? `ما في فاتورة رقمها ${code}` : `There is no invoice ${code}`, variant: "destructive" });
         return;
       }
-      const order = await res.json();
+      if (isPosCancelled(order)) {
+        toast({ title: ar ? `الفاتورة #${order.id} رجعت` : `Invoice #${order.id} came back`, description: ar ? "كل قطعها رجعت للمحل، فما في إشي يتبدّل منها." : "All its pieces came back to the shop, so there is nothing to exchange.", variant: "destructive" });
+        return;
+      }
       setExchangeOrder(order);
       setExchangeSwapBase(Array.isArray(order.swapHistory ?? order.swap_history) ? (order.swapHistory ?? order.swap_history).length : 0);
       setExchangeOverride(false);
       setDressOverrideItems(new Set());
-      const qtys: Record<number, number> = {};
-      (order.items || []).forEach((_: any, i: number) => {
-        qtys[i] = 0;
-      });
-      setExchangeQtys(qtys);
-      setExchangeReplacementItems([]);
-      setExchangeNewSearch("");
-      setExchangeReplacementResultsOpen(false);
-      setExchangeNewProduct(null);
-      setExchangeNewSize("");
-      setExchangeNewColor("");
-      setExchangeNewQty(1);
-      setExchangeCategoryFilter("all");
-      setExchangeSubcategoryFilter("all");
-      setExchangeOpenSubcategoryFor(null);
-    } catch {
-      toast({
-        title: ar ? "خطأ في البحث" : "Search error",
-        variant: "destructive",
-      });
+    } catch (err: any) {
+      if (lookup !== invoiceLookup.current) return;
+      toast({ title: ar ? "ما زبط البحث" : "The search didn't work", description: isNetworkError(err) ? (ar ? "ما في اتصال بالإنترنت. جرّب لما يرجع." : "No connection. Try again when it is back.") : err?.message, variant: "destructive" });
     }
-  }, [exchangeSearch, ar, toast]);
+  }, [exchangeSearch, ar, toast, stopInvoiceLookup]);
 
   /* ── Global barcode-scanner capture ──────────────────────────────────
      A barcode scanner behaves like a very fast keyboard: every character
@@ -4827,9 +4390,8 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
         buffer = "";
         return;
       }
-      const now = Date.now();
-      const gap = now - lastTime;
-      lastTime = now;
+      const gap = e.timeStamp - lastTime; // when the key was pressed, not when a busy page got to it
+      lastTime = e.timeStamp;
 
       if (e.key === "Enter") {
         if (buffer.length >= MIN_SCAN_LENGTH) {
@@ -4840,18 +4402,16 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
           // Route the scan based on what's currently open:
           //  - Exchange/Return mode with no invoice loaded yet → the scan is
           //    the printed invoice's barcode, so look that invoice up.
-          //  - Exchange mode with an invoice loaded → the scan is another
-          //    replacement product to add to this exchange.
+          //  - Exchange mode with an invoice loaded → nothing: the new piece is
+          //    chosen in the swap window, which reads its own scans.
           //  - Otherwise → the scan is a product being added to the cart.
           if (exchangeMode && !exchangeOrder) {
             setExchangeSearch(scanned);
             searchExchange(scanned);
-          } else if (returnMode && !returnOrder) {
+          } else if (returnMode) {
             setReturnSearch(scanned);
             searchReturn(scanned);
-          } else if (exchangeMode && exchangeOrder) {
-            processExchangeNewBarcode(scanned);
-          } else {
+          } else if (!exchangeMode) {
             processBarcode(scanned);
           }
         } else {
@@ -4867,309 +4427,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
 
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [activeTab, processBarcode, exchangeMode, exchangeOrder, processExchangeNewBarcode, searchExchange, returnMode, returnOrder, searchReturn]);
-
-  const processExchange = async () => {
-    if (!exchangeOrder) return;
-    const itemsToExchange = (exchangeOrder.items || [])
-      .map((item: any, i: number) => ({
-        ...item,
-        returnQty: exchangeQtys[i] || 0,
-      }))
-      .filter((item: any) => item.returnQty > 0);
-    if (itemsToExchange.length === 0) {
-      toast({
-        title: ar ? "اختر قطعاً للتبديل" : "Select items to exchange",
-        variant: "destructive",
-      });
-      return;
-    }
-
-    // Ownership rule: anything already returned in an earlier exchange is
-    // back in the store and cannot be selected again, even with an admin
-    // exception. If the invoice originally had multiple units, only the
-    // still-unreturned quantity remains eligible.
-    const exchangeHistory = Array.isArray(exchangeOrder.exchangeHistory)
-      ? exchangeOrder.exchangeHistory
-      : [];
-    const historyQtyFor = (item: any) =>
-      exchangeHistory.reduce(
-        (eventSum: number, event: any) =>
-          eventSum +
-          (Array.isArray(event?.returnedItems) ? event.returnedItems : []).reduce(
-            (sum: number, oldItem: any) => {
-              const sameVariant =
-                Number(oldItem.productId ?? oldItem.product_id) ===
-                  Number(item.productId ?? item.product_id) &&
-                String(oldItem.size || "") === String(item.size || "") &&
-                String(oldItem.color || "") === String(item.color || "");
-              return sameVariant
-                ? sum + Math.max(0, Number(oldItem.quantity) || 0)
-                : sum;
-            },
-            0,
-          ),
-        0,
-      );
-
-    for (const item of itemsToExchange) {
-      const alreadyReturned = historyQtyFor(item);
-      const remainingWithCustomer = Math.max(
-        0,
-        (Number(item.quantity) || 0) - alreadyReturned,
-      );
-      if (item.returnQty > remainingWithCustomer) {
-        toast({
-          title: ar
-            ? "هذه القطعة تم تبديلها سابقاً"
-            : "This item was already exchanged",
-          description: ar
-            ? "الكمية التي أُعيدت للمحل لم تعد مع الزبون، لذلك لا يمكن تبديلها مرة أخرى."
-            : "The quantity returned to the store is no longer with the customer, so it cannot be exchanged again.",
-          variant: "destructive",
-        });
-        return;
-      }
-    }
-
-    if (exchangeReplacementItems.length === 0) {
-      toast({
-        title: ar ? "أضف قطعة بديلة واحدة على الأقل" : "Add at least one replacement item",
-        description: ar
-          ? "يمكن إضافة عدة منتجات وكميات مختلفة لنفس عملية التبديل"
-          : "You can add multiple products and quantities to the same exchange.",
-        variant: "destructive",
-      });
-      return;
-    }
-
-    // Validate every replacement and aggregate repeated product/variant lines
-    // before returning any old stock. This handles one-to-many, many-to-one,
-    // many-to-many and multi-quantity exchanges without overselling stock.
-    const requiredByVariant = new Map<
-      string,
-      { item: ExchangeReplacementItem; quantity: number }
-    >();
-    for (const item of exchangeReplacementItems) {
-      const variants =
-        (item.product.colorVariants as ColorVariant[] | undefined) || [];
-      if (variants.length > 0 && !item.color) {
-        toast({
-          title: ar ? `اختر لون ${pName(item.product)}` : `Select a color for ${pName(item.product)}`,
-          variant: "destructive",
-        });
-        return;
-      }
-      const selectedVariant = variants.find((cv) => cv.name === item.color);
-      const sizes = sortSizes(
-        variants.length > 0
-          ? selectedVariant
-            ? (selectedVariant.sizes as string[]) || []
-            : []
-          : ((item.product.sizes as string[]) || []),
-      );
-      if (sizes.length > 0 && !item.size) {
-        toast({
-          title: ar ? `اختر مقاس ${pName(item.product)}` : `Select a size for ${pName(item.product)}`,
-          variant: "destructive",
-        });
-        return;
-      }
-      const key = `${item.product.id}|${item.color || ""}|${item.size || ""}`;
-      const current = requiredByVariant.get(key);
-      requiredByVariant.set(key, {
-        item,
-        quantity: (current?.quantity || 0) + item.quantity,
-      });
-    }
-
-    for (const { item, quantity } of requiredByVariant.values()) {
-      const available = getExchangeProjectedAvailableStock(item.product, item.size, item.color);
-      if (available < quantity) {
-        toast({
-          title: ar
-            ? `المتوفر من ${pName(item.product)} فقط ${available}`
-            : `Only ${available} of ${pName(item.product)} available`,
-          description: ar
-            ? "عدّل كمية المنتجات البديلة قبل تأكيد التبديل"
-            : "Adjust the replacement quantities before confirming the exchange.",
-          variant: "destructive",
-        });
-        return;
-      }
-    }
-
-    setProcessingExchange(true);
-    try {
-      const res = await fetch("/api/pos/return", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({
-          orderId: exchangeOrder.id,
-          mode: "exchange",
-          override: exchangeOverride,
-          items: itemsToExchange.map((item: any) => ({
-            productId: item.productId,
-            quantity: item.returnQty,
-            size: item.size,
-            color: item.color,
-          })),
-          replacementItems: exchangeReplacementItems.map((item) => ({
-            productId: item.product.id,
-            name: item.product.name,
-            quantity: item.quantity,
-            size: item.size,
-            color: item.color,
-            price: item.unitPrice.toFixed(2),
-          })),
-        }),
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        const code = data?.message || "exchange_failed";
-        const messages: Record<string, string> = {
-          exchange_invoice_not_exchangeable: ar ? "هذه فاتورة تبديل ولا يمكن تبديل منتجاتها إلا باستثناء إداري" : "Products on an exchange invoice cannot be exchanged again without an admin exception",
-          exchange_window_expired: ar ? "انتهت مدة التبديل لهذه الفاتورة" : "The exchange window for this invoice has expired",
-          item_already_exchanged: ar ? "تم تبديل هذه القطعة سابقاً ولا توجد كمية متاحة للتبديل" : "This item was already exchanged and no eligible quantity remains",
-          exchange_quantity_exceeds_invoice: ar ? "الكمية المختارة أكبر من الكمية الموجودة في الفاتورة" : "Selected quantity exceeds the quantity on the invoice",
-          category_not_exchangeable: ar ? "هذا المنتج غير قابل للتبديل بدون استثناء إداري" : "This product is not exchangeable without an admin exception",
-        };
-        throw new Error(messages[code] || code);
-      }
-
-      const credit = itemsToExchange.reduce(
-        (sum: number, item: any) =>
-          sum + parseFloat(item.price || 0) * item.returnQty,
-        0,
-      );
-      const replacementTotal = exchangeReplacementItems.reduce(
-        (sum, item) => sum + item.unitPrice * item.quantity,
-        0,
-      );
-      const diff = replacementTotal - credit;
-
-      const returnedLines = itemsToExchange
-        .map((item: any) => {
-          const variant = [item.size, item.color].filter(Boolean).join(" · ");
-          const lineTotal = (parseFloat(item.price || 0) * item.returnQty).toFixed(2);
-          return `  • ${item.name} [ID:${item.productId}]${variant ? ` (${variant})` : ""} × ${item.returnQty} — ₪${lineTotal}`;
-        })
-        .join("\n");
-      const replacementLines = exchangeReplacementItems
-        .map((item) => {
-          const variant = [item.size, item.color].filter(Boolean).join(" · ");
-          const lineTotal = (item.unitPrice * item.quantity).toFixed(2);
-          return `  • ${item.product.name} [ID:${item.product.id}]${variant ? ` (${variant})` : ""} × ${item.quantity} — ₪${lineTotal}`;
-        })
-        .join("\n");
-
-      let exchangeNote =
-        `── ${ar ? "فاتورة تبديل" : "EXCHANGE INVOICE"} ──\n` +
-        `${ar ? "الفاتورة الأصلية" : "Original invoice"}: #${exchangeOrder.id}\n` +
-        `${ar ? "القطع المرتجعة" : "Returned items"}:\n${returnedLines}\n` +
-        `${ar ? "رصيد المرتجع" : "Return credit"}: ₪${credit.toFixed(2)}\n` +
-        `${ar ? "القطع البديلة" : "Replacement items"}:\n${replacementLines}\n` +
-        `${ar ? "إجمالي القطع البديلة" : "Replacement total"}: ₪${replacementTotal.toFixed(2)}\n`;
-      exchangeNote +=
-        diff > 0
-          ? `${ar ? "فرق السعر (يدفعه الزبون)" : "Price difference (customer pays)"}: ₪${diff.toFixed(2)}`
-          : diff < 0
-            ? `${ar ? "فرق السعر (يُرد للزبون)" : "Price difference (refund to customer)"}: ₪${Math.abs(diff).toFixed(2)}`
-            : `${ar ? "لا يوجد فرق سعر" : "No price difference"}`;
-
-      // Put every replacement into the POS cart in one state update. Exact
-      // product/size/color matches merge with an existing cart line.
-      setCart((prev) => {
-        const next = [...prev];
-        for (const replacement of exchangeReplacementItems) {
-          const idx = next.findIndex(
-            (cartItem) =>
-              cartItem.product.id === replacement.product.id &&
-              cartItem.size === replacement.size &&
-              cartItem.color === replacement.color,
-          );
-          if (idx >= 0) {
-            next[idx] = {
-              ...next[idx],
-              quantity: next[idx].quantity + replacement.quantity,
-            };
-          } else {
-            next.push({
-              product: replacement.product,
-              quantity: replacement.quantity,
-              size: replacement.size,
-              color: replacement.color,
-              unitPrice: replacement.unitPrice,
-            });
-          }
-        }
-        return next;
-      });
-      playAddToCartSound();
-
-      // Preserve any discount that was already on the cart, then add only the
-      // exchange credit actually usable against the replacement products. If
-      // replacements are cheaper, the unused part is shown as cash owed back
-      // instead of discounting unrelated products already in the cart.
-      const previousDiscountAmount = discountAmount;
-      const exchangeCreditUsed = Math.min(credit, replacementTotal);
-      setDiscountType("fixed");
-      setDiscountValue((previousDiscountAmount + exchangeCreditUsed).toFixed(2));
-      setShowDiscount(true);
-
-      toast({
-        title: ar
-          ? `✓ تم تجهيز التبديل — ${exchangeReplacementItems.reduce((s, item) => s + item.quantity, 0)} قطعة بديلة`
-          : `✓ Exchange ready — ${exchangeReplacementItems.reduce((s, item) => s + item.quantity, 0)} replacement item(s)`,
-        description:
-          diff > 0
-            ? ar
-              ? `الزبون يدفع فرق ₪${diff.toFixed(2)} عند إتمام البيع`
-              : `Customer pays ₪${diff.toFixed(2)} difference at checkout`
-            : diff < 0
-              ? ar
-                ? `أعد للزبون ₪${Math.abs(diff).toFixed(2)} نقداً`
-                : `Hand back ₪${Math.abs(diff).toFixed(2)} cash to the customer`
-              : ar
-                ? "الأسعار متساوية — لا فرق"
-                : "Same total — nothing owed",
-      });
-
-      setNote((prev) => (prev ? `${prev}\n\n${exchangeNote}` : exchangeNote));
-      setShowNote(true);
-
-      qc.invalidateQueries({ queryKey: ["/api/products"] });
-      qc.invalidateQueries({ queryKey: ["/api/pos/orders"] });
-      qc.invalidateQueries({ queryKey: ["/api/stats"] });
-      qc.invalidateQueries({ queryKey: ["/api/admin/low-stock"] });
-
-      setExchangeMode(false);
-      setExchangeOrder(null);
-      setExchangeSearch("");
-      setExchangeQtys({});
-      setExchangeOverride(false);
-      setDressOverrideItems(new Set());
-      setExchangeNewSearch("");
-      setExchangeReplacementResultsOpen(false);
-      setExchangeNewProduct(null);
-      setExchangeNewSize("");
-      setExchangeNewColor("");
-      setExchangeNewQty(1);
-      setExchangeReplacementItems([]);
-      setExchangeCategoryFilter("all");
-      setExchangeSubcategoryFilter("all");
-      setExchangeOpenSubcategoryFor(null);
-    } catch (error: any) {
-      toast({
-        title: ar ? "فشل في معالجة التبديل" : "Exchange failed",
-        description: error?.message || undefined,
-        variant: "destructive",
-      });
-    } finally {
-      setProcessingExchange(false);
-    }
-  };
+  }, [activeTab, processBarcode, exchangeMode, exchangeOrder, searchExchange, returnMode, searchReturn]);
 
   /* ── Dashboard computed ──────────────────────────────────────────── */
   // Local calendar date, not UTC (toISOString()) — see printShiftSummary
@@ -5181,11 +4439,11 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
     return !!raw && format(new Date(raw), "yyyy-MM-dd") === todayStr;
   });
   const todayRevenue = todayOrders.reduce(
-    (s: number, o: any) => s + getPosOrderTotal(o),
+    (s: number, o: any) => s + saleOf(o).kept,
     0,
   );
   const totalRevenue = posOrders.reduce(
-    (s: number, o: any) => s + getPosOrderTotal(o),
+    (s: number, o: any) => s + saleOf(o).kept,
     0,
   );
 
@@ -5193,11 +4451,11 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
   // looked up by its customer is usually not from today).
   const invoiceSearch = useMemo(() => parseInvoiceQuery(invoiceQuery), [invoiceQuery]);
   const filteredOrders = useMemo(() => {
-    if (invoiceSearch) return posOrders.filter((o: any) => posOrderMatchesQuery(o, invoiceSearch));
-    return posOrders.filter((o: any) =>
+    if (invoiceSearch) return allPosOrders.filter((o: any) => posOrderMatchesQuery(o, invoiceSearch));
+    return allPosOrders.filter((o: any) =>
       orderMatchesPosDateFilter(o, dateFilter, todayStr, customDateRange),
     );
-  }, [posOrders, dateFilter, todayStr, customDateRange, invoiceSearch]);
+  }, [allPosOrders, dateFilter, todayStr, customDateRange, invoiceSearch]);
 
   // The POS month by month: cash and card taken in the shop, and the delivery orders (paid to
   // the courier) on their own, so the three add up to the month's total. Newest month first.
@@ -5229,15 +4487,18 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
   });
 
   const posMonthlyRows = useMemo(() => {
-    const months = new Map<string, { cash: number; card: number; delivery: number; deliveryOrders: number }>();
-    for (const o of posOrders as any[]) {
+    const months = new Map<string, { cash: number; card: number; delivery: number; deliveryOrders: number; cancelled: number }>();
+    for (const o of allPosOrders as any[]) {
       const raw = o.createdAt || o.created_at;
       const when = raw ? new Date(raw) : null;
       if (!when || Number.isNaN(when.getTime())) continue;
       const key = format(when, "yyyy-MM");
-      const row = months.get(key) ?? { cash: 0, card: 0, delivery: 0, deliveryOrders: 0 };
-      if ((o.saleChannel ?? o.sale_channel) === "delivery") {
-        row.delivery += getPosOrderTotal(o);
+      const row = months.get(key) ?? { cash: 0, card: 0, delivery: 0, deliveryOrders: 0, cancelled: 0 };
+      if (isPosCancelled(o)) {
+        // Only counted, so the month tells how many invoices came back.
+        row.cancelled += 1;
+      } else if ((o.saleChannel ?? o.sale_channel) === "delivery") {
+        row.delivery += saleOf(o).kept;
         row.deliveryOrders += 1;
       } else {
         const paid = getPosOrderPaymentSplit(o);
@@ -5250,7 +4511,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
       .sort((a, b) => (a[0] < b[0] ? 1 : -1))
       .slice(0, 12)
       .map(([month, row]) => ({ month, ...row, total: row.cash + row.card + row.delivery }));
-  }, [posOrders]);
+  }, [allPosOrders]);
 
   /* ── Shoes vs. everything-else classification ────────────────────────
      The shop runs two separate cash registers — one for shoes, one for
@@ -5310,8 +4571,8 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
   const [monthsScope, setMonthsScope] = useState<"all" | "shoes" | "other">("all");
   const posMonthlyShownRows = useMemo(() => {
     if (monthsScope === "all") return posMonthlyRows;
-    const months = new Map<string, { cash: number; card: number; delivery: number; deliveryOrders: number }>();
-    for (const o of posOrders as any[]) {
+    const months = new Map<string, { cash: number; card: number; delivery: number; deliveryOrders: number; cancelled: number }>();
+    for (const o of allPosOrders as any[]) {
       const hasShoes = orderHasShoeItems(o, shoeCategoryIds, productCategoryById);
       // an invoice with no pieces listed goes with "other", the same place its money goes
       const inScope = monthsScope === "shoes" ? hasShoes : !hasShoes || orderHasNonShoeItems(o, shoeCategoryIds, productCategoryById);
@@ -5320,14 +4581,16 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
       const when = raw ? new Date(raw) : null;
       if (!when || Number.isNaN(when.getTime())) continue;
       const key = format(when, "yyyy-MM");
-      const row = months.get(key) ?? { cash: 0, card: 0, delivery: 0, deliveryOrders: 0 };
+      const row = months.get(key) ?? { cash: 0, card: 0, delivery: 0, deliveryOrders: 0, cancelled: 0 };
       const amount = getPosOrderScopedRevenue(o, monthsScope, shoeCategoryIds, productCategoryById);
-      if ((o.saleChannel ?? o.sale_channel) === "delivery") {
+      if (isPosCancelled(o)) {
+        row.cancelled += 1;
+      } else if ((o.saleChannel ?? o.sale_channel) === "delivery") {
         row.delivery += amount;
         row.deliveryOrders += 1;
       } else {
         const paid = getPosOrderPaymentSplit(o);
-        const share = amount / Math.max(getPosOrderTotal(o), 0.01);
+        const share = amount / Math.max(saleOf(o).kept, 0.01);
         row.cash += paid.cash * share;
         row.card += paid.card * share;
       }
@@ -5335,22 +4598,16 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
     }
     // the same months as the full table, so a month with nothing in this register shows zeros
     return posMonthlyRows.map((m) => {
-      const row = months.get(m.month) ?? { cash: 0, card: 0, delivery: 0, deliveryOrders: 0 };
+      const row = months.get(m.month) ?? { cash: 0, card: 0, delivery: 0, deliveryOrders: 0, cancelled: 0 };
       return { month: m.month, ...row, total: row.cash + row.card + row.delivery };
     });
-  }, [monthsScope, posMonthlyRows, posOrders, shoeCategoryIds, productCategoryById]);
+  }, [monthsScope, posMonthlyRows, allPosOrders, shoeCategoryIds, productCategoryById]);
   const posMonthlyProfit =
     monthsScope === "shoes" ? posProfit?.monthlyShoes : monthsScope === "other" ? posProfit?.monthlyOther : posProfit?.monthly;
 
-  const [allPaymentFilter, setAllPaymentFilter] = useState<
-    "all" | "cash" | "card" | "split" | "delivery"
-  >("all");
-  const [shoesPaymentFilter, setShoesPaymentFilter] = useState<
-    "all" | "cash" | "card" | "split" | "delivery"
-  >("all");
-  const [otherPaymentFilter, setOtherPaymentFilter] = useState<
-    "all" | "cash" | "card" | "split" | "delivery"
-  >("all");
+  const [allPaymentFilter, setAllPaymentFilter] = useState<PosPaymentFilter>("all");
+  const [shoesPaymentFilter, setShoesPaymentFilter] = useState<PosPaymentFilter>("all");
+  const [otherPaymentFilter, setOtherPaymentFilter] = useState<PosPaymentFilter>("all");
   // Which per-register invoices the admin is currently looking at — the
   // shoes and "everything else" registers now share one list, switched
   // via the two icon tabs instead of always showing both stacked.
@@ -5367,7 +4624,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
       todayOrders.forEach((o: any) => {
         const h = new Date(o.created_at || o.createdAt || "").getHours();
         if (!Number.isInteger(h) || h < 0 || h > 23) return; // guard NaN
-        hours[h].revenue += getPosOrderTotal(o);
+        hours[h].revenue += saleOf(o).kept;
       });
       return hours
         .filter((h) => h.revenue > 0 || true)
@@ -5383,7 +4640,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
         const raw = o.created_at || o.createdAt;
         if (!raw) return;
         const ds = format(new Date(raw), "yyyy-MM-dd");
-        if (ds in days) days[ds] += getPosOrderTotal(o);
+        if (ds in days) days[ds] += saleOf(o).kept;
       });
       return Object.entries(days).map(([date, revenue]) => ({
         label: format(new Date(date), "MM-dd"),
@@ -5420,6 +4677,12 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
 
   /* ══════════════════════════════════════════════════════════════════ */
   cardActionsRef.current = { open: (p) => openPicker(p), barcode: printProductBarcode };
+
+  // The returns window lists the latest deliveries: they print no receipt, so there is no number to scan.
+  const returnableDeliveries = useMemo(
+    () => (returnMode ? posOrders.filter((o: any) => isDeliverySale(o) && !hasExchangeInvoice(o)).slice(0, 40) : []),
+    [returnMode, posOrders],
+  );
 
   return (
     <AdminLayout fullscreen={posFullscreen}>
@@ -5575,43 +4838,9 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
         </div>
       </div>
 
-      {/* ── Completed order banner ─────────────────────────────────── */}
       {/* Offline mode lives on the POS page only: connection banner + saved-sales panel */}
       <ConnectionBanner />
       <OfflineSyncPanel />
-      {completedOrder && (
-        <div className="mb-4 border border-green-300 dark:border-green-700 bg-green-50 dark:bg-green-950/30 px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
-          <div>
-            <span className="font-semibold text-green-800 dark:text-green-200 text-sm">
-              {ar
-                ? <><span>{completedOrder.isDelivery ? "✓ تم تسجيل طلب التوصيل — فاتورة " : "✓ تم البيع — فاتورة "}</span><span className="ltr-num">{completedOrder.offlineNumber ?? `#${completedOrder.id}`}</span></>
-                : <><span>✓ Sale done — Invoice </span><span className="ltr-num">{completedOrder.offlineNumber ?? `#${completedOrder.id}`}</span></>}
-            </span>
-            <span className="text-green-700 dark:text-green-300 text-sm ms-3 ltr-num">
-              ₪{completedOrder.total.toFixed(2)}
-              {completedOrder.paymentMethod === "cash" &&
-                completedOrder.cashReceived > 0 &&
-                ` · ${ar ? "الباقي" : "Change"}: ₪${completedOrder.change.toFixed(2)}`}
-            </span>
-          </div>
-          <div className="flex gap-2">
-            <button
-              onClick={() => triggerPrint(completedOrder)}
-              className="flex items-center gap-1.5 text-xs px-3 py-1.5 border border-green-400 text-green-700 hover:bg-green-100 dark:hover:bg-green-900 transition-colors"
-            >
-              <Printer className="w-3.5 h-3.5" />{" "}
-              {ar ? "إعادة طباعة" : "Reprint"}
-            </button>
-            <button
-              onClick={() => setCompletedOrder(null)}
-              className="text-green-600 hover:text-green-900 px-1"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* ── Held carts banner ─────────────────────────────────────── */}
       {heldCarts.length > 0 && activeTab === "pos" && (
         <div className="mb-3 border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/20 px-4 py-2.5 flex items-center gap-3 flex-wrap">
@@ -5667,24 +4896,8 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
               {ar ? "تصدير Excel" : "Export Excel"}
             </button>
             <button
-              onClick={async () => {
-                // Bug fix: printShiftSummary() used to run right after this
-                // await with no arguments, which meant it read `posOrders`
-                // from this render's closure — still the pre-refetch data,
-                // since the component hadn't re-rendered with the fresh
-                // query result yet. Passing the resolved data straight in
-                // guarantees the printed summary reflects what refetch()
-                // just pulled from the server.
-                let fresh: any[] | undefined;
-                try {
-                  const result = await refetchOrders();
-                  fresh = result.data;
-                } catch {
-                  // Even if refreshing fails, still print with whatever
-                  // orders are already cached rather than doing nothing.
-                }
-                printShiftSummary("all", fresh);
-              }}
+              onClick={() => void printDay("all")}
+              disabled={printingDay}
               className="flex items-center gap-2 px-4 py-2 border border-border hover:bg-muted text-sm font-medium transition-colors"
               data-testid="button-shift-summary"
             >
@@ -5692,17 +4905,8 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
               {ar ? "ملخص اليوم" : "Today's Summary"}
             </button>
             <button
-              onClick={async () => {
-                let fresh: any[] | undefined;
-                try {
-                  const result = await refetchOrders();
-                  fresh = result.data;
-                } catch {
-                  // Even if refreshing fails, still print with whatever
-                  // orders are already cached rather than doing nothing.
-                }
-                printShiftSummary("shoes", fresh);
-              }}
+              onClick={() => void printDay("shoes")}
+              disabled={printingDay}
               className="flex items-center justify-center w-10 h-10 border border-border hover:bg-muted text-lg transition-colors"
               title={ar ? "ملخص اليوم — الأحذية" : "Today's Summary — Shoes"}
               data-testid="button-shift-summary-shoes"
@@ -5710,17 +4914,8 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
               👟
             </button>
             <button
-              onClick={async () => {
-                let fresh: any[] | undefined;
-                try {
-                  const result = await refetchOrders();
-                  fresh = result.data;
-                } catch {
-                  // Even if refreshing fails, still print with whatever
-                  // orders are already cached rather than doing nothing.
-                }
-                printShiftSummary("other", fresh);
-              }}
+              onClick={() => void printDay("other")}
+              disabled={printingDay}
               className="flex items-center justify-center w-10 h-10 border border-border hover:bg-muted text-lg transition-colors"
               title={ar ? "ملخص اليوم — باقي الأقسام" : "Today's Summary — Other Sections"}
               data-testid="button-shift-summary-other"
@@ -5944,6 +5139,11 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                           <span className="ms-2 text-xs text-muted-foreground">
                             {m.deliveryOrders} {ar ? "طلب" : m.deliveryOrders === 1 ? "order" : "orders"}
                           </span>
+                          {m.cancelled > 0 && (
+                            <span className="ms-1.5 text-xs font-medium text-red-600 dark:text-red-400 max-md:ms-0 max-md:mt-0.5 max-md:block" data-testid={`text-pos-month-cancelled-${m.month}`}>
+                              <span className="max-md:hidden">· </span>{m.cancelled} {ar ? "رجعت" : "came back"}
+                            </span>
+                          )}
                         </td>
                         <td className="py-2.5 px-4 text-end font-bold whitespace-nowrap"><span className="ltr-num">₪{m.total.toFixed(2)}</span></td>
                         <td className="py-2.5 px-4 text-end whitespace-nowrap font-bold text-emerald-700 dark:text-emerald-300" data-testid={`text-pos-month-profit-${m.month}`}>
@@ -6373,9 +5573,6 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                       setCart([]);
                       setDiscountValue("");
                       setNote("");
-                      setPaymentMethod(null);
-                      setCashReceived("");
-                      setCardReceived("");
                     }}
                     className="w-7 h-7 flex items-center justify-center rounded-lg border border-white/20 text-white/70 hover:text-red-400 hover:border-red-400/40 hover:bg-red-500/10 transition-colors"
                     data-testid="button-clear-cart"
@@ -6402,6 +5599,31 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                       ? "انقر على منتج أو امسح الباركود"
                       : "Click a product or scan a barcode"}
                   </p>
+                  {completedOrder && (
+                    <div className="mt-8 w-full max-w-xs rounded-2xl border border-border p-3.5 text-foreground" data-testid="pos-last-sale">
+                      <div className="flex items-baseline justify-between gap-2 text-sm">
+                        <span className="font-semibold text-muted-foreground">{completedOrder.isDelivery ? (ar ? "آخر طلب توصيل" : "Last delivery") : ar ? "آخر بيعة" : "Last sale"} <span className="ltr-num">{completedOrder.offlineNumber ?? `#${completedOrder.id}`}</span></span>
+                        <span className="font-bold ltr-num">₪{completedOrder.total.toFixed(2)}</span>
+                      </div>
+                      {completedOrder.change > 0 && (
+                        <div className="mt-1.5 flex items-baseline justify-between gap-2 text-sm">
+                          <span className="text-muted-foreground">{ar ? "الباقي للزبونة" : "Change"}</span>
+                          <span className="font-bold text-green-700 ltr-num dark:text-green-400" data-testid="last-sale-change">₪{completedOrder.change.toFixed(2)}</span>
+                        </div>
+                      )}
+                      {!completedOrder.isDelivery && (
+                        <button
+                          type="button"
+                          onClick={() => triggerPrint(completedOrder)}
+                          className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-border text-sm font-semibold transition-colors hover:bg-muted"
+                          data-testid="button-last-sale-print"
+                        >
+                          <Printer className="h-4 w-4" />
+                          {ar ? "طباعة الفاتورة" : "Print the receipt"}
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="divide-y divide-border/60">
@@ -6648,9 +5870,6 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                   <button
                     onClick={() => {
                       setIsDelivery((v) => !v);
-                      setPaymentMethod(null);
-                      setCashReceived("");
-                      setCardReceived("");
                     }}
                     aria-pressed={isDelivery}
                     title={ar ? "بيع عن طريق الصفحة مع توصيل" : "Sold through the page, sent by delivery"}
@@ -6741,139 +5960,11 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                   </div>
                 </div>
 
-                {/* Cash input */}
-                {paymentMethod === "cash" && (
-                  <div className="space-y-3 rounded-xl border-2 border-border p-3 bg-background">
-                    <label className="text-sm font-semibold text-muted-foreground uppercase tracking-wider">
-                      {ar ? "المبلغ المستلم" : "Cash Received"}
-                    </label>
-                    <div className="grid grid-cols-4 gap-2">
-                      {[20, 50, 100, 200].map((v) => (
-                        <button
-                          key={v}
-                          onClick={() =>
-                            setCashReceived((prev) => {
-                              const current = parseFloat(prev) || 0;
-                              return String(
-                                Math.round((current + v) * 100) / 100,
-                              );
-                            })
-                          }
-                          className="h-12 text-sm font-bold border-2 rounded-xl transition-colors active:scale-95 border-border hover:bg-muted"
-                        >
-                          <span className="ltr-num">₪{v}</span>
-                        </button>
-                      ))}
-                    </div>
-                    <Input
-                      ref={cashRef}
-                      value={cashReceived}
-                      onChange={(e) =>
-                        setCashReceived(
-                          e.target.value.replace(/[^0-9.]/g, ""),
-                        )
-                      }
-                      onFocus={(e) => e.target.select()}
-                      type="text"
-                      inputMode="decimal"
-                      autoFocus
-                      min="0"
-                      placeholder={ar ? "أدخل المبلغ..." : "Enter amount..."}
-                      className="h-13 text-lg font-mono rounded-xl border-2"
-                      data-testid="input-cash-received"
-                    />
-                    {cashAmt > 0 && cashAmt < cartTotal && (
-                      <div className="flex justify-between items-center bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 px-3 py-2.5 rounded-lg">
-                        <span className="text-xs font-semibold text-red-700 dark:text-red-300">
-                          {ar ? "المبلغ غير كافٍ" : "Insufficient"}
-                        </span>
-                        <span className="text-sm font-bold text-red-600 dark:text-red-400 ltr-num">
-                          {ar
-                            ? `ينقص ₪${(cartTotal - cashAmt).toFixed(2)}`
-                            : `-₪${(cartTotal - cashAmt).toFixed(2)}`}
-                        </span>
-                      </div>
-                    )}
-                    {cashAmt >= cartTotal && cashAmt > 0 && (
-                      <div className="flex justify-between items-center bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-800 px-3 py-2.5 rounded-lg">
-                        <span className="text-xs font-semibold text-green-700 dark:text-green-300">
-                          {ar ? "الباقي للزبون" : "Change"}
-                        </span>
-                        <span className="text-lg font-bold text-green-600 dark:text-green-400 ltr-num">
-                          ₪{changeAmount.toFixed(2)}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* Split payment input */}
-                {paymentMethod === "split" && (
-                  <div className="space-y-2.5 rounded-xl border border-border p-3 bg-background">
-                    <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                      {ar ? "تقسيم الدفع" : "Split Payment"}
-                    </label>
-                    <div className="flex gap-2">
-                      <div className="flex-1">
-                        <label className="text-[10px] text-muted-foreground flex items-center gap-1 mb-1.5 font-medium">
-                          <Banknote className="w-3 h-3" />
-                          {ar ? "نقدي" : "Cash"}
-                        </label>
-                        <Input
-                          ref={cashRef}
-                          value={cashReceived}
-                          onChange={(e) => {
-                            setCashReceived(e.target.value);
-                            setCardReceived(
-                              (
-                                cartTotal - (parseFloat(e.target.value) || 0)
-                              ).toFixed(2),
-                            );
-                          }}
-                          type="number"
-                          min="0"
-                          placeholder="₪0"
-                          className="h-9 text-sm rounded-lg"
-                          data-testid="input-split-cash"
-                        />
-                      </div>
-                      <div className="flex-1">
-                        <label className="text-[10px] text-muted-foreground flex items-center gap-1 mb-1.5 font-medium">
-                          <CreditCard className="w-3 h-3" />
-                          {ar ? "بطاقة" : "Card"}
-                        </label>
-                        <Input
-                          ref={cardRef}
-                          value={cardReceived}
-                          onChange={(e) => setCardReceived(e.target.value)}
-                          type="number"
-                          min="0"
-                          placeholder="₪0"
-                          className="h-9 text-sm rounded-lg"
-                          data-testid="input-split-card"
-                        />
-                      </div>
-                    </div>
-                    {Math.abs(splitTotal - cartTotal) < 0.01 &&
-                    splitTotal > 0 ? (
-                      <div className="text-xs text-green-600 font-semibold text-center bg-green-50 dark:bg-green-950/20 rounded-lg py-1.5">
-                        ✓ {ar ? "مجموع الدفع صحيح" : "Amounts match"}
-                      </div>
-                    ) : splitTotal > 0 ? (
-                      <div className="text-xs text-orange-500 font-semibold text-center bg-orange-50 dark:bg-orange-950/20 rounded-lg py-1.5">
-                        {ar
-                          ? `الفرق: ₪${Math.abs(splitTotal - cartTotal).toFixed(2)}`
-                          : `Difference: ₪${Math.abs(splitTotal - cartTotal).toFixed(2)}`}
-                      </div>
-                    ) : null}
-                  </div>
-                )}
-
                 {/* Payment buttons */}
                 {isDelivery ? (
                   <div className="space-y-2 pt-1">
                     <button
-                      onClick={completeSale}
+                      onClick={() => void completeSale()}
                       disabled={completing}
                       className="w-full h-16 bg-foreground text-background hover:bg-foreground/90 disabled:opacity-40 disabled:cursor-not-allowed font-bold text-lg flex items-center justify-center gap-2 rounded-xl transition-all active:scale-[0.99]"
                       data-testid="button-confirm-delivery"
@@ -6885,23 +5976,20 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                       {ar ? "بدون إدخال مبلغ وبدون طباعة فاتورة. المخزون يُخصم مباشرة." : "No amount to enter and no receipt printed. Stock is taken off right away."}
                     </p>
                   </div>
-                ) : paymentMethod === null ? (
-                  <div className="space-y-2 pt-1">
+                ) : (
+                  <div className="space-y-2">
                     <div className="grid grid-cols-2 gap-2">
                       <button
-                        onClick={() => {
-                          setPaymentMethod("cash");
-                          setTimeout(() => cashRef.current?.focus(), 100);
-                        }}
-                        className="flex items-center justify-center gap-2 h-16 bg-foreground text-background hover:bg-foreground/90 transition-all font-bold text-base rounded-2xl shadow-sm active:scale-95"
+                        onClick={() => setPaying("cash")}
+                        className="flex items-center justify-center gap-2 h-14 xl:h-16 bg-foreground text-background hover:bg-foreground/90 transition-all font-bold text-base rounded-2xl shadow-sm active:scale-95"
                         data-testid="button-pay-cash"
                       >
                         <Banknote className="w-6 h-6" />
                         {ar ? "نقدي" : "Cash"}
                       </button>
                       <button
-                        onClick={() => setPaymentMethod("card")}
-                        className="flex items-center justify-center gap-2 h-16 border-2 border-foreground hover:bg-muted transition-all font-bold text-base rounded-2xl active:scale-95"
+                        onClick={() => setPaying("card")}
+                        className="flex items-center justify-center gap-2 h-14 xl:h-16 border-2 border-foreground hover:bg-muted transition-all font-bold text-base rounded-2xl active:scale-95"
                         data-testid="button-pay-card"
                       >
                         <CreditCard className="w-6 h-6" />
@@ -6909,50 +5997,12 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                       </button>
                     </div>
                     <button
-                      onClick={() => {
-                        setPaymentMethod("split");
-                        setCashReceived("");
-                        setCardReceived("");
-                        setTimeout(() => cashRef.current?.focus(), 100);
-                      }}
-                      className="w-full flex items-center justify-center gap-2 h-12 border-2 border-border hover:bg-muted text-sm font-semibold text-muted-foreground transition-colors rounded-2xl active:scale-95"
+                      onClick={() => setPaying("split")}
+                      className="w-full flex items-center justify-center gap-2 h-11 border-2 border-border hover:bg-muted text-sm font-semibold text-muted-foreground transition-colors rounded-2xl active:scale-95"
                       data-testid="button-pay-split"
                     >
                       <Split className="w-5 h-5" />
                       {ar ? "دفع مختلط (نقدي + بطاقة)" : "Split (Cash + Card)"}
-                    </button>
-                  </div>
-                ) : (
-                  <div className="space-y-2 pt-1">
-                    <button
-                      onClick={completeSale}
-                      disabled={
-                        completing ||
-                        (paymentMethod === "cash" && cashAmt < cartTotal) ||
-                        (paymentMethod === "split" &&
-                          Math.abs(splitTotal - cartTotal) > 0.01)
-                      }
-                      className="w-full h-16 bg-foreground text-background hover:bg-foreground/90 disabled:opacity-40 disabled:cursor-not-allowed font-bold text-lg flex items-center justify-center gap-3 transition-all rounded-2xl shadow-sm active:scale-95"
-                      data-testid="button-confirm-sale"
-                    >
-                      {completing ? (
-                        <RefreshCw className="w-5 h-5 animate-spin" />
-                      ) : (
-                        <Check className="w-6 h-6" />
-                      )}
-                      {ar ? "تأكيد البيع" : "Confirm Sale"}
-                    </button>
-                    <button
-                      onClick={() => {
-                        setPaymentMethod(null);
-                        setCashReceived("");
-                        setCardReceived("");
-                      }}
-                      className="w-full h-12 border-2 border-border hover:bg-muted text-sm font-semibold text-muted-foreground transition-colors flex items-center justify-center gap-2 rounded-2xl active:scale-95"
-                      data-testid="button-cancel-payment"
-                    >
-                      <X className="w-5 h-5" />
-                      {ar ? "إلغاء" : "Cancel"}
                     </button>
                   </div>
                 )}
@@ -6961,6 +6011,20 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
           </div>
         </div>
       )}
+
+      {/* ── Taking the money, and what to hand back ──────────────────── */}
+      {paying && cart.length > 0 && !isDelivery && (
+        <PayWindow
+          due={cartTotal}
+          title={ar ? "المطلوب من الزبونة" : "To pay"}
+          start={paying}
+          busy={completing}
+          ar={ar}
+          onPay={(payment) => void completeSale(payment)}
+          onClose={() => setPaying(null)}
+        />
+      )}
+      {done && <MoneyDone key={done.id} done={done} ar={ar} onClose={() => setDone(null)} />}
 
       {/* ── Product Picker Modal ─────────────────────────────────────── */}
       {pickerProduct && (
@@ -6972,12 +6036,12 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
           }}
         >
           <div
-            className="bg-background w-full sm:max-w-lg shadow-2xl rounded-t-3xl sm:rounded-3xl overflow-hidden"
+            className="flex max-h-[94dvh] w-full flex-col overflow-hidden rounded-t-3xl bg-background shadow-2xl sm:max-w-lg sm:rounded-3xl"
             onClick={(e) => e.stopPropagation()}
             data-testid="pos-product-picker"
           >
             {/* Header */}
-            <div className="flex items-start gap-4 p-5 border-b border-border">
+            <div className="flex shrink-0 items-start gap-4 border-b border-border p-5">
               <div className="w-24 h-28 bg-muted overflow-hidden flex-shrink-0 rounded-2xl shadow-sm">
                 <img
                   src={getProductImage(pickerProduct, pickerColor)}
@@ -7036,7 +6100,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
               </button>
             </div>
 
-            <div className="p-5 space-y-5">
+            <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-5">
               {/* Color */}
               {((pickerProduct.colorVariants as ColorVariant[] | undefined) || []).length > 1 && (
                 <div>
@@ -7223,7 +6287,10 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                 </div>
               )}
 
-              {/* Confirm button */}
+            </div>
+
+            {/* Confirm button: always in sight */}
+            <div className="shrink-0 border-t border-border p-4">
               <button
                 onClick={confirmPicker}
                 disabled={pickerAvail <= 0 || (pickerSizes.length > 0 && !pickerSize)}
@@ -7278,11 +6345,11 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
           onClick={() => setExpandedOrder(null)}
         >
           <div
-            className="bg-background border border-border w-full max-w-md shadow-2xl rounded-2xl overflow-hidden"
+            className="flex max-h-[94dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-2xl"
             onClick={(e) => e.stopPropagation()}
             data-testid="pos-order-detail-modal"
           >
-            <div className="relative px-5 py-4 border-b border-border bg-muted/30">
+            <div className="relative max-h-[46dvh] shrink-0 overflow-y-auto border-b border-border bg-muted/30 px-5 py-4">
               <div className="pe-10">
                 <h3 className="font-bold text-base flex items-center gap-2">
                   <Receipt className="w-4 h-4" />
@@ -7298,6 +6365,17 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                       {ar ? "فاتورة تبديل" : "Exchange invoice"}
                     </span>
                   )}
+                  {isDeliverySale(expandedOrder) && (
+                    <span className="flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800 dark:bg-amber-950 dark:text-amber-300" data-testid="badge-delivery-detail">
+                      <Truck className="w-3 h-3" />
+                      {ar ? "توصيل" : "Delivery"}
+                    </span>
+                  )}
+                  {isPosCancelled(expandedOrder) && (
+                    <span className="rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-bold text-red-700 dark:bg-red-950 dark:text-red-300" data-testid="badge-cancelled-detail">
+                      {isDeliverySale(expandedOrder) ? (ar ? "ملغي" : "Cancelled") : ar ? "رجعت كلها" : "Returned"}
+                    </span>
+                  )}
                 </h3>
                 {getPosOrderCashierName(expandedOrder) && (
                   <p className="text-xs text-muted-foreground mt-1" data-testid="text-cashier-detail">
@@ -7307,9 +6385,9 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                 )}
                 <p className="text-xs text-muted-foreground mt-0.5 flex items-center gap-1.5">
                   <Clock className="w-3 h-3" />
-                  {format(new Date(expandedOrder.created_at || expandedOrder.createdAt || Date.now()), "yyyy-MM-dd · hh:mm a")}
-                  <span className="mx-1">·</span>
-                  {(() => {
+                  <span className="ltr-num">{format(new Date(expandedOrder.created_at || expandedOrder.createdAt || Date.now()), "yyyy-MM-dd · hh:mm a")}</span>
+                  {!isPosCancelled(expandedOrder) && <span className="mx-1 hidden sm:inline">·</span>}
+                  {!isPosCancelled(expandedOrder) && (() => {
                     const method =
                       expandedOrder.payment_method || expandedOrder.paymentMethod || "cash";
                     const isUpdating =
@@ -7607,8 +6685,8 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="max-h-[420px] overflow-y-auto">
-              {/* (A delivery sale is saved as it was before: no area to fill in.) */}
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+              <PieceReturnNote order={expandedOrder} products={products as unknown as Product[]} ar={ar} onDone={showChangedInvoice} />
               {Array.isArray(expandedOrder.exchangeHistory) && expandedOrder.exchangeHistory.length > 0 && (
                 <div className="m-4 mb-2 rounded-xl border border-amber-200 bg-amber-50/60 dark:bg-amber-950/15 p-2.5" data-testid="invoice-exchange-history-detail">
                   <div className="flex items-center justify-between gap-2 mb-2">
@@ -7789,7 +6867,8 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                             ₪{(parseFloat(item.price || 0) * (item.quantity || 1)).toFixed(2)}
                           </p>
                           {isAdmin &&
-                            (expandedOrder.saleChannel ?? expandedOrder.sale_channel) === "delivery" &&
+                            isDeliverySale(expandedOrder) &&
+                            !isPosCancelled(expandedOrder) &&
                             Number.isInteger(Number(expandedOrder.id)) && (
                               <button
                                 type="button"
@@ -7810,9 +6889,9 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
               )}
               {renderSwapHistory(expandedOrder.swapHistory, "m-4 mt-3", "invoice-swap-history-detail")}
             </div>
-            <div className="border-t border-border px-5 py-4 bg-muted/20 flex items-center justify-between gap-3 flex-wrap">
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-border bg-muted/20 px-5 py-4">
               <div>
-                {getPosOrderDiscount(expandedOrder) > 0 && (
+                {getPosOrderDiscount(expandedOrder) > 0 && !isPosCancelled(expandedOrder) && (
                   <div className="flex items-center gap-3 text-sm text-muted-foreground mb-1">
                     <span>
                       {ar ? "المجموع الفرعي" : "Subtotal"}:{" "}
@@ -7829,30 +6908,51 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                   </div>
                 )}
                 <span className="text-sm text-muted-foreground">
-                  {ar ? "إجمالي الفاتورة" : "Invoice Total"}
+                  {isPosCancelled(expandedOrder) ? (ar ? "كان إجماليها" : "Its total was") : ar ? "إجمالي الفاتورة" : "Invoice Total"}
                 </span>
-                <div className="text-xl font-bold ltr-num">
-                  ₪{getPosOrderTotal(expandedOrder).toFixed(2)}
+                <div className={`mx-2 text-xl font-bold ltr-num ${isPosCancelled(expandedOrder) ? "text-muted-foreground line-through" : ""}`}>
+                  ₪{(isPosCancelled(expandedOrder) ? getPosOrderTotal(expandedOrder) : getPosOrderTotal(expandedOrder) - saleOf(expandedOrder).lines.reduce((s, l) => s + l.returned * l.paid, 0)).toFixed(2)}
                 </div>
               </div>
               <div className="flex items-center gap-2">
-                <button
+                {!isPosCancelled(expandedOrder) && <button
                   onClick={() => reprintOrder(expandedOrder)}
-                  className="flex items-center gap-1.5 text-xs px-3 py-2 rounded-lg border border-border hover:bg-muted transition-colors font-medium"
+                  className="flex h-10 items-center gap-1.5 text-xs px-3 rounded-lg border border-border hover:bg-muted transition-colors font-medium"
                   data-testid="button-reprint-order-detail"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   {ar ? "إعادة طباعة" : "Reprint"}
-                </button>
+                </button>}
                 <button
                   onClick={() => setDeleteOrderConfirm(expandedOrder)}
-                  className="flex items-center gap-1.5 text-xs px-3 py-2 rounded-lg border border-red-300 text-red-600 hover:bg-red-50 dark:border-red-800 dark:hover:bg-red-950/30 transition-colors font-medium"
+                  className="flex h-10 items-center gap-1.5 text-xs px-3 rounded-lg border border-red-300 text-red-600 hover:bg-red-50 dark:border-red-800 dark:hover:bg-red-950/30 transition-colors font-medium"
                   data-testid="button-delete-order-detail"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   {ar ? "حذف" : "Delete"}
                 </button>
+                {isAdmin && !isDeliverySale(expandedOrder) && !isPosCancelled(expandedOrder) && !hasExchangeInvoice(expandedOrder) && (
+                  <button
+                    onClick={() => setPieceReturn(expandedOrder)}
+                    className="flex h-10 items-center gap-1.5 rounded-lg bg-orange-600 px-3 text-xs font-bold text-white transition-colors hover:bg-orange-700"
+                    data-testid="button-return-order-detail"
+                  >
+                    <Undo2 className="w-3.5 h-3.5" />
+                    {ar ? "مرتجع" : "Return"}
+                  </button>
+                )}
               </div>
+              {isAdmin && isDeliverySale(expandedOrder) && !isPosCancelled(expandedOrder) && !hasExchangeInvoice(expandedOrder) && (
+                <button
+                  type="button"
+                  onClick={() => setPieceReturn(expandedOrder)}
+                  className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-orange-600 px-4 text-[15px] font-bold text-white transition-colors hover:bg-orange-700"
+                  data-testid="button-delivery-came-back"
+                >
+                  <Undo2 className="h-[18px] w-[18px]" />
+                  {ar ? "الطلب رجع — إلغاء" : "It came back — cancel it"}
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -7869,31 +6969,40 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
           keyboardOpen={!!oskTarget}
           override={!!swapTarget.override}
           onClose={() => setSwapTarget(null)}
-          onSwapped={(updated: any) => {
+          onSwapped={(updated: any, money) => {
             setSwapTarget(null);
             // The exchange window shows the changed invoice too (it was swapped from there).
-            setExchangeOrder((prev: any) =>
-              prev && prev.id === updated.id
-                ? { ...prev, ...updated, total_amount: updated.totalAmount, created_at: prev.created_at ?? updated.createdAt }
-                : prev,
-            );
-            // Show the changed invoice straight away (both key styles the lists read).
-            setExpandedOrder((prev: any) =>
-              prev && prev.id === updated.id
-                ? {
-                    ...prev,
-                    ...updated,
-                    total_amount: updated.totalAmount,
-                    subtotal_amount: updated.subtotalAmount,
-                    cash_amount: updated.cashAmount,
-                    card_amount: updated.cardAmount,
-                  }
-                : prev,
-            );
-            qc.invalidateQueries({ queryKey: ["/api/products"] });
-            qc.invalidateQueries({ queryKey: ["/api/pos/orders"] });
-            qc.invalidateQueries({ queryKey: ["/api/stats"] });
-            qc.invalidateQueries({ queryKey: ["/api/admin/low-stock"] });
+            const fromExchange = exchangeOrder?.id === updated.id;
+            const changed = { ...swapTarget.order, ...updated, total_amount: updated.totalAmount, created_at: swapTarget.order.created_at ?? updated.createdAt };
+            if (fromExchange) setExchangeOrder(changed);
+            showChangedInvoice(updated);
+            if (!money) return;
+            setDone({
+              id: Date.now(),
+              title: ar ? "تم التبديل" : "Swapped",
+              number: `#${updated.id}`,
+              ...money,
+              onPrint: () => reprintOrder(changed),
+              // The exchange window closes with it, unless she has another piece to swap.
+              more: fromExchange && updated.items.reduce((n: number, it: any) => n + (Number(it.quantity) || 1), 0) > 1 ? { label: ar ? "قطعة ثانية" : "Another", onClick: () => {} } : undefined,
+              after: fromExchange ? closeExchange : undefined,
+            });
+          }}
+        />
+      )}
+
+      {/* ── Pieces that came back: a delivery, or a return at the shop ── */}
+      {pieceReturn && (
+        <PieceReturnDialog
+          key={pieceReturn.id}
+          order={pieceReturn}
+          products={products as unknown as Product[]}
+          ar={ar}
+          onClose={() => setPieceReturn(null)}
+          onDone={(updated: any, money) => {
+            setPieceReturn(null);
+            showChangedInvoice(updated);
+            if (money) setDone({ id: Date.now(), title: ar ? "تم الترجيع" : "Returned", number: `#${updated.id}`, ...money });
           }}
         />
       )}
@@ -7902,23 +7011,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
       {exchangeMode && (
         <div
           className={`fixed inset-0 z-50 flex ${oskTarget ? "items-start pt-4" : "items-center"} justify-center bg-black/60 p-4 transition-[padding-top] duration-200`}
-          onClick={() => {
-            setExchangeMode(false);
-            setExchangeOrder(null);
-            setExchangeSearch("");
-            setExchangeOverride(false);
-            setDressOverrideItems(new Set());
-            setExchangeNewSearch("");
-            setExchangeReplacementResultsOpen(false);
-            setExchangeNewProduct(null);
-            setExchangeNewSize("");
-            setExchangeNewColor("");
-            setExchangeNewQty(1);
-            setExchangeReplacementItems([]);
-            setExchangeCategoryFilter("all");
-            setExchangeSubcategoryFilter("all");
-            setExchangeOpenSubcategoryFor(null);
-          }}
+          onClick={closeExchange}
         >
           <div
             className={`bg-background border border-border w-full max-w-3xl shadow-2xl rounded-xl overflow-hidden ${oskTarget ? "max-h-[52vh]" : "max-h-[92vh]"} flex flex-col transition-[max-height] duration-200`}
@@ -7932,24 +7025,9 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                 {ar ? "تبديل المنتجات" : "Exchange Products"}
               </h3>
               <button
-                onClick={() => {
-                  setExchangeMode(false);
-                  setExchangeOrder(null);
-                  setExchangeSearch("");
-                  setExchangeOverride(false);
-                  setDressOverrideItems(new Set());
-                  setExchangeNewSearch("");
-                  setExchangeReplacementResultsOpen(false);
-                  setExchangeNewProduct(null);
-                  setExchangeNewSize("");
-                  setExchangeNewColor("");
-                  setExchangeNewQty(1);
-                  setExchangeReplacementItems([]);
-                  setExchangeCategoryFilter("all");
-                  setExchangeSubcategoryFilter("all");
-                  setExchangeOpenSubcategoryFor(null);
-                }}
-                className="text-muted-foreground hover:text-foreground"
+                onClick={closeExchange}
+                className="-m-2.5 p-2.5 text-muted-foreground hover:text-foreground"
+                aria-label={ar ? "إغلاق" : "Close"}
               >
                 <X className="w-5 h-5" />
               </button>
@@ -7972,37 +7050,17 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                   ref={exchangeSearchRef}
                   value={exchangeSearch}
                   onChange={(e) => {
-                    const value = e.target.value;
-                    setExchangeSearch(value);
-                    const now = Date.now();
-                    const gap = now - exchangeLastChangeTime.current;
-                    exchangeLastChangeTime.current = now;
-                    if (exchangeScanTimer.current) clearTimeout(exchangeScanTimer.current);
-                    if (value.trim()) {
-                      // Scanner keystrokes land only a few ms apart. A fast
-                      // run of them (or any short pause right after typing)
-                      // means input is done — search automatically instead
-                      // of waiting for an Enter/CR the scanner may not send,
-                      // or for a manual click on Search.
-                      const isLikelyScan = gap > 0 && gap <= 60;
-                      exchangeScanTimer.current = setTimeout(
-                        () => searchExchange(value),
-                        isLikelyScan ? 60 : 260,
-                      );
-                    }
+                    setExchangeSearch(e.target.value);
+                    invoiceTyped(e.target.value, (code, quiet) => void searchExchange(code, quiet), 600);
                   }}
                   onKeyDown={(e) => {
-                    if (e.key !== "Enter") return;
-                    if (exchangeScanTimer.current) {
-                      clearTimeout(exchangeScanTimer.current);
-                      exchangeScanTimer.current = null;
-                    }
-                    searchExchange();
+                    if (e.key === "Enter") void searchExchange();
                   }}
                   placeholder={ar ? "رقم الفاتورة..." : "Invoice number..."}
                   className="flex-1"
-                  type="number"
-                  min="1"
+                  inputMode="numeric"
+                  enterKeyHint="search"
+                  autoComplete="off"
                   data-testid="input-exchange-search"
                 />
                 <button
@@ -8182,11 +7240,7 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                         </p>
                         <div className="flex gap-2 justify-center pt-1">
                           <button
-                            onClick={() => {
-                              setExchangeMode(false);
-                              setExchangeOrder(null);
-                              setExchangeSearch("");
-                            }}
+                            onClick={closeExchange}
                             className="px-4 py-2 text-sm border border-border rounded-lg hover:bg-muted font-medium"
                             data-testid="button-exchange-cancel"
                           >
@@ -8366,69 +7420,30 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
             {/* Footer: once a piece was swapped, print the changed invoice and close. */}
             {exchangeOrder && !((isExchangeExpired(exchangeOrder) || isExchangeOrder(exchangeOrder.note)) && !exchangeOverride) && (
               <div className="shrink-0 border-t border-border bg-background/95 backdrop-blur px-5 py-3 shadow-[0_-8px_20px_rgba(0,0,0,0.06)] z-30" data-testid="exchange-sticky-footer">
-                {(() => {
-                  const swaps = exchangeOrder.swapHistory ?? exchangeOrder.swap_history;
-                  const newSwaps = Array.isArray(swaps) ? swaps.slice(exchangeSwapBase) : [];
-                  // What the shop takes from the customer (+) or hands back (−) for the swaps just made.
-                  const net = Math.round(newSwaps.reduce((sum: number, ev: any) => sum + (parseFloat(ev?.priceDifference || 0) || 0), 0) * 100) / 100;
-                  return newSwaps.length > 0 ? (
-                    <div className="space-y-2">
-                    <div
-                      className={`rounded-xl border-2 px-4 py-3 text-center ${
-                        net > 0.005
-                          ? "border-red-500 bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300"
-                          : net < -0.005
-                            ? "border-blue-500 bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300"
-                            : "border-border bg-muted/40 text-foreground"
-                      }`}
-                      data-testid="exchange-money-result"
+                {(exchangeOrder.swapHistory ?? exchangeOrder.swap_history ?? []).length > exchangeSwapBase ? (
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => reprintOrder(exchangeOrder)}
+                      className="flex-1 h-12 border-2 border-border hover:bg-muted font-semibold flex items-center justify-center gap-2 transition-colors rounded-lg"
+                      data-testid="button-exchange-print"
                     >
-                      {Math.abs(net) > 0.005 ? (
-                        <>
-                          <p className="text-sm font-semibold">
-                            {net > 0
-                              ? ar ? "المبلغ المطلوب من الزبون" : "Amount due from the customer"
-                              : ar ? "يرجع للزبون" : "Back to the customer"}
-                          </p>
-                          <p className="text-2xl font-extrabold leading-tight ltr-num">₪{Math.abs(net).toFixed(2)}</p>
-                        </>
-                      ) : (
-                        <p className="text-lg font-bold">{ar ? "لا يوجد فرق في السعر" : "No price difference"}</p>
-                      )}
-                      <p className="text-xs opacity-80 mt-0.5">
-                        {ar ? "فرق السعر بعد التبديل · مسجّل على الفاتورة" : "Price difference after the swap · recorded on the invoice"}
-                      </p>
-                    </div>
-                    <div className="flex gap-2">
-                      <button
-                        onClick={() => reprintOrder(exchangeOrder)}
-                        className="flex-1 h-12 border-2 border-border hover:bg-muted font-semibold flex items-center justify-center gap-2 transition-colors rounded-lg"
-                        data-testid="button-exchange-print"
-                      >
-                        <Printer className="w-4 h-4" />
-                        {ar ? "طباعة الفاتورة" : "Print invoice"}
-                      </button>
-                      <button
-                        onClick={() => {
-                          setExchangeMode(false);
-                          setExchangeOrder(null);
-                          setExchangeSearch("");
-                          setExchangeOverride(false);
-                        }}
-                        className="flex-1 h-12 bg-blue-600 text-white hover:bg-blue-700 font-semibold flex items-center justify-center gap-2 transition-colors rounded-lg"
-                        data-testid="button-exchange-done"
-                      >
-                        <Check className="w-4 h-4" />
-                        {ar ? "تم" : "Done"}
-                      </button>
-                    </div>
-                    </div>
-                  ) : (
-                    <p className="text-center text-sm text-muted-foreground py-2" data-testid="exchange-swap-hint">
-                      {ar ? "اكبس «تبديل» جنب القطعة اللي بدها الزبونة تبدلها" : "Tap “Swap” beside the piece the customer wants to change"}
-                    </p>
-                  );
-                })()}
+                      <Printer className="w-4 h-4" />
+                      {ar ? "طباعة الفاتورة" : "Print invoice"}
+                    </button>
+                    <button
+                      onClick={closeExchange}
+                      className="flex-1 h-12 bg-blue-600 text-white hover:bg-blue-700 font-semibold flex items-center justify-center gap-2 transition-colors rounded-lg"
+                      data-testid="button-exchange-done"
+                    >
+                      <Check className="w-4 h-4" />
+                      {ar ? "تم" : "Done"}
+                    </button>
+                  </div>
+                ) : (
+                  <p className="text-center text-sm text-muted-foreground py-2" data-testid="exchange-swap-hint">
+                    {ar ? "اكبس «تبديل» جنب القطعة اللي بدها الزبونة تبدلها" : "Tap “Swap” beside the piece the customer wants to change"}
+                  </p>
+                )}
               </div>
             )}
           </div>
@@ -8440,16 +7455,15 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
           className={`fixed inset-0 z-50 flex ${oskTarget ? "items-start pt-4" : "items-center"} justify-center bg-black/50 p-4 transition-[padding-top] duration-200`}
           onClick={() => {
             setReturnMode(false);
-            setReturnOrder(null);
             setReturnSearch("");
           }}
         >
           <div
-            className={`bg-background border border-border w-full max-w-md shadow-2xl rounded-xl overflow-hidden ${oskTarget ? "max-h-[52vh] overflow-y-auto" : ""} transition-[max-height] duration-200`}
+            className={`bg-background border border-border w-full max-w-md shadow-2xl rounded-xl overflow-y-auto overscroll-contain ${oskTarget ? "max-h-[max(14rem,calc(100dvh-26rem))]" : "max-h-[94dvh]"} transition-[max-height] duration-200`}
             onClick={(e) => e.stopPropagation()}
             data-testid="pos-return-modal"
           >
-            <div className="flex items-center justify-between px-5 py-4 border-b border-border bg-orange-50 dark:bg-orange-950/20">
+            <div className="sticky top-0 z-10 flex items-center justify-between px-5 py-4 border-b border-border bg-orange-50 dark:bg-orange-950">
               <h3 className="font-bold flex items-center gap-2 text-orange-700 dark:text-orange-300">
                 <Undo2 className="w-5 h-5" />
                 {ar ? "معالجة المرتجع" : "Process Return"}
@@ -8457,10 +7471,10 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
               <button
                 onClick={() => {
                   setReturnMode(false);
-                  setReturnOrder(null);
                   setReturnSearch("");
                 }}
-                className="text-muted-foreground hover:text-foreground"
+                className="-m-2.5 p-2.5 text-muted-foreground hover:text-foreground"
+                aria-label={ar ? "إغلاق" : "Close"}
               >
                 <X className="w-5 h-5" />
               </button>
@@ -8471,32 +7485,18 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                   ref={returnSearchRef}
                   value={returnSearch}
                   onChange={(e) => {
-                    const value = e.target.value;
-                    setReturnSearch(value);
-                    const now = Date.now();
-                    const gap = now - returnLastChangeTime.current;
-                    returnLastChangeTime.current = now;
-                    if (returnScanTimer.current) clearTimeout(returnScanTimer.current);
-                    if (value.trim()) {
-                      const isLikelyScan = gap > 0 && gap <= 60;
-                      returnScanTimer.current = setTimeout(
-                        () => searchReturn(value),
-                        isLikelyScan ? 60 : 260,
-                      );
-                    }
+                    setReturnSearch(e.target.value);
+                    // It opens a window over this one, so it never starts in the middle of a number.
+                    invoiceTyped(e.target.value, (code) => void searchReturn(code));
                   }}
                   onKeyDown={(e) => {
-                    if (e.key !== "Enter") return;
-                    if (returnScanTimer.current) {
-                      clearTimeout(returnScanTimer.current);
-                      returnScanTimer.current = null;
-                    }
-                    searchReturn();
+                    if (e.key === "Enter") void searchReturn();
                   }}
                   placeholder={ar ? "رقم الفاتورة..." : "Invoice number..."}
                   className="flex-1"
-                  type="number"
-                  min="1"
+                  inputMode="numeric"
+                  enterKeyHint="search"
+                  autoComplete="off"
                   data-testid="input-return-search"
                 />
                 <button
@@ -8506,86 +7506,17 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
                   {ar ? "بحث" : "Search"}
                 </button>
               </div>
-              {returnOrder && (
-                <>
-                  <div className="text-sm font-semibold text-muted-foreground border-b border-border pb-2">
-                    {ar
-                      ? `فاتورة #${returnOrder.id}`
-                      : `Invoice #${returnOrder.id}`}{" "}
-                    · ₪
-                    {parseFloat(
-                      returnOrder.total_amount || returnOrder.totalAmount || 0,
-                    ).toFixed(2)}
-                  </div>
-                  <div className="space-y-3 max-h-60 overflow-y-auto">
-                    {(returnOrder.items || []).map((item: any, i: number) => (
-                      <div
-                        key={i}
-                        className="flex items-center gap-3 border border-border p-3 rounded-lg"
-                      >
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm font-medium truncate">
-                            {itemName(item.name, item.productId)}
-                          </p>
-                          <p className="text-xs text-muted-foreground">
-                            {[item.size, item.color]
-                              .filter(Boolean)
-                              .join(" · ")}{" "}
-                            ·{" "}
-                            {ar
-                              ? `${item.quantity} قطعة`
-                              : `${item.quantity} pcs`}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-1 flex-shrink-0">
-                          <button
-                            onClick={() =>
-                              setReturnQtys((prev) => ({
-                                ...prev,
-                                [i]: Math.max(0, (prev[i] || 0) - 1),
-                              }))
-                            }
-                            className="w-7 h-7 border border-border rounded flex items-center justify-center hover:bg-muted"
-                          >
-                            <Minus className="w-3 h-3" />
-                          </button>
-                          <span className="w-8 text-center text-sm font-semibold">
-                            {returnQtys[i] || 0}
-                          </span>
-                          <button
-                            onClick={() =>
-                              setReturnQtys((prev) => ({
-                                ...prev,
-                                [i]: Math.min(
-                                  item.quantity,
-                                  (prev[i] || 0) + 1,
-                                ),
-                              }))
-                            }
-                            className="w-7 h-7 border border-border rounded flex items-center justify-center hover:bg-muted"
-                          >
-                            <Plus className="w-3 h-3" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                  <button
-                    onClick={processReturn}
-                    disabled={processingReturn}
-                    className="w-full h-11 bg-orange-500 text-white hover:bg-orange-600 disabled:opacity-50 font-semibold flex items-center justify-center gap-2 transition-colors rounded"
-                    data-testid="button-process-return"
-                  >
-                    {processingReturn ? (
-                      <RefreshCw className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <Undo2 className="w-4 h-4" />
-                    )}
-                    {ar
-                      ? "تأكيد المرتجع وإرجاع المخزون"
-                      : "Confirm Return & Restore Stock"}
-                  </button>
-                </>
+              {returnableDeliveries.length > 0 && (
+                <DeliveryPickList
+                  orders={returnableDeliveries}
+                  products={products as unknown as Product[]}
+                  ar={ar}
+                  onPick={(order) => {
+                    setReturnMode(false);
+                    setReturnSearch("");
+                    setPieceReturn(order);
+                  }}
+                />
               )}
             </div>
           </div>
@@ -8600,8 +7531,8 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
             </AlertDialogTitle>
             <AlertDialogDescription>
               {ar
-                ? `سيتم حذف ${posOrders.length} فاتورة/معاملة نهائياً من نقطة البيع ولا يمكن التراجع عن هذا الإجراء.`
-                : `${posOrders.length} POS invoice(s)/transaction(s) will be permanently deleted. This cannot be undone.`}
+                ? `سيتم حذف ${allPosOrders.length} فاتورة/معاملة نهائياً من نقطة البيع ولا يمكن التراجع عن هذا الإجراء.`
+                : `${allPosOrders.length} POS invoice(s)/transaction(s) will be permanently deleted. This cannot be undone.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -8664,6 +7595,13 @@ ${totalDiscount > 0 ? `<div class="row"><span>${tx("إجمالي الخصوما�
               {ar
                 ? "لا يمكن التراجع عن هذا الإجراء."
                 : "This cannot be undone."}
+              {deleteOrderConfirm && isDeliverySale(deleteOrderConfirm) && !isPosCancelled(deleteOrderConfirm) && (
+                <span className="mt-2 block font-semibold text-foreground" data-testid="text-delete-delivery-hint">
+                  {ar
+                    ? "الحذف ما برجّع القطع للمخزون. إذا الطلب رجع، افتح الفاتورة واكبس «الطلب رجع — إلغاء»."
+                    : "Deleting doesn't put the pieces back in stock. If the order came back, open it and press “It came back — cancel it”."}
+                </span>
+              )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

@@ -5,13 +5,20 @@
  * Business rules (agreed with the shop owner)
  * ───────────────────────────────────────────
  *  • Sales    = money value of what was sold, AFTER discounts and AFTER
- *               returns/exchanges, shipping excluded.
- *               Website: only Delivered orders.  POS: every invoice.
+ *               returns/exchanges, shipping excluded. What came back was not sold.
+ *               Website: only Delivered orders (an exchange order is no new sale: the
+ *               piece was sold on the first one).  POS: every invoice, except the ones
+ *               that came back whole (cancelled). What an invoice sold is worked out in
+ *               shared/posMath.ts, the same way the till's own page does it.
  *  • Cost     = the product's own cost (what one piece really costs the shop, in
  *               shekels: see shared/pricing.ts), or half its price when no cost is saved.
  *  • Profit   = what the pieces sold for (after discounts, returns and exchanges)
  *               − their cost.
  *  • Capital  = cost × units currently in stock.
+ *  • A category's own figures (its stock, its capital, its page) are about every product in
+ *    it: the ones it is the main category of, and the ones in one of its subcategories. A
+ *    product in two of them is in both, and once in the totals. Where the sales are shared
+ *    out between the categories, each product counts under its main one.
  *
  * Everything is computed here, in TypeScript, from the raw rows so that every
  * page shows numbers that add up to each other (category rows always sum to the
@@ -21,6 +28,7 @@ import { db } from "./db";
 import { sql } from "drizzle-orm";
 import { storage } from "./storage";
 import { parseCostUsd, fullCostIls, estimatedCostIls } from "@shared/pricing";
+import { isDeliverySale, posSale } from "@shared/posMath";
 
 /* ─────────────────────────── constants & helpers ─────────────────────────── */
 
@@ -86,8 +94,10 @@ export interface ProductInfo {
   price: number;
   /** The saved cost of one piece in shekels; null when none is saved (half the price is used). */
   cost: number | null;
+  /** The product's main category, every category it is in, and its subcategories. */
   categoryId: number | null;
-  subcategoryId: number | null;
+  categoryIds: number[];
+  subcategoryIds: number[];
   stock: number;
   image: string | null;
   barcode: string | null;
@@ -103,33 +113,19 @@ export interface WebOrderRow {
   shipping: number;
   credit: number;
   paymentMethod: string;
+  /** Sent out for an exchange: its piece was sold on the first order. */
+  exchange: boolean;
   region: string | null;
   city: string | null;
   items: { productId: number; qty: number; price: number }[];
 }
-export interface PosOrderRow {
-  id: number;
-  createdAt: Date;
-  total: number;
-  subtotal: number;
-  discount: number;
-  method: string;
-  cash: number;
-  card: number;
-  note: string;
-  items: { productId: number; qty: number; price: number; size: string; color: string }[];
-  history: any[];
-  /** "store" or "delivery" (sold through the page, rung up on the POS) */
-  channel?: string;
-  /** delivery sales: the zone and city saved on the invoice */
-  region?: string | null;
-  city?: string | null;
-}
+/** An invoice of the till as the database has it, and when it was made. */
+export type PosOrderRow = Record<string, any> & { id: number; createdAt: Date };
 export interface RawData {
   products: ProductInfo[];
   categories: CategoryInfo[];
   subcategories: SubcategoryInfo[];
-  webOrders: WebOrderRow[]; // all non-cancelled website orders (items only for Delivered)
+  webOrders: WebOrderRow[]; // the website's orders, cancelled ones left out (items only for Delivered)
   posOrders: PosOrderRow[];
 }
 
@@ -140,7 +136,6 @@ export interface SaleLine {
   ymd: string;
   productId: number;
   categoryId: number; // 0 = no category / deleted product
-  subcategoryId: number | null;
   qty: number;
   gross: number;
   net: number;
@@ -205,69 +200,21 @@ function addLineToAgg(a: Agg, l: SaleLine) {
   a.credit += l.credit;
 }
 
-/* ───────────────────── POS invoice maths (mirrors POS.tsx) ───────────────── */
-// These are the same rules the POS screen uses to show an invoice total, so the
-// reports can never disagree with what the cashier sees.
-
-function posLineSub(o: PosOrderRow): number {
-  return o.items.reduce((s, it) => s + it.price * (it.qty || 1), 0);
-}
-function posDiscount(o: PosOrderRow): number {
-  if (o.discount > 0) return o.discount;
-  const lineSub = posLineSub(o);
-  if (o.method === "card" && o.card > 0 && o.card < lineSub - 0.005) return lineSub - o.card;
-  if (o.method === "split" && o.cash + o.card > 0 && o.cash + o.card < lineSub - 0.005) return lineSub - (o.cash + o.card);
-  if (o.total < lineSub - 0.005) return lineSub - o.total;
-  return 0;
-}
-/** Money the customer actually paid for the goods on this invoice (change excluded). */
-function posTotal(o: PosOrderRow): number {
-  const lineSub = posLineSub(o);
-  const discount = posDiscount(o);
-  if (discount > 0) {
-    if (Math.abs(o.total - lineSub) < 0.01) return Math.max(0, lineSub - discount);
-    return o.total;
-  }
-  if (o.method === "card" && o.card > 0) return o.card;
-  if (o.method === "split" && o.cash + o.card > 0) return o.cash + o.card;
-  return o.total;
-}
-/** cash / card split of posTotal(). For cash sales `cash_amount` is the money handed over (not the sale), so it is NOT used. */
-function posSplit(o: PosOrderRow): { cash: number; card: number } {
-  const total = posTotal(o);
-  if (o.method === "card") return { cash: 0, card: total };
-  if (o.method === "split" && o.cash + o.card > 0) {
-    const s = o.cash + o.card;
-    return { cash: (o.cash / s) * total, card: (o.card / s) * total };
-  }
-  return { cash: total, card: 0 };
-}
-
-const isExchangeNote = (note: string) => note.includes("فاتورة تبديل") || note.includes("EXCHANGE INVOICE");
-function parseExchangeNote(note: string): { originalId: number | null; credit: number; replacementTotal: number | null } {
-  const idMatch = note.match(/(?:الفاتورة الأصلية|Original invoice)\s*:\s*#?(\d+)/i);
-  const creditMatch = note.match(/(?:رصيد المرتجع|قيمة المرتجع|Return credit)\s*:\s*₪?\s*([\d.,]+)/i);
-  const replMatch = note.match(/(?:إجمالي القطع البديلة|إجمالي البديل|Replacement total)\s*:\s*₪?\s*([\d.,]+)/i);
-  return {
-    originalId: idMatch ? Number(idMatch[1]) : null,
-    credit: creditMatch ? num(creditMatch[1]) : 0,
-    replacementTotal: replMatch ? num(replMatch[1]) : null,
-  };
-}
-
-const variantKey = (productId: unknown, size: unknown, color: unknown) =>
-  `${Number(productId) || 0}|${String(size || "")}|${String(color || "")}`;
-
 /* ─────────────────────── raw rows → lines & summaries ────────────────────── */
 
-export function buildDataset(raw: RawData): Dataset {
+export function buildDataset(loaded: RawData): Dataset {
+  const posById = new Map(loaded.posOrders.map((o) => [Number(o.id), o] as const));
+  // An invoice that came back whole (its pieces are in stock again) counts nowhere, and an exchange
+  // order of the website is the delivery of a piece that was sold before.
+  const invoices = loaded.posOrders.map((order) => ({ order, sale: posSale(order, (id) => posById.get(id)) })).filter(({ sale }) => !sale.cancelled);
+  const raw: RawData = { ...loaded, posOrders: invoices.map(({ order }) => order), webOrders: loaded.webOrders.filter((o) => !o.exchange) };
   const productById = new Map(raw.products.map((p) => [p.id, p] as const));
   const lines: SaleLine[] = [];
   const orders: OrderSummary[] = [];
 
   const catOf = (productId: number) => {
     const p = productById.get(productId);
-    return { categoryId: p?.categoryId ?? 0, subcategoryId: p?.subcategoryId ?? null, listPrice: p?.price };
+    return { categoryId: p?.categoryId ?? 0, listPrice: p?.price };
   };
   // Profit of a line = what it sold for − what the pieces cost the shop.
   const profitOf = (productId: number, qty: number, fallbackPrice: number, soldFor: number) =>
@@ -290,12 +237,12 @@ export function buildDataset(raw: RawData): Dataset {
       : { cash: 0, card: 0, credit: 0 };
     let units = 0, gross = 0, netSum = 0, profit = 0;
     for (const it of o.items) {
-      const { categoryId, subcategoryId } = catOf(it.productId);
+      const { categoryId } = catOf(it.productId);
       const lg = it.price * it.qty;
       const ln = lg * factor;
       const lp = profitOf(it.productId, it.qty, it.price, ln);
       lines.push({
-        channel: "web", orderId: o.id, ymd, productId: it.productId, categoryId, subcategoryId,
+        channel: "web", orderId: o.id, ymd, productId: it.productId, categoryId,
         qty: it.qty, gross: lg, net: ln, profit: lp,
         cash: ln * sh.cash, card: ln * sh.card, credit: ln * sh.credit,
       });
@@ -305,87 +252,23 @@ export function buildDataset(raw: RawData): Dataset {
   }
 
   /* ── POS: every invoice ── */
-  const posById = new Map(raw.posOrders.map((o) => [o.id, o] as const));
-  const sharesMemo = new Map<number, { cash: number; card: number }>();
-  const effNetMemo = new Map<number, { net: number; creditApplied: number }>();
-
-  const effectiveNet = (o: PosOrderRow): { net: number; creditApplied: number } => {
-    const memo = effNetMemo.get(o.id);
-    if (memo) return memo;
-    const total = posTotal(o);
-    let res = { net: total, creditApplied: 0 };
-    if (isExchangeNote(o.note)) {
-      // On an exchange invoice the returned goods' value is applied as a discount.
-      // That part is NOT a real discount — it is money the customer already paid
-      // on the original invoice, so it counts as sales of the replacement items.
-      const parsed = parseExchangeNote(o.note);
-      const replacement = parsed.replacementTotal ?? posLineSub(o);
-      const creditUsed = Math.min(parsed.credit, replacement);
-      const creditApplied = Math.min(creditUsed, posDiscount(o));
-      res = { net: total + creditApplied, creditApplied };
-    }
-    effNetMemo.set(o.id, res);
-    return res;
-  };
-
-  const getShares = (o: PosOrderRow, depth = 0): { cash: number; card: number } => {
-    const memo = sharesMemo.get(o.id);
-    if (memo) return memo;
-    const split = posSplit(o);
-    const { net, creditApplied } = effectiveNet(o);
-    let cash = split.cash;
-    let card = split.card;
-    if (creditApplied > 0) {
-      const parsed = parseExchangeNote(o.note);
-      const orig = parsed.originalId != null && depth < 5 ? posById.get(parsed.originalId) : undefined;
-      const os = orig ? getShares(orig, depth + 1) : { cash: 1, card: 0 };
-      cash += creditApplied * os.cash;
-      card += creditApplied * os.card;
-    }
-    const s = cash + card;
-    const res = s > 0 && net > 0 ? { cash: cash / s, card: card / s } : { cash: 0, card: 0 };
-    sharesMemo.set(o.id, res);
-    return res;
-  };
-
-  for (const o of raw.posOrders) {
+  for (const { order: o, sale } of invoices) {
     const ymd = localYmd(o.createdAt);
-    const lineSub = posLineSub(o);
-    const { net: effNet } = effectiveNet(o);
-    const factor = lineSub > 0 ? effNet / lineSub : 0;
-    const sh = getShares(o);
-
-    // Units that came back (returns + exchanges) are removed from the original invoice.
-    const returned = new Map<string, number>();
-    for (const ev of Array.isArray(o.history) ? o.history : []) {
-      for (const ri of Array.isArray(ev?.returnedItems) ? ev.returnedItems : []) {
-        const k = variantKey(ri.productId ?? ri.product_id, ri.size, ri.color);
-        returned.set(k, (returned.get(k) || 0) + Math.max(0, Number(ri.quantity) || 0));
-      }
-    }
-
+    const cashShare = sale.net > 0 ? sale.cash / sale.net : 0, cardShare = sale.net > 0 ? sale.card / sale.net : 0;
     let units = 0, gross = 0, netSum = 0, profit = 0;
-    for (const it of o.items) {
-      let qty = it.qty || 1;
-      const k = variantKey(it.productId, it.size, it.color);
-      const back = Math.min(qty, returned.get(k) || 0);
-      if (back > 0) {
-        qty -= back;
-        returned.set(k, (returned.get(k) || 0) - back);
-      }
-      if (qty <= 0) continue;
-      const { categoryId, subcategoryId } = catOf(it.productId);
-      const lg = qty * it.price;
-      const ln = lg * factor;
-      const lp = profitOf(it.productId, qty, it.price, ln);
+    for (const l of sale.lines) {
+      if (l.out <= 0) continue;
+      const { categoryId } = catOf(l.productId);
+      const lg = l.out * l.price;
+      const lp = profitOf(l.productId, l.out, l.price, l.net);
       lines.push({
-        channel: "pos", orderId: o.id, ymd, productId: it.productId, categoryId, subcategoryId,
-        qty, gross: lg, net: ln, profit: lp,
-        cash: ln * sh.cash, card: ln * sh.card, credit: 0,
+        channel: "pos", orderId: o.id, ymd, productId: l.productId, categoryId,
+        qty: l.out, gross: lg, net: l.net, profit: lp,
+        cash: l.net * cashShare, card: l.net * cardShare, credit: 0,
       });
-      units += qty; gross += lg; netSum += ln; profit += lp;
+      units += l.out; gross += lg; netSum += l.net; profit += lp;
     }
-    orders.push({ channel: "pos", id: o.id, ymd, isExchangeInvoice: isExchangeNote(o.note), units, gross, net: netSum, profit });
+    orders.push({ channel: "pos", id: o.id, ymd, isExchangeInvoice: sale.exchangeInvoice, units, gross, net: netSum, profit });
   }
 
   const exchangeInvoiceIds = new Set(orders.filter((o) => o.channel === "pos" && o.isExchangeInvoice).map((o) => o.id));
@@ -396,33 +279,40 @@ export function buildDataset(raw: RawData): Dataset {
 
 async function loadRaw(): Promise<RawData> {
   const [prodRes, catRes, subRes, ordRes, itemRes, posOrders] = await Promise.all([
-    db.execute(sql`SELECT id, name, price, cost_price, category_id, subcategory_id, stock_quantity, main_image, barcode FROM products`),
+    db.execute(sql`SELECT id, name, price, cost_price, category_id, subcategory_id, subcategory_ids, stock_quantity, main_image, barcode FROM products`),
     db.execute(sql`SELECT id, name, COALESCE(name_ar, name) AS name_ar, image FROM categories ORDER BY id`),
     db.execute(sql`SELECT id, category_id, name, COALESCE(name_ar, name) AS name_ar, is_active FROM subcategories ORDER BY name`),
-    db.execute(sql`SELECT id, status, created_at, total_amount, shipping_cost, credit_used, payment_method, shipping_region, city FROM orders WHERE status <> 'Cancelled'`),
+    db.execute(sql`SELECT id, status, created_at, total_amount, shipping_cost, credit_used, payment_method, discount_code, shipping_region, city FROM orders WHERE status <> 'Cancelled'`),
     db.execute(sql`SELECT oi.order_id, oi.product_id, oi.quantity, oi.price FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE o.status = 'Delivered'`),
     storage.getPosOrders(),
   ]);
 
-  const products: ProductInfo[] = (prodRes.rows as any[]).map((r) => ({
-    id: Number(r.id),
-    name: String(r.name ?? ""),
-    price: num(r.price),
-    cost: (() => { const c = parseCostUsd(r.cost_price); return c != null ? fullCostIls(c) : null; })(),
-    categoryId: r.category_id == null ? null : Number(r.category_id),
-    subcategoryId: r.subcategory_id == null ? null : Number(r.subcategory_id),
-    stock: Math.max(0, Math.round(num(r.stock_quantity))),
-    image: r.main_image ?? null,
-    barcode: r.barcode ?? null,
-  }));
   const categories: CategoryInfo[] = (catRes.rows as any[]).map((r) => ({
     id: Number(r.id), name: String(r.name ?? ""), nameAr: String(r.name_ar ?? r.name ?? ""), image: r.image ?? null,
   }));
-  const subcategories: SubcategoryInfo[] = (subRes.rows as any[]).map((r) => ({
-    id: Number(r.id), categoryId: Number(r.category_id), name: String(r.name ?? ""),
-    nameAr: String(r.name_ar ?? r.name ?? ""), isActive: r.is_active !== false,
+  const known = new Set(categories.map((c) => c.id));
+  // A category or subcategory that was deleted since is none.
+  const subcategories: SubcategoryInfo[] = (subRes.rows as any[]).filter((r) => known.has(Number(r.category_id))).map((r) => ({
+    id: Number(r.id), categoryId: Number(r.category_id), name: String(r.name ?? ""), nameAr: String(r.name_ar ?? r.name ?? ""), isActive: r.is_active !== false,
   }));
-
+  const homeOf = new Map(subcategories.map((s) => [s.id, s.categoryId] as const));
+  const products: ProductInfo[] = (prodRes.rows as any[]).map((r) => {
+    const subcategoryIds = Array.from(new Set([r.subcategory_id, ...(Array.isArray(r.subcategory_ids) ? r.subcategory_ids : [])].map(Number).filter((id) => homeOf.has(id))));
+    const categoryIds = Array.from(new Set([Number(r.category_id), ...subcategoryIds.map((id) => homeOf.get(id)!)].filter((id) => known.has(id))));
+    const cost = parseCostUsd(r.cost_price);
+    return {
+      id: Number(r.id),
+      name: String(r.name ?? ""),
+      price: num(r.price),
+      cost: cost != null ? fullCostIls(cost) : null,
+      categoryId: categoryIds[0] ?? null,
+      categoryIds,
+      subcategoryIds,
+      stock: Math.max(0, Math.round(num(r.stock_quantity))),
+      image: r.main_image ?? null,
+      barcode: r.barcode ?? null,
+    };
+  });
   const itemsByOrder = new Map<number, WebOrderRow["items"]>();
   for (const r of itemRes.rows as any[]) {
     const oid = Number(r.order_id);
@@ -441,44 +331,14 @@ async function loadRaw(): Promise<RawData> {
       shipping: num(r.shipping_cost),
       credit: num(r.credit_used),
       paymentMethod: String(r.payment_method ?? ""),
+      exchange: r.discount_code === "EXCHANGE",
       region: r.shipping_region ?? null,
       city: r.city ?? null,
       items: itemsByOrder.get(Number(r.id)) ?? [],
     });
   }
 
-  const pos: PosOrderRow[] = [];
-  for (const o of posOrders as any[]) {
-    const createdAt = parseTs(o.createdAt ?? o.created_at);
-    if (!createdAt) continue;
-    const items = (Array.isArray(o.items) ? o.items : [])
-      .filter((it: any) => it && typeof it === "object")
-      .map((it: any) => ({
-        productId: Number(it.productId ?? it.product_id) || 0,
-        qty: Math.max(0, Number(it.quantity) || 0),
-        price: num(it.price),
-        size: String(it.size || ""),
-        color: String(it.color || ""),
-      }));
-    pos.push({
-      id: Number(o.id),
-      createdAt,
-      total: num(o.totalAmount ?? o.total_amount),
-      subtotal: num(o.subtotalAmount ?? o.subtotal_amount),
-      discount: num(o.discountAmount ?? o.discount_amount),
-      method: String(o.paymentMethod ?? o.payment_method ?? "cash"),
-      cash: num(o.cashAmount ?? o.cash_amount),
-      card: num(o.cardAmount ?? o.card_amount),
-      note: String(o.note || ""),
-      items,
-      history: Array.isArray(o.exchangeHistory) ? o.exchangeHistory : [],
-      channel: String(o.saleChannel ?? o.sale_channel ?? "store"),
-      region: (o.deliveryRegion ?? o.delivery_region) || null,
-      city: (o.deliveryCity ?? o.delivery_city) || null,
-    });
-  }
-
-  return { products, categories, subcategories, webOrders, posOrders: pos };
+  return { products, categories, subcategories, webOrders, posOrders: posOrders.map(posOrderRow).filter((o): o is PosOrderRow => !!o) };
 }
 
 let cache: { at: number; promise: Promise<Dataset> } | null = null;
@@ -514,14 +374,32 @@ function lastNMonths(n: number): string[] {
   return out;
 }
 
-function channelTotals(ds: Dataset, month: string | null, categoryId?: number) {
+/** The products of a category (0: the ones in none). */
+const productsIn = (ds: Dataset, categoryId: number): ProductInfo[] =>
+  ds.raw.products.filter((p) => (categoryId === 0 ? p.categoryIds.length === 0 : p.categoryIds.includes(categoryId)));
+const linesOf = (ds: Dataset, products: ProductInfo[]): SaleLine[] => {
+  const ids = new Set(products.map((p) => p.id));
+  return ds.lines.filter((l) => ids.has(l.productId));
+};
+/** What a category is made of: its subcategories, and the products in none of them. */
+function partsOf(ds: Dataset, categoryId: number): { id: number | null; name: string; nameAr: string; isActive: boolean; products: ProductInfo[] }[] {
+  const inside = ds.raw.subcategories.filter((s) => s.categoryId === categoryId);
+  if (inside.length === 0) return [];
+  const mine = productsIn(ds, categoryId), ids = new Set(inside.map((s) => s.id));
+  const rest = mine.filter((p) => !p.subcategoryIds.some((id) => ids.has(id)));
+  return [
+    ...inside.map(({ id, name, nameAr, isActive }) => ({ id, name, nameAr, isActive, products: mine.filter((p) => p.subcategoryIds.includes(id)) })),
+    ...(rest.length > 0 ? [{ id: null, name: "No subcategory", nameAr: "بدون فئة فرعية", isActive: true, products: rest }] : []),
+  ];
+}
+
+function channelTotals(ds: Dataset, month: string | null, lines = ds.lines) {
   const web = emptyAgg();
   const pos = emptyAgg();
   const ordersSeen = { web: new Set<number>(), pos: new Set<number>() };
   let exchangeInvoices = 0;
-  for (const l of ds.lines) {
+  for (const l of lines) {
     if (!inPeriod(l.ymd, month)) continue;
-    if (categoryId !== undefined && l.categoryId !== categoryId) continue;
     addLineToAgg(l.channel === "web" ? web : pos, l);
     ordersSeen[l.channel].add(l.orderId);
   }
@@ -565,7 +443,7 @@ export function buildOverview(ds: Dataset, month: string | null) {
   // The POS month by month, by how the money came in: cash and card taken in the shop, and
   // the delivery sales (page / WhatsApp orders rung up on the POS and paid to the courier)
   // on their own, so the three add up to the month's POS total.
-  const deliveryIds = new Set(ds.raw.posOrders.filter((o) => o.channel === "delivery").map((o) => o.id));
+  const deliveryIds = new Set(ds.raw.posOrders.filter(isDeliverySale).map((o) => o.id));
   const pm = new Map<string, { cash: number; card: number; delivery: number; deliveryOrders: Set<number> }>(
     months.map((m) => [m, { cash: 0, card: 0, delivery: 0, deliveryOrders: new Set<number>() }]),
   );
@@ -653,9 +531,10 @@ export function buildOverview(ds: Dataset, month: string | null) {
     if (o.city && o.city.trim()) cityMap.set(o.city.trim(), (cityMap.get(o.city.trim()) || 0) + 1);
   }
   for (const o of ds.raw.posOrders) {
-    if (o.channel !== "delivery" || !inPeriod(localYmd(o.createdAt), month)) continue;
-    if (o.region) regionMap.set(o.region, (regionMap.get(o.region) || 0) + 1);
-    if (o.city && o.city.trim()) cityMap.set(o.city.trim(), (cityMap.get(o.city.trim()) || 0) + 1);
+    if (!isDeliverySale(o) || !inPeriod(localYmd(o.createdAt), month)) continue;
+    const region = o.deliveryRegion, city = String(o.deliveryCity ?? "").trim();
+    if (region) regionMap.set(region, (regionMap.get(region) || 0) + 1);
+    if (city) cityMap.set(city, (cityMap.get(city) || 0) + 1);
   }
   const ordersByRegion = Array.from(regionMap.entries()).map(([region, orderCount]) => ({ region, orderCount })).sort((a, b) => b.orderCount - a.orderCount);
   const ordersByCity = Array.from(cityMap.entries()).map(([city, orderCount]) => ({ city, orderCount })).sort((a, b) => b.orderCount - a.orderCount).slice(0, 15);
@@ -678,7 +557,9 @@ export function buildOverview(ds: Dataset, month: string | null) {
   };
 }
 
-/* ──────────────────────── 2) Capital overview (all categories) ────────────── */
+/* ──────────────────────── 2) Capital of every category ────────────────────── */
+
+const NO_CATEGORY = { id: 0, name: "Uncategorized", nameAr: "بدون فئة", image: null };
 
 function inventoryOf(products: ProductInfo[]) {
   let productCount = 0, inStock = 0, outOfStock = 0, units = 0, sellingValue = 0, priceSum = 0, priced = 0, capital = 0;
@@ -702,41 +583,15 @@ function inventoryOf(products: ProductInfo[]) {
   };
 }
 
-export function buildCapitalOverview(ds: Dataset, month: string | null) {
-  const byCat = new Map<number, ProductInfo[]>();
-  for (const p of ds.raw.products) {
-    const k = p.categoryId ?? 0;
-    if (!byCat.has(k)) byCat.set(k, []);
-    byCat.get(k)!.push(p);
-  }
-  const salesByCat = new Map<number, Agg>();
-  for (const l of ds.lines) {
-    if (!inPeriod(l.ymd, month)) continue;
-    if (!salesByCat.has(l.categoryId)) salesByCat.set(l.categoryId, emptyAgg());
-    addLineToAgg(salesByCat.get(l.categoryId)!, l);
-  }
-
-  const cats: { id: number; name: string; nameAr: string; image: string | null }[] = ds.raw.categories.map((c) => ({ id: c.id, name: c.name, nameAr: c.nameAr, image: c.image }));
-  if (byCat.has(0) || salesByCat.has(0)) cats.push({ id: 0, name: "Uncategorized", nameAr: "بدون فئة", image: null });
-
-  const rows = cats.map((c) => {
-    const inv = inventoryOf(byCat.get(c.id) ?? []);
-    const s = roundAgg(salesByCat.get(c.id) ?? emptyAgg());
-    return { ...c, inventory: inv, sales: { units: s.units, sales: s.sales, profit: s.profit, discounts: s.discounts } };
-  }).sort((a, b) => b.inventory.capital - a.inventory.capital);
-
-  const total = inventoryOf(ds.raw.products);
-  const soldAll = emptyAgg();
-  for (const l of ds.lines) if (inPeriod(l.ymd, month)) addLineToAgg(soldAll, l);
-  const sold = roundAgg(soldAll);
-
-  return {
-    month,
-    costRatio: COST_RATIO,
-    availableMonths: Array.from(new Set(ds.lines.map((l) => l.ymd.slice(0, 7)))).sort().reverse(),
-    total: { inventory: total, sales: { units: sold.units, sales: sold.sales, profit: sold.profit, discounts: sold.discounts } },
-    categories: rows,
-  };
+/** GET /api/admin/capital: what every category holds, and every subcategory inside it. */
+export function buildCapital(ds: Dataset) {
+  const most = (a: { capital: number; productCount: number }, b: { capital: number; productCount: number }) => b.capital - a.capital || b.productCount - a.productCount;
+  const inside = (id: number) => partsOf(ds, id).map(({ products, ...part }) => ({ ...part, ...inventoryOf(products) })).sort(most);
+  const categories = ds.raw.categories.map(({ id, name, nameAr, image }) => ({ id, name, nameAr, image, ...inventoryOf(productsIn(ds, id)), inside: inside(id) })).sort(most);
+  const none = productsIn(ds, 0);
+  if (none.length > 0) categories.push({ ...NO_CATEGORY, ...inventoryOf(none), inside: [] });
+  // `inTwo`: some products are in more than one category or subcategory, so the rows add up to more than the total.
+  return { total: inventoryOf(ds.raw.products), inTwo: ds.raw.products.some((p) => p.categoryIds.length > 1 || p.subcategoryIds.length > 1), categories };
 }
 
 /* ──────────────────────────── 3) Category drill-down ──────────────────────── */
@@ -744,14 +599,20 @@ export function buildCapitalOverview(ds: Dataset, month: string | null) {
 export function buildCategoryDetail(ds: Dataset, categoryId: number, month: string | null) {
   const cat = ds.raw.categories.find((c) => c.id === categoryId);
   if (!cat && categoryId !== 0) return null;
-  const category = cat ?? { id: 0, name: "Uncategorized", nameAr: "بدون فئة", image: null };
+  const category = cat ?? NO_CATEGORY;
 
-  const products = ds.raw.products.filter((p) => (p.categoryId ?? 0) === categoryId);
-  const catLines = ds.lines.filter((l) => l.categoryId === categoryId);
+  const products = productsIn(ds, categoryId);
+  // (The sale of a product that was deleted since is in no category.)
+  const catLines = categoryId === 0 ? ds.lines.filter((l) => l.categoryId === 0) : linesOf(ds, products);
   const periodLines = catLines.filter((l) => inPeriod(l.ymd, month));
 
   const inv = inventoryOf(products);
-  const totals = channelTotals(ds, month, categoryId);
+  const totals = channelTotals(ds, month, catLines);
+  // Each subcategory, with its own stock, capital and sales.
+  const inside = partsOf(ds, categoryId).map(({ products: mine, ...part }) => {
+    const { web, pos, all } = channelTotals(ds, month, linesOf(ds, mine));
+    return { ...part, ...inventoryOf(mine), webSales: web.sales, posSales: pos.sales, soldUnits: all.units, sales: all.sales, profit: all.profit };
+  }).sort((a, b) => b.capital - a.capital || b.sales - a.sales);
 
   // Per-product table (inventory + sales in the period)
   const sold = new Map<number, { web: Agg; pos: Agg }>();
@@ -765,7 +626,7 @@ export function buildCategoryDetail(ds: Dataset, categoryId: number, month: stri
     const sales = (s?.web.sales ?? 0) + (s?.pos.sales ?? 0);
     const profit = (s?.web.profit ?? 0) + (s?.pos.profit ?? 0);
     return {
-      id: p.id, name: p.name, image: p.image, barcode: p.barcode, subcategoryId: p.subcategoryId,
+      id: p.id, name: p.name, image: p.image, barcode: p.barcode,
       price: round2(p.price), stock: p.stock,
       sellingValue: round2(p.price * p.stock), capital: round2(unitCostOf(p) * p.stock),
       webUnits: s?.web.units ?? 0, posUnits: s?.pos.units ?? 0,
@@ -778,34 +639,12 @@ export function buildCategoryDetail(ds: Dataset, categoryId: number, month: stri
     if (ds.productById.has(pid)) return;
     const units = s.web.units + s.pos.units;
     productRows.push({
-      id: pid, name: `#${pid}`, image: null, barcode: null, subcategoryId: null, price: 0, stock: 0, sellingValue: 0, capital: 0,
+      id: pid, name: `#${pid}`, image: null, barcode: null, price: 0, stock: 0, sellingValue: 0, capital: 0,
       webUnits: s.web.units, posUnits: s.pos.units, soldUnits: units,
       webSales: round2(s.web.sales), posSales: round2(s.pos.sales),
       sales: round2(s.web.sales + s.pos.sales), profit: round2(s.web.profit + s.pos.profit),
     });
   });
-
-  // Sub-categories (+ a "none" row so the rows always add up to the category total)
-  const subs = ds.raw.subcategories.filter((s) => s.categoryId === categoryId);
-  const validSubIds = new Set(subs.map((s) => s.id));
-  const effSub = (id: number | null | undefined): number | null => (id != null && validSubIds.has(id) ? id : null);
-  const subRows = subs.map((s) => ({ id: s.id as number | null, name: s.name, nameAr: s.nameAr, isActive: s.isActive }));
-  subRows.push({ id: null, name: "No sub-category", nameAr: "بدون فئة فرعية", isActive: true });
-  const subcategories = subRows.map((s) => {
-    const i = inventoryOf(products.filter((p) => effSub(p.subcategoryId) === s.id));
-    const agg = { web: emptyAgg(), pos: emptyAgg() };
-    for (const l of periodLines) if (effSub(l.subcategoryId) === s.id) addLineToAgg(agg[l.channel], l);
-    return {
-      id: s.id, name: s.name, nameAr: s.nameAr, isActive: s.isActive,
-      productCount: i.productCount, stockUnits: i.totalUnits, sellingValue: i.sellingValue, capital: i.capital,
-      webSales: round2(agg.web.sales), posSales: round2(agg.pos.sales),
-      webUnits: agg.web.units, posUnits: agg.pos.units,
-      units: agg.web.units + agg.pos.units,
-      sales: round2(agg.web.sales + agg.pos.sales),
-      profit: round2(agg.web.profit + agg.pos.profit),
-    };
-  }).filter((s) => s.id !== null || s.productCount > 0 || s.sales > 0)
-    .sort((a, b) => b.sales - a.sales || b.capital - a.capital);
 
   // Timelines
   const months = lastNMonths(12);
@@ -847,7 +686,7 @@ export function buildCategoryDetail(ds: Dataset, categoryId: number, month: stri
     category,
     inventory: inv,
     totals,
-    subcategories,
+    inside,
     products: productRows.sort((a, b) => b.capital - a.capital || b.soldUnits - a.soldUnits),
     bestSellers,
     monthly: months.map((m) => {
@@ -901,27 +740,6 @@ export function buildAnalyticsResponse(ds: Dataset, month: string | null) {
   };
 }
 
-/** GET /api/admin/category-inventory */
-export function buildInventoryResponse(ds: Dataset) {
-  const c = buildCapitalOverview(ds, null);
-  return c.categories
-    .filter((r) => r.id !== 0 || r.inventory.productCount > 0)
-    .map((r) => ({
-      category_id: r.id,
-      category: r.name,
-      category_ar: r.nameAr,
-      product_count: r.inventory.productCount,
-      in_stock_count: r.inventory.inStockCount,
-      out_of_stock_count: r.inventory.outOfStockCount,
-      total_units: r.inventory.totalUnits,
-      total_selling_value: r.inventory.sellingValue,
-      paid_up_capital: r.inventory.capital,
-      expected_profit: r.inventory.expectedProfit,
-      avg_price: r.inventory.avgPrice,
-    }))
-    .sort((a, b) => b.product_count - a.product_count);
-}
-
 /** GET /api/admin/category-report/:id */
 export function buildCategoryReportResponse(ds: Dataset, categoryId: number) {
   const d = buildCategoryDetail(ds, categoryId, null);
@@ -941,19 +759,7 @@ export function buildCategoryReportResponse(ds: Dataset, categoryId: number) {
     },
     website: { revenue: web.sales, units: web.units, orderCount: web.orders, cash: web.cash, card: web.card, profit: web.profit },
     pos: { revenue: pos.sales, units: pos.units, orderCount: pos.orders, cash: pos.cash, card: pos.card, profit: pos.profit },
-    subcategories: d.subcategories.map((s) => ({
-      id: s.id ?? -1,
-      name: s.name,
-      nameAr: s.nameAr,
-      isActive: s.isActive,
-      productCount: s.productCount,
-      websiteRevenue: s.webSales,
-      websiteUnits: s.webUnits,
-      posRevenue: s.posSales,
-      posUnits: s.posUnits,
-      totalRevenue: s.sales,
-      profit: s.profit,
-    })),
+    inside: d.inside,
     bestSellers: d.bestSellers.slice(0, 8).map((p) => ({
       id: p.id, name: p.name, image: p.image,
       webUnits: p.webUnits, webRevenue: p.webSales, posUnits: p.posUnits, posRevenue: p.posSales,
@@ -984,54 +790,11 @@ export function buildCategoryReportResponse(ds: Dataset, categoryId: number) {
 
 /* ──────────── shared with productSales.ts (every sale of one product) ──────────── */
 
-/** One stored POS invoice in the reports' shape (the same mapping loadRaw() uses). */
-export function posOrderRowFrom(o: any): PosOrderRow | null {
-  const createdAt = parseTs(o?.createdAt ?? o?.created_at);
-  if (!createdAt) return null;
-  const items = (Array.isArray(o.items) ? o.items : [])
-    .filter((it: any) => it && typeof it === "object")
-    .map((it: any) => ({
-      productId: Number(it.productId ?? it.product_id) || 0,
-      qty: Math.max(0, Number(it.quantity) || 0),
-      price: num(it.price),
-      size: String(it.size || ""),
-      color: String(it.color || ""),
-    }));
-  return {
-    id: Number(o.id),
-    createdAt,
-    total: num(o.totalAmount ?? o.total_amount),
-    subtotal: num(o.subtotalAmount ?? o.subtotal_amount),
-    discount: num(o.discountAmount ?? o.discount_amount),
-    method: String(o.paymentMethod ?? o.payment_method ?? "cash"),
-    cash: num(o.cashAmount ?? o.cash_amount),
-    card: num(o.cardAmount ?? o.card_amount),
-    note: String(o.note || ""),
-    items,
-    history: Array.isArray(o.exchangeHistory) ? o.exchangeHistory : [],
-    channel: String(o.saleChannel ?? o.sale_channel ?? "store"),
-    region: (o.deliveryRegion ?? o.delivery_region) || null,
-    city: (o.deliveryCity ?? o.delivery_city) || null,
-  };
+/** A till invoice with its date as a date (null when it has none). */
+export function posOrderRow(order: any): PosOrderRow | null {
+  const createdAt = parseTs(order?.createdAt ?? order?.created_at);
+  return createdAt ? { ...order, id: Number(order.id), createdAt } : null;
 }
 
-/**
- * What one shekel on this invoice's lines was really paid, after the invoice discount — the
- * same rule buildDataset() uses (on an exchange invoice the returned goods' credit is money
- * already paid, not a discount). A line's paid value = price × qty × this.
- */
-export function posGoodsFactor(o: PosOrderRow): number {
-  const lineSub = posLineSub(o);
-  if (lineSub <= 0) return 0;
-  let net = posTotal(o);
-  if (isExchangeNote(o.note)) {
-    const parsed = parseExchangeNote(o.note);
-    const replacement = parsed.replacementTotal ?? lineSub;
-    net += Math.min(Math.min(parsed.credit, replacement), posDiscount(o));
-  }
-  return net / lineSub;
-}
-
-export const posIsExchangeInvoice = (o: PosOrderRow) => isExchangeNote(o.note);
 export const reportNum = num;
 export const reportTs = parseTs;

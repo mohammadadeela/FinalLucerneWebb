@@ -2,23 +2,23 @@ import type { Express, Request, Response } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { hideCost, mayChangeCost, registerProductCostRoutes, savedCostUsd } from "./productCost";
-import { parseCostUsd } from "@shared/pricing";
+import { parseCostUsd, priceAfterPercent, sellingPrice } from "@shared/pricing";
 import { normalizeAiNames } from "@shared/productNames";
 import { exchangeWindowDays } from "@shared/exchangePolicy";
 import { api } from "@shared/routes";
 import { setupAuth, destroyUserSessions, comparePasswords } from "./auth";
 import passport from "passport";
 import { z } from "zod";
+import { randomUUID, randomInt } from "crypto";
 import multer from "multer";
 import path from "path";
-import { randomUUID, randomInt } from "crypto";
 import { sql, inArray, and, eq, desc, isNotNull, gt } from "drizzle-orm";
 import { subcategories } from "@shared/schema";
 import { db, pool } from "./db";
 import { uploadToCloudinary, deleteFromCloudinary, uploadVideoToCloudinary, warmCloudinaryCache } from "./cloudinary";
 import { uploadImageToR2, uploadVideoToR2 } from "./r2";
 import { sendPasswordResetCode, sendSignupVerificationCode, sendOrderNotification, sendOrderConfirmationToCustomer, sendExchangeStatusEmail, sendExchangeAdminNotification, sendAbandonedCartEmail, sendSaleDiscountEmail, sendDiscountCodeEmail, isPlaceholderEmail } from "./email";
-import { sendOrderConfirmationWA, sendDiscountCodeWA, sendTextMessage, sendOtpWhatsApp, isWhatsAppConfigured, sendOrderStatusWA, sendPickupConfirmationWA } from "./whatsapp";
+import { sendDiscountCodeWA, sendTextMessage, sendOtpWhatsApp, isWhatsAppConfigured, sendOrderStatusWA } from "./whatsapp";
 import { sendTwilioSmsVerification, checkTwilioSmsVerification, isTwilioSmsConfigured, usesTwilioVerifyService } from "./twilioVerify";
 import ExcelJS from "exceljs";
 import rateLimit from "express-rate-limit";
@@ -34,24 +34,22 @@ import { protectForShopper } from "./mediaProtect";
 import { registerAiStudioRoutes } from "./aiStudioRoutes";
 import { registerTranslationRoutes, storeLanguageMiddleware } from "./translations";
 import { registerVisitorRoutes } from "./visitors";
-import { SITE_URL, loadSeoContext, buildSitemap, buildRobotsTxt, buildLlmsTxt, buildLlmsFullTxt, type SeoContext } from "./seo";
+import { loadSeoContext, buildSitemap, buildRobotsTxt, buildLlmsTxt, buildLlmsFullTxt, type SeoContext } from "./seo";
 import { buildProductSales } from "./productSales";
-import { getDataset, buildAnalyticsResponse, buildInventoryResponse, buildCategoryReportResponse, parseMonthParam, localYmd } from "./reports";
+import { getDataset, buildAnalyticsResponse, buildCapital, buildCategoryReportResponse, parseMonthParam, localYmd } from "./reports";
 import { getEnvEmployees } from "./staff-env";
 import { auditMiddleware, registerAuditRoutes } from "./audit";
+import { hasExchangeInvoice, isPosCancelled } from "@shared/posReturn";
+import { discountCoversProduct } from "@shared/discountCodes";
 import { adminUndoMiddleware, registerAdminUndoRoutes } from "./adminUndo";
 import { resolveProductCategory, subcategoryMap } from "./productCategory";
 import { findUploadByKey, isUploadInProgress, markUploadEnded, markUploadStarted, rememberUpload, uploadKeyOf } from "./r2UploadKeys";
 import { registerAdminDraftRoutes } from "./adminDrafts";
 import { registerProductPhotoExportRoutes, trackAiProductPhoto, resolveOriginalAiSource } from "./photoExport";
 import { registerSocialImageRoutes } from "./socialImage";
-import {
-  PICKUP_REGION, PICKUP_ADDRESS_PLACEHOLDER, PICKUP_CITY_PLACEHOLDER,
-  isGuestCheckoutEnabled, isOnlinePickupEnabled, guestOrderToken, verifyGuestOrderToken,
-  generateUniquePickupCode, cleanGuestEmail, validateGuestInfo, verifyGuestProof, guestProofMatchesOrder,
-  canonicalPhone,
-} from "./checkoutHelpers";
+import { verifyGuestOrderToken, generateUniquePickupCode, canonicalPhone } from "./checkoutHelpers";
 import { registerGuestVerifyRoutes } from "./guestVerify";
+import { getShippingRates, registerCheckoutRoutes } from "./checkout";
 import { registerCartSuggestionRoutes } from "./cartSuggestions";
 import { isStaffRole, settingsFor } from "./publicSettings";
 
@@ -91,17 +89,6 @@ const passwordResetLimiter = rateLimit({
   legacyHeaders: false,
   message: { message: "Too many password reset requests. Please try again in an hour." },
 });
-
-// Guest orders: no account to hold accountable, so cap how many one IP can place.
-const guestOrderLimiter = rateLimit({
-  windowMs: 60 * 60 * 1000, // 1 hour
-  max: 12,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { message: "Too many orders from this connection. Please try again later." },
-});
-const guestAwareOrderLimiter: import("express").RequestHandler = (req, res, next) =>
-  req.isAuthenticated() ? next() : guestOrderLimiter(req, res, next);
 
 /* ── Chat: answering as a stream ─────────────────────────────────────────────
    The chat window reads the answer as server-sent events on the same POST: "delta" events
@@ -162,63 +149,7 @@ const chatLimiter = rateLimit({
   message: { reply: "Too many messages. Please wait a moment before sending again.", buttons: [] },
 });
 
-async function getShippingRates(): Promise<Record<string, number>> {
-  try {
-    const settings = await storage.getSiteSettings();
-    const setting = settings.find((s) => s.key === "shipping_zones");
-    if (setting?.value) {
-      const zones = JSON.parse(setting.value) as { id: string; price: number }[];
-      const rates: Record<string, number> = {};
-      for (const z of zones) {
-        if (z.id && typeof z.price === "number") rates[z.id] = z.price;
-      }
-      return rates;
-    }
-  } catch {}
-  return { westBank: 20, jerusalem: 30, interior: 75 };
-}
-import { quoteCartOffers, readCartOfferSettings, type CartOfferInput, type CartOfferQuote } from "@shared/cartOffers";
-import { saleOriginalPrice } from "@shared/orderDiscounts";
-
-/** The one cart offer this order gets (free delivery / gift / bundle discount), decided on the server. */
-async function cartOfferFor(input: CartOfferInput): Promise<CartOfferQuote> {
-  const rows = await storage.getSiteSettings();
-  const map: Record<string, string> = {};
-  for (const row of rows as any[]) map[row.key] = row.value;
-  return quoteCartOffers(readCartOfferSettings(map), input);
-}
-
-/** Written into the order's notes so whoever packs it sees the offer (above all the free gift). */
-async function offerNote(offer: CartOfferQuote): Promise<string> {
-  if (!offer.applied) return "";
-  if (offer.applied === "gift") {
-    const rows = await storage.getSiteSettings();
-    const map: Record<string, string> = {};
-    for (const row of rows as any[]) map[row.key] = row.value;
-    return `[عرض السلة: ${readCartOfferSettings(map).giftTextAr} — أضيفوها مع الطلب]`;
-  }
-  if (offer.applied === "delivery") return `[عرض السلة: خصم توصيل ₪${offer.shippingDiscount.toFixed(2)}]`;
-  return `[عرض السلة: خصم الكمية ₪${offer.bundleDiscount.toFixed(2)}]`;
-}
-const withOfferNote = (notes: unknown, note: string) => {
-  // The offer line is the shop's own: one typed into the customer's notes is dropped, so nobody
-  // can fake a free gift or a discount for whoever packs the order.
-  const own = typeof notes === "string" ? notes.replace(/\[عرض السلة:[^\]]*\]/g, "").trim() : "";
-  return [own, note].filter(Boolean).join("\n") || null;
-};
-
-/** The offer kept on the order itself, so the admin sees what it took off (decided here, never
- *  by the client). "none" marks an order that got no offer, so its notes are never read for one. */
-function offerColumns(offer: CartOfferQuote): { cartOffer: string; shippingDiscount: string | null; bundleDiscount: string | null } {
-  return {
-    cartOffer: offer.applied ?? "none",
-    shippingDiscount: offer.shippingDiscount > 0 ? offer.shippingDiscount.toFixed(2) : null,
-    bundleDiscount: offer.bundleDiscount > 0 ? offer.bundleDiscount.toFixed(2) : null,
-  };
-}
-
 import { getUncachableStripeClient, getStripePublishableKey } from "./stripeClient";
-import { initializeLahzaTransaction, verifyLahzaTransaction } from "./lahza";
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -675,9 +606,15 @@ async function normalizeProductPayload(input: any, options: { partial?: boolean 
     if (!clean.description) clean.description = clean.name;
     if (!clean.price || Number(clean.price) <= 0) throw new ProductRequestError("Product price must be greater than 0", [{ field: "price", message: "Invalid price" }]);
   }
-  if (clean.price !== undefined && clean.price !== null && Number(clean.price) <= 0) {
+  if (clean.price !== undefined && !(Number(clean.price) > 0)) {
     throw new ProductRequestError("Product price must be greater than 0", [{ field: "price", message: "Invalid price" }]);
   }
+  // No sale is no number at all: a sale of 0 would sell the piece for nothing.
+  if (clean.discountPrice != null) {
+    if (!Number.isFinite(Number(clean.discountPrice)) || Number(clean.discountPrice) < 0) throw new ProductRequestError("Discount price is not a number", [{ field: "discountPrice", message: "Invalid price" }]);
+    if (Number(clean.discountPrice) === 0) clean.discountPrice = null;
+  }
+  if (clean.costPrice != null && !(Number(clean.costPrice) >= 0)) throw new ProductRequestError("Cost is not a number", [{ field: "costPrice", message: "Invalid cost" }]);
   if (clean.discountPrice !== undefined && clean.discountPrice !== null && clean.price !== undefined && clean.price !== null) {
     if (Number(clean.discountPrice) >= Number(clean.price)) {
       throw new ProductRequestError("Discount price must be lower than price", [{ field: "discountPrice", message: "Must be lower than price" }]);
@@ -1271,6 +1208,8 @@ export async function registerRoutes(
     });
   });
 
+
+  registerCheckoutRoutes(app);
 
   // Firebase social login (Google / Facebook)
   app.post("/api/auth/firebase-login", async (req, res) => {
@@ -2073,6 +2012,7 @@ export async function registerRoutes(
       // When admin submits on behalf of a customer, attribute the request to the order's owner
       const effectiveUserId = (isAdmin && orderData.order.userId) ? orderData.order.userId : userId;
       if (orderData.order.status !== "Delivered") return res.status(400).json({ message: "order_not_delivered" });
+      if (orderData.order.paymentMethod === "Exchange") return res.status(400).json({ message: "exchange_order" });
 
       // Window is measured from the delivery date (تم التسليم), not the order date.
       // Fall back to createdAt only for legacy orders delivered before deliveredAt existed.
@@ -2184,131 +2124,62 @@ export async function registerRoutes(
     if (!req.isAuthenticated() || (req.user as any).role !== "admin") return res.status(401).json({ message: "Unauthorized" });
     try {
       const { status, adminNote } = z.object({
-        status: z.enum(["pending", "approved", "denied"]),
+        status: z.enum(["approved", "denied"]),
         adminNote: z.string().max(1000).optional().nullable(),
       }).parse(req.body);
 
-      const exchangeReq = await storage.getExchangeRequestById(Number(req.params.id));
-      if (!exchangeReq) return res.status(404).json({ message: "Not found" });
-
-      // Auto-create a new order when approving
-      if (status === "approved" && exchangeReq.status !== "approved") {
-        const origOrder = exchangeReq.order;
-        const product = exchangeReq.product;
-        if (origOrder && product) {
-          // Use the price the customer actually paid on the original order
-          // item, not today's live product price — the product's price may
-          // have changed (or been discounted differently) since purchase.
-          const origOrderData = await storage.getOrder(origOrder.id);
-          const origItem = origOrderData?.items.find((i) => i.id === exchangeReq.orderItemId);
-          const originalPrice = String(origItem?.price ?? product.price ?? "0");
-          const shippingCost = String(origOrder.shippingCost ?? "0");
-          const totalAmount = String(parseFloat(shippingCost) || 0);
-          const exchangeNote = `استبدال لطلب رقم #${String(origOrder.id).padStart(6, "0")} · السعر الأصلي: ₪${parseFloat(originalPrice).toFixed(2)}`;
-
-          await storage.createOrder(
-            {
-              userId: exchangeReq.userId,
-              totalAmount,
-              shippingCost,
-              shippingRegion: origOrder.shippingRegion ?? null,
-              status: "Pending",
-              paymentMethod: "Exchange",
-              fullName: origOrder.fullName,
-              phone: origOrder.phone,
-              phone2: origOrder.phone2 ?? null,
-              address: origOrder.address,
-              city: origOrder.city,
-              notes: exchangeNote,
-              discountCode: "EXCHANGE",
-              discountAmount: originalPrice,
-              creditUsed: null,
-            },
-            [
-              {
-                productId: exchangeReq.productId,
-                quantity: 1,
-                price: originalPrice,
-                size: exchangeReq.preferredSize ?? null,
-                color: exchangeReq.preferredColor ?? null,
-              },
-            ],
-            true // skipStockCheck: exchange orders must never fail approval due to low stock
-          );
-
-          // Reconcile inventory: the customer is returning the size/color
-          // they originally received (goes back into stock) and receiving
-          // the preferred size/color instead (comes out of stock). Neither
-          // side ever blocks approval — stock is clamped at 0 if it runs out.
-          if (origItem) {
-            await storage.adjustProductSizeStock(
-              exchangeReq.productId,
-              origItem.color ?? null,
-              origItem.size ?? null,
-              1,
-            );
-          }
-          await storage.adjustProductSizeStock(
-            exchangeReq.productId,
-            exchangeReq.preferredColor ?? null,
-            exchangeReq.preferredSize ?? null,
-            -1,
-          );
-        }
-      }
-
-      const updated = await storage.updateExchangeRequest(Number(req.params.id), status, adminNote ?? undefined);
+      const updated = await storage.decideExchange(Number(req.params.id), status, adminNote ?? null, await generateUniquePickupCode());
       if (!updated) return res.status(404).json({ message: "Not found" });
 
-      // Notify the customer when their exchange is approved or denied
-      if (status === "approved" || status === "denied") {
-        const exchReq = await storage.getExchangeRequestById(Number(req.params.id));
-        if (exchReq) {
-          const orderRef = `#${String(exchReq.orderId).padStart(6, "0")}`;
-          const productName = exchReq.product?.name ?? "المنتج";
+      // Tell her what was decided.
+      const exchReq = await storage.getExchangeRequestById(Number(req.params.id));
+      if (exchReq) {
+        const orderRef = `#${String(exchReq.orderId).padStart(6, "0")}`;
+        const productName = exchReq.product?.name ?? "المنتج";
 
-          // In-app notification
-          await storage.createNotification({
-            userId: exchReq.userId,
-            type: `exchange_${status}`,
-            message: status === "approved"
-              ? `Your exchange request for order ${orderRef} (${productName}) has been approved.`
-              : `Your exchange request for order ${orderRef} (${productName}) has been denied.`,
-            messageAr: status === "approved"
-              ? `تمت الموافقة على طلب الاستبدال للطلب ${orderRef} (${productName}).`
-              : `تم رفض طلب الاستبدال للطلب ${orderRef} (${productName}).`,
-            link: "/profile?tab=exchanges&subtab=submitted",
-          });
+        // In-app notification
+        await storage.createNotification({
+          userId: exchReq.userId,
+          type: `exchange_${status}`,
+          message: status === "approved"
+            ? `Your exchange request for order ${orderRef} (${productName}) has been approved.`
+            : `Your exchange request for order ${orderRef} (${productName}) has been denied.`,
+          messageAr: status === "approved"
+            ? `تمت الموافقة على طلب الاستبدال للطلب ${orderRef} (${productName}).`
+            : `تم رفض طلب الاستبدال للطلب ${orderRef} (${productName}).`,
+          link: "/profile?tab=exchanges&subtab=submitted",
+        });
 
-          // Email + WhatsApp notification so the customer doesn't miss the update
-          if (exchReq.userId) {
-            const customerUser = await storage.getUser(exchReq.userId);
-            if (customerUser?.email && !isPlaceholderEmail(customerUser.email)) {
-              sendExchangeStatusEmail(customerUser.email, {
-                status: status as "approved" | "denied",
-                orderRef,
-                productName,
-                adminNote: adminNote ?? null,
-                preferredSize: exchReq.preferredSize ?? null,
-                preferredColor: exchReq.preferredColor ?? null,
-              }).catch(console.error);
-            }
-            if ((customerUser as any)?.phone) {
-              const statusAr = status === "approved" ? "تمت الموافقة ✅" : "تم الرفض ❌";
-              const waMsg =
-                `مرحباً ${customerUser!.fullName || ""} 👋\n\n` +
-                `طلب الاستبدال للطلب ${orderRef} (${productName}):\n` +
-                `الحالة: ${statusAr}\n` +
-                (adminNote ? `ملاحظة: ${adminNote}\n` : "") +
-                `\nشكراً — Lucerne Boutique 🌿`;
-              sendTextMessage((customerUser as any).phone, waMsg).catch(console.error);
-            }
+        // Email + WhatsApp notification so the customer doesn't miss the update
+        if (exchReq.userId) {
+          const customerUser = await storage.getUser(exchReq.userId);
+          if (customerUser?.email && !isPlaceholderEmail(customerUser.email)) {
+            sendExchangeStatusEmail(customerUser.email, {
+              status,
+              orderRef,
+              productName,
+              adminNote: adminNote ?? null,
+              preferredSize: exchReq.preferredSize ?? null,
+              preferredColor: exchReq.preferredColor ?? null,
+            }).catch(console.error);
+          }
+          if ((customerUser as any)?.phone) {
+            const statusAr = status === "approved" ? "تمت الموافقة ✅" : "تم الرفض ❌";
+            const waMsg =
+              `مرحباً ${customerUser!.fullName || ""} 👋\n\n` +
+              `طلب الاستبدال للطلب ${orderRef} (${productName}):\n` +
+              `الحالة: ${statusAr}\n` +
+              (adminNote ? `ملاحظة: ${adminNote}\n` : "") +
+              `\nشكراً — Lucerne Boutique 🌿`;
+            sendTextMessage((customerUser as any).phone, waMsg).catch(console.error);
           }
         }
       }
 
       res.json(updated);
     } catch (err: any) {
+      // Pressed twice, or another admin answered first.
+      if (err?.message === "EXCHANGE_DECIDED") return res.status(409).json({ message: "exchange_decided" });
       res.status(400).json({ message: err.message || "Validation error" });
     }
   });
@@ -2528,7 +2399,16 @@ export async function registerRoutes(
       // the saved cost is left as it is (the pages no longer receive it, so they send none).
       if (cleanInput.costPrice !== undefined && !mayChangeCost(req)) delete cleanInput.costPrice;
       const input: any = api.products.update.input.parse(cleanInput);
-      const product = await storage.updateProduct(productId, input);
+      // Only the sale price was sent: it is checked against the price the product has.
+      if (input.discountPrice != null && input.price == null) {
+        const saved = await storage.getProduct(productId);
+        if (saved && Number(input.discountPrice) >= Number(saved.price)) throw new ProductRequestError("Discount price must be lower than price", [{ field: "discountPrice", message: "Must be lower than price" }]);
+      }
+      // The stock the page was opened with: a pair sold while it was open stays sold.
+      const seen = Array.isArray(req.body?.stockSeen)
+        ? req.body.stockSeen.map((it: any) => (it ? { name: typeof it.name === "string" ? it.name : null, sizeInventory: normalizeInventoryPayload(it.sizeInventory || {}) } : null))
+        : undefined;
+      const product = await storage.updateProduct(productId, input, seen);
       if (!product) return failureResponse(res, 404, "Not found");
       return successResponse(res, product, 200, product as any);
     } catch (err: any) {
@@ -2731,39 +2611,11 @@ export async function registerRoutes(
     try {
       const productId = Number(req.params.id);
       if (!Number.isInteger(productId) || productId <= 0) return failureResponse(res, 400, "Invalid product ID");
-      const { variantName, sizeInventory } = req.body as {
-        variantName?: string;
-        sizeInventory: Record<string, number>;
-      };
-      const cleanInventory = normalizeInventoryPayload(sizeInventory);
-      const product = await storage.getProduct(productId);
+      const { variantName, sizeInventory, seen } = req.body as { variantName?: string; sizeInventory: Record<string, number>; seen?: Record<string, number> };
+      const product: any = await storage.setSizes(productId, variantName || null, normalizeInventoryPayload(sizeInventory), seen ? normalizeInventoryPayload(seen, "seen") : undefined);
       if (!product) return failureResponse(res, 404, "Not found");
-      const colorVariants = ((product as any).colorVariants || []) as Array<{ name: string; sizeInventory: Record<string, number>; [key: string]: any }>;
-      if (colorVariants.length > 0 && variantName) {
-        let matched = false;
-        const updated = colorVariants.map((cv) => {
-          if (cv.name !== variantName) return cv;
-          matched = true;
-          return {
-            ...cv,
-            sizeInventory: cleanInventory,
-            sizes: Object.keys(cleanInventory),
-          };
-        });
-        if (!matched) return failureResponse(res, 404, "Variant not found");
-        const mergedSizeInv: Record<string, number> = {};
-        updated.forEach((cv) => {
-          Object.entries(cv.sizeInventory || {}).forEach(([size, qty]) => {
-            mergedSizeInv[size] = (mergedSizeInv[size] || 0) + Number(qty || 0);
-          });
-        });
-        const totalStock = Object.values(mergedSizeInv).reduce((sum, qty) => sum + Number(qty || 0), 0);
-        await storage.updateProduct(productId, { colorVariants: updated, sizeInventory: mergedSizeInv, stockQuantity: totalStock } as any);
-        return successResponse(res, { productId, variantName, sizeInventory: cleanInventory, stockQuantity: totalStock });
-      }
-      const totalStock = Object.values(cleanInventory).reduce((s: number, q: any) => s + Number(q || 0), 0);
-      await storage.updateProduct(productId, { sizeInventory: cleanInventory, stockQuantity: totalStock } as any);
-      return successResponse(res, { productId, sizeInventory: cleanInventory, stockQuantity: totalStock });
+      const saved = (product.colorVariants || []).find((cv: any) => cv.name === variantName)?.sizeInventory ?? product.sizeInventory;
+      return successResponse(res, { productId, variantName, sizeInventory: saved, stockQuantity: product.stockQuantity });
     } catch (err: any) {
       logProductError("products.variant-stock", err, { id: req.params.id, payload: req.body, userId: (req.user as any)?.id });
       const status = err?.name === "ProductRequestError" || Array.isArray(err?.issues) ? 400 : 500;
@@ -3542,366 +3394,11 @@ export async function registerRoutes(
     res.json(payload);
   });
 
-  function checkStockForItems(items: Array<{productId: number; quantity: number; size?: string | null; color?: string | null}>, products: Map<number, any>): { productId: number; name: string; color?: string | null; size?: string | null; reason: string; available?: number; requested?: number }[] {
-    const outOfStock: { productId: number; name: string; color?: string | null; size?: string | null; reason: string; available?: number; requested?: number }[] = [];
-    for (const item of items) {
-      const product = products.get(item.productId);
-      if (!product) {
-        outOfStock.push({ productId: item.productId, name: `Product #${item.productId}`, color: item.color, size: item.size, reason: "not_found" });
-        continue;
-      }
-      const colorVariants = ((product as any).colorVariants || []) as Array<{name: string; sizes: string[]; sizeInventory: Record<string, number>}>;
-      const itemColor = item.color;
-      const itemSize = item.size;
-
-      if (colorVariants.length > 0) {
-        if (!itemColor) {
-          outOfStock.push({ productId: item.productId, name: product.name, color: itemColor, size: itemSize, reason: "color_required" });
-          continue;
-        }
-        const variant = colorVariants.find(v => v.name === itemColor);
-        if (!variant) {
-          outOfStock.push({ productId: item.productId, name: product.name, color: itemColor, size: itemSize, reason: "color_unavailable" });
-          continue;
-        }
-        const vInv = variant.sizeInventory || {};
-        const hasSizes = Object.keys(vInv).length > 0;
-        if (hasSizes) {
-          if (!itemSize) {
-            outOfStock.push({ productId: item.productId, name: product.name, color: itemColor, size: itemSize, reason: "size_required" });
-            continue;
-          }
-          if (vInv[itemSize] === undefined) {
-            outOfStock.push({ productId: item.productId, name: product.name, color: itemColor, size: itemSize, reason: "size_unavailable" });
-            continue;
-          }
-          const avail = vInv[itemSize];
-          if (avail < item.quantity) {
-            outOfStock.push({
-              productId: item.productId, name: product.name, color: itemColor, size: itemSize,
-              reason: avail === 0 ? "sold_out" : "insufficient_stock",
-              available: avail, requested: item.quantity
-            });
-            continue;
-          }
-        } else {
-          const variantTotal = Object.values(vInv).reduce((s, q) => s + q, 0);
-          if (variantTotal < item.quantity) {
-            outOfStock.push({
-              productId: item.productId, name: product.name, color: itemColor, size: itemSize,
-              reason: variantTotal === 0 ? "sold_out" : "insufficient_stock",
-              available: variantTotal, requested: item.quantity
-            });
-            continue;
-          }
-        }
-      } else {
-        const inv = (product.sizeInventory as Record<string, number>) || {};
-        if (itemSize && Object.keys(inv).length > 0) {
-          if (inv[itemSize] === undefined) {
-            outOfStock.push({ productId: item.productId, name: product.name, color: itemColor, size: itemSize, reason: "size_unavailable" });
-            continue;
-          }
-          const avail = inv[itemSize];
-          if (avail < item.quantity) {
-            outOfStock.push({
-              productId: item.productId, name: product.name, color: itemColor, size: itemSize,
-              reason: avail === 0 ? "sold_out" : "insufficient_stock",
-              available: avail, requested: item.quantity
-            });
-            continue;
-          }
-        } else {
-          const avail = product.stockQuantity;
-          if (avail < item.quantity) {
-            outOfStock.push({
-              productId: item.productId, name: product.name, color: itemColor, size: itemSize,
-              reason: avail === 0 ? "sold_out" : "insufficient_stock",
-              available: avail, requested: item.quantity
-            });
-            continue;
-          }
-        }
-      }
-    }
-    return outOfStock;
-  }
-
-  app.post("/api/cart/validate", async (req, res) => {
-    try {
-      const items = req.body.items as Array<{productId: number; quantity: number; size?: string | null; color?: string | null}>;
-      if (!items || !Array.isArray(items)) return res.status(400).json({ message: "Invalid items" });
-
-      const products = new Map<number, any>();
-      for (const item of items) {
-        const product = await storage.getProduct(item.productId);
-        if (product) products.set(item.productId, product);
-      }
-
-      const outOfStock = checkStockForItems(items, products);
-      res.json({ valid: outOfStock.length === 0, outOfStock });
-    } catch (err) {
-      console.error(err);
-      res.status(500).json({ message: "Validation error" });
-    }
-  });
-
-  app.post(api.orders.create.path, guestAwareOrderLimiter, async (req, res) => {
-    const isGuest = !req.isAuthenticated();
-    if (isGuest && !(await isGuestCheckoutEnabled())) {
-      return res.status(401).json({ message: "يجب تسجيل الدخول لإتمام الطلب" });
-    }
-    try {
-      const input = api.orders.create.input.parse(req.body);
-      const userId: number | null = isGuest ? null : (req.user as any).id;
-
-      // Pickup is online-payment only, so it never goes through this cash-on-delivery route.
-      if ((input.order as any).deliveryMethod === "pickup") {
-        return res.status(400).json({ message: "pickup_requires_online_payment", code: "PICKUP_ONLINE_ONLY" });
-      }
-      let guestEmail: string | null = null;
-      if (isGuest) {
-        // "+970 52…" is really "+972 52…": store the number the way it can actually be called
-        const canonicalGuestPhone = canonicalPhone((input.order as any).phone);
-        if (canonicalGuestPhone) (input.order as any).phone = canonicalGuestPhone;
-        const guestError = validateGuestInfo({ ...(input.order as any) }, "delivery");
-        if (guestError) return res.status(400).json({ message: guestError, code: "GUEST_INFO_INVALID" });
-        // Guests get no discount codes and no loyalty credit — those belong to accounts.
-        if ((input.order as any).discountCode || Number((req.body as any)?.useCredit) > 0) {
-          return res.status(400).json({ message: "guest_discount_not_allowed", code: "GUEST_NO_DISCOUNT" });
-        }
-        // The guest must have confirmed this phone (SMS) or email (code) first.
-        const proof = verifyGuestProof((req.body as any)?.guestProof);
-        if (!proof) return res.status(400).json({ message: "guest_verification_required", code: "GUEST_VERIFY_REQUIRED" });
-        if (!guestProofMatchesOrder(proof, { phone: (input.order as any).phone, guestEmail: (input.order as any).guestEmail })) {
-          return res.status(400).json({ message: "guest_verification_mismatch", code: "GUEST_VERIFY_MISMATCH" });
-        }
-        guestEmail = proof.channel === "email" ? proof.target : cleanGuestEmail((input.order as any).guestEmail);
-      }
-
-      const products = new Map<number, any>();
-      for (const item of input.items) {
-        const product = await storage.getProduct(item.productId);
-        if (product) products.set(item.productId, product);
-      }
-
-      const outOfStock = checkStockForItems(input.items, products);
-      if (outOfStock.length > 0) {
-        return res.status(400).json({
-          message: "Some items are sold out",
-          code: "OUT_OF_STOCK",
-          outOfStock,
-        });
-      }
-      
-      const region = (input.order as any).shippingRegion as string | undefined;
-      const shippingRates = await getShippingRates();
-      if (!region || shippingRates[region] === undefined) {
-        return res.status(400).json({ message: "Invalid or missing shipping region" });
-      }
-      const serverShippingCost = shippingRates[region];
-
-      const verifiedItems: { productId: number; quantity: number; price: string; originalPrice: string | null; size?: string | null; color?: string | null }[] = [];
-      let subtotal = 0;
-      for (const item of input.items) {
-        const product = await storage.getProduct(item.productId);
-        if (!product) continue;
-        const dbPrice = product.discountPrice ? Number(product.discountPrice) : Number(product.price);
-        verifiedItems.push({ ...item, price: dbPrice.toString(), originalPrice: saleOriginalPrice(product) });
-        subtotal += dbPrice * item.quantity;
-      }
-
-      let discountAmount = 0;
-      let appliedDiscountCode: string | null = null;
-      const clientDiscountCode = isGuest ? undefined : ((input.order as any).discountCode as string | undefined);
-      if (clientDiscountCode) {
-        const discount = await storage.validateDiscountCode(clientDiscountCode);
-        if (discount && discount.maxUsesPerUser) {
-          const userUses = await storage.getUserDiscountCodeUseCount(userId as number, discount.code);
-          if (userUses >= discount.maxUsesPerUser) {
-            return res.status(400).json({ message: "already_used_by_user" });
-          }
-        }
-        if (discount) {
-          let discountableSubtotal = subtotal;
-          const hasCatFilter = discount.categoryIds && discount.categoryIds.length > 0;
-          const hasSubCatFilter = discount.subcategoryIds && discount.subcategoryIds.length > 0;
-          const hasCatExcludeFilter = discount.categoryExcludeIds && discount.categoryExcludeIds.length > 0;
-          const hasSubCatExcludeFilter = discount.subcategoryExcludeIds && discount.subcategoryExcludeIds.length > 0;
-          if (hasCatFilter || hasSubCatFilter || hasCatExcludeFilter || hasSubCatExcludeFilter) {
-            discountableSubtotal = 0;
-            for (const item of input.items) {
-              const product = await storage.getProduct(item.productId);
-              if (!product) continue;
-
-              const catMatch = hasCatFilter && product.categoryId != null && discount.categoryIds!.includes(product.categoryId);
-              const productSubIds: number[] = Array.isArray((product as any).subcategoryIds) ? (product as any).subcategoryIds : [];
-              const allSubIds = product.subcategoryId != null
-                ? Array.from(new Set([...productSubIds, product.subcategoryId]))
-                : productSubIds;
-              const subCatMatch = hasSubCatFilter && allSubIds.some((id) => discount.subcategoryIds!.includes(id));
-
-              // Preserve the existing OR behavior when include restrictions are used.
-              // With no include restrictions, every product is eligible unless excluded.
-              const matchesInclude = hasCatFilter || hasSubCatFilter
-                ? (catMatch || subCatMatch)
-                : true;
-
-              const excludedByCategory = hasCatExcludeFilter && product.categoryId != null && discount.categoryExcludeIds!.includes(product.categoryId);
-              const excludedBySubcategory = hasSubCatExcludeFilter &&
-                allSubIds.some((id) => discount.subcategoryExcludeIds!.includes(id));
-
-              if (matchesInclude && !excludedByCategory && !excludedBySubcategory) {
-                const price = product.discountPrice ? Number(product.discountPrice) : Number(product.price);
-                discountableSubtotal += price * item.quantity;
-              }
-            }
-          }
-          discountAmount = Math.round(discountableSubtotal * (discount.discountPercent / 100) * 100) / 100;
-          appliedDiscountCode = discount.code;
-          await storage.useDiscountCode(discount.code);
-        }
-      }
-
-      // Cart offer: one of free delivery / gift / bundle discount. The server decides it from
-      // its own prices; the client only says which unlocked offer the customer picked.
-      const cartOffer = await cartOfferFor({
-        spend: subtotal - discountAmount,
-        itemCount: verifiedItems.reduce((n, it) => n + (Number(it.quantity) || 0), 0),
-        region,
-        shipping: serverShippingCost,
-        chosen: (req.body as any)?.cartOffer,
-      });
-      const shippingAfterOffer = Math.max(0, Math.round((serverShippingCost - cartOffer.shippingDiscount) * 100) / 100);
-      discountAmount = Math.round((discountAmount + cartOffer.bundleDiscount) * 100) / 100;
-      const cartOfferNote = await offerNote(cartOffer);
-
-      // Loyalty credit usage (optional)
-      const requestedCredit = isGuest ? 0 : Math.max(0, Number((req.body as any)?.useCredit) || 0);
-      let creditUsed = 0;
-      if (requestedCredit > 0) {
-        const userRecord = await storage.getUser(userId as number);
-        const availableCredit = Number((userRecord as any)?.credit || 0);
-        const maxApplicable = Math.max(0, subtotal - discountAmount);
-        creditUsed = Math.min(requestedCredit, availableCredit, maxApplicable);
-        creditUsed = Math.round(creditUsed * 100) / 100;
-      }
-
-      const totalAmount = subtotal - discountAmount - creditUsed + shippingAfterOffer;
-
-      const order = await storage.createOrder({
-        ...input.order,
-        userId,
-        notes: withOfferNote((input.order as any).notes, cartOfferNote),
-        totalAmount: totalAmount.toString(),
-        shippingCost: shippingAfterOffer.toString(),
-        shippingRegion: region,
-        status: "Pending",
-        deliveryMethod: "delivery",
-        guestEmail,
-        discountCode: appliedDiscountCode,
-        discountAmount: discountAmount > 0 ? discountAmount.toString() : null,
-        creditUsed: creditUsed > 0 ? creditUsed.toString() : null,
-        ...offerColumns(cartOffer),
-      }, verifiedItems);
-
-      if (creditUsed > 0 && userId) {
-        await storage.deductUserCredit(userId, creditUsed);
-      }
-
-      // Sync checkout info back to user profile (fill empty fields only)
-      if (userId) {
-        try {
-          const userRecord = await storage.getUser(userId);
-          if (userRecord) {
-            const updates: Record<string, string> = {};
-            if (!userRecord.fullName && input.order.fullName) updates.fullName = input.order.fullName;
-            if (!userRecord.phone && input.order.phone) updates.phone = input.order.phone;
-            if (!userRecord.address && input.order.address) updates.address = input.order.address;
-            if (Object.keys(updates).length > 0) await storage.updateUser(userId, updates as any);
-          }
-        } catch (e) { /* non-critical — don't fail the order */ }
-      }
-
-      const itemDetails = verifiedItems.map((item) => {
-        return {
-          name: `Product #${item.productId}`,
-          quantity: item.quantity,
-          price: item.price,
-          size: item.size,
-          color: item.color,
-        };
-      });
-      
-      const productNames = await Promise.all(verifiedItems.map(async (item) => {
-        const product = await storage.getProduct(item.productId);
-        return product?.name || `Product #${item.productId}`;
-      }));
-      itemDetails.forEach((d, i) => { d.name = productNames[i]; });
-
-      sendOrderNotification({
-        orderId: order.id,
-        customerName: input.order.fullName,
-        phone: input.order.phone,
-        address: input.order.address,
-        city: input.order.city,
-        totalAmount: totalAmount.toFixed(2),
-        paymentMethod: input.order.paymentMethod || "Cash on delivery",
-        items: itemDetails,
-      }).catch(console.error);
-
-      const customerUser = userId ? await storage.getUser(userId) : undefined;
-      const confirmationEmail = customerUser?.email || guestEmail || "";
-      if (confirmationEmail && !isPlaceholderEmail(confirmationEmail)) {
-        sendOrderConfirmationToCustomer(confirmationEmail, {
-          orderId: order.id,
-          customerName: input.order.fullName,
-          phone: input.order.phone,
-          address: input.order.address,
-          city: input.order.city,
-          totalAmount: totalAmount.toFixed(2),
-          shippingCost: shippingAfterOffer.toString(),
-          shippingRegion: region || "",
-          paymentMethod: input.order.paymentMethod || "Cash on delivery",
-          items: itemDetails,
-        }).catch(console.error);
-      }
-      let checkoutWhatsAppEnabled = true;
-      try {
-        checkoutWhatsAppEnabled = (await storage.getSiteSetting("checkout_whatsapp_enabled")) !== "false";
-      } catch (e) {
-        console.error("[order] failed to read checkout WhatsApp setting:", e);
-      }
-      // Guests confirmed by SMS/email, so they don't get the WhatsApp order-confirmation message.
-      if (input.order.phone && checkoutWhatsAppEnabled && !isGuest) {
-        sendOrderConfirmationWA(input.order.phone, {
-          customerName: input.order.fullName,
-          orderId: order.id,
-          totalAmount: totalAmount.toFixed(2),
-          items: itemDetails.map(i => ({ name: i.name, quantity: i.quantity })),
-        }).catch(console.error);
-      }
-      
-      res.status(201).json(isGuest ? { ...order, guestToken: guestOrderToken(order.id) } : order);
-    } catch (err: any) {
-      console.error("[POST /api/orders] error:", err);
-      const msg: string = err?.message || "";
-      if (msg.startsWith("STOCK_ERROR:")) {
-        return res.status(409).json({
-          message: msg.replace("STOCK_ERROR:", "").trim(),
-          code: "OUT_OF_STOCK",
-        });
-      }
-      res.status(400).json({ message: msg || "Validation error" });
-    }
-  });
-
   // Helper: create order status notification for customer
   async function notifyOrderStatus(order: any, status: string) {
     if (!order?.userId) return;
     const notifyStatuses: Record<string, [string, string]> = {
-      Processing: ["طلبك قيد المعالجة الآن", "Your order is now being processed"],
-      Shipped:    ["طلبك في الطريق إليك 🚚", "Your order is on the way 🚚"],
+      OnTheWay:   ["طلبك في الطريق إليك 🚚", "Your order is on the way 🚚"],
       Delivered:  ["تم تسليم طلبك بنجاح ✓", "Your order has been delivered ✓"],
       Cancelled:  ["تم إلغاء طلبك", "Your order has been cancelled"],
       ReadyForPickup: ["طلبك جاهز للاستلام من المتجر 🛍️", "Your order is ready for pickup at the store 🛍️"],
@@ -3918,27 +3415,48 @@ export async function registerRoutes(
     });
   }
 
+  const orderStatus = z.enum(["Pending", "ReadyForPickup", "OnTheWay", "Delivered", "Cancelled"]);
+
+  /** A change to an order that could not be made, in a form the orders page has words for. */
+  function answerOrderError(res: Response, err: any) {
+    const msg = String(err?.message || "");
+    if (msg.startsWith("STOCK_ERROR:")) {
+      const [available, piece] = msg.slice("STOCK_ERROR:".length).split("|");
+      return res.status(409).json({ message: "out_of_stock", available: Number(available) || 0, piece });
+    }
+    const known: Record<string, [number, string]> = {
+      ORDER_NOT_FOUND: [404, "order_not_found"], ORDER_ITEM_NOT_FOUND: [404, "order_item_not_found"], PRODUCT_NOT_FOUND: [404, "product_not_found"],
+      ORDER_CANCELLED: [409, "order_cancelled"], CANNOT_REMOVE_LAST_ITEM: [400, "cannot_remove_last_item"],
+    };
+    if (known[msg]) return res.status(known[msg][0]).json({ message: known[msg][1] });
+    if (!(err instanceof z.ZodError)) console.error("[orders] change failed:", err);
+    return res.status(400).json({ message: "order_change_failed" });
+  }
+
+  /** Moves one order along and tells its customer, when it really moved. */
+  async function moveOrder(id: number, status: string): Promise<any> {
+    const before = await storage.getOrder(id);
+    const order = await storage.updateOrderStatus(id, status);
+    if (!order || before?.order.status === status) return order;
+    await notifyOrderStatus(order, status);
+    // Pickup customers (incl. guests with no account) are told on WhatsApp the moment it's ready.
+    if (status === "ReadyForPickup" && order.phone) {
+      sendOrderStatusWA(order.phone, { customerName: order.fullName, orderId: order.id, status, pickupCode: order.pickupCode }).catch(console.error);
+    }
+    return order;
+  }
+
   app.patch(api.orders.updateStatus.path, async (req, res) => {
     if (!req.isAuthenticated() || (req.user as any).role !== 'admin') {
       return res.status(401).json({ message: "Unauthorized" });
     }
     try {
-      const input = api.orders.updateStatus.input.parse(req.body);
-      const order = await storage.updateOrderStatus(Number(req.params.id), input.status);
-      if (!order) return res.status(404).json({ message: "Not found" });
-      await notifyOrderStatus(order, input.status);
-      // Pickup customers (incl. guests with no account) are told on WhatsApp the moment it's ready.
-      if (input.status === "ReadyForPickup" && order.phone) {
-        sendOrderStatusWA(order.phone, {
-          customerName: order.fullName,
-          orderId: order.id,
-          status: input.status,
-          pickupCode: order.pickupCode,
-        }).catch(console.error);
-      }
+      const { status } = z.object({ status: orderStatus }).parse(req.body);
+      const order = await moveOrder(Number(req.params.id), status);
+      if (!order) return res.status(404).json({ message: "order_not_found" });
       res.json(order);
     } catch (err) {
-      res.status(400).json({ message: "Validation error" });
+      answerOrderError(res, err);
     }
   });
 
@@ -3958,12 +3476,8 @@ export async function registerRoutes(
       }).parse(req.body);
       const result = await storage.addOrderItem(Number(req.params.id), body);
       res.json(result);
-    } catch (err: any) {
-      const msg = err?.message || "";
-      if (msg === "ORDER_NOT_FOUND") return res.status(404).json({ message: "Order not found" });
-      if (msg === "PRODUCT_NOT_FOUND") return res.status(404).json({ message: "Product not found" });
-      console.error("[admin-order-items] add failed:", err);
-      res.status(400).json({ message: msg || "Failed to add item" });
+    } catch (err) {
+      answerOrderError(res, err);
     }
   });
 
@@ -3980,12 +3494,8 @@ export async function registerRoutes(
       }).parse(req.body);
       const result = await storage.updateOrderItem(Number(req.params.id), Number(req.params.itemId), body);
       res.json(result);
-    } catch (err: any) {
-      const msg = err?.message || "";
-      if (msg === "ORDER_ITEM_NOT_FOUND") return res.status(404).json({ message: "Order item not found" });
-      if (msg === "PRODUCT_NOT_FOUND") return res.status(404).json({ message: "Product not found" });
-      console.error("[admin-order-items] update failed:", err);
-      res.status(400).json({ message: msg || "Failed to update item" });
+    } catch (err) {
+      answerOrderError(res, err);
     }
   });
 
@@ -3996,12 +3506,8 @@ export async function registerRoutes(
     try {
       const result = await storage.removeOrderItem(Number(req.params.id), Number(req.params.itemId));
       res.json(result);
-    } catch (err: any) {
-      const msg = err?.message || "";
-      if (msg === "ORDER_ITEM_NOT_FOUND") return res.status(404).json({ message: "Order item not found" });
-      if (msg === "CANNOT_REMOVE_LAST_ITEM") return res.status(400).json({ message: "cannot_remove_last_item" });
-      console.error("[admin-order-items] remove failed:", err);
-      res.status(400).json({ message: msg || "Failed to remove item" });
+    } catch (err) {
+      answerOrderError(res, err);
     }
   });
 
@@ -4010,24 +3516,22 @@ export async function registerRoutes(
       return res.status(401).json({ message: "Unauthorized" });
     }
     try {
-      const { ids, status } = req.body as { ids: number[]; status: string };
-      if (!ids || !Array.isArray(ids) || ids.length === 0 || !status) {
-        return res.status(400).json({ message: "Invalid input" });
+      const { ids, status } = z.object({ ids: z.array(z.number().int().positive()).min(1).max(1000), status: orderStatus }).parse(req.body);
+      // One after the other: an order that can't move (its pieces were sold since) does not stop the rest.
+      let updated = 0;
+      const failed: { id: number; piece?: string }[] = [];
+      for (const id of Array.from(new Set(ids))) {
+        try {
+          if (await moveOrder(id, status)) updated++;
+        } catch (err: any) {
+          const msg = String(err?.message || "");
+          if (!msg.startsWith("STOCK_ERROR:")) console.error(`[orders] #${id} could not be moved:`, err);
+          failed.push({ id, piece: msg.startsWith("STOCK_ERROR:") ? msg.split("|")[1] : undefined });
+        }
       }
-      const results = await Promise.all(
-        ids.map(id => storage.updateOrderStatus(id, status))
-      );
-      await Promise.all(results.filter(Boolean).map(order => notifyOrderStatus(order, status)));
-      if (status === "ReadyForPickup") {
-        results.filter(Boolean).forEach((order: any) => {
-          if (order.phone && order.deliveryMethod === "pickup") {
-            sendOrderStatusWA(order.phone, { customerName: order.fullName, orderId: order.id, status, pickupCode: order.pickupCode }).catch(console.error);
-          }
-        });
-      }
-      res.json({ updated: results.filter(Boolean).length });
+      res.json({ updated, failed });
     } catch (err) {
-      res.status(400).json({ message: "Failed to update orders" });
+      answerOrderError(res, err);
     }
   });
 
@@ -4113,7 +3617,7 @@ export async function registerRoutes(
         if (product.discountPrice !== null && product.discountPrice !== undefined) {
           replacedExisting++;
         }
-        const discountPrice = (basePrice * (1 - discountPercent / 100)).toFixed(2);
+        const discountPrice = priceAfterPercent(basePrice, discountPercent).toFixed(2);
         await storage.updateProduct(id, { discountPrice } as any);
         updated++;
       }
@@ -4385,13 +3889,7 @@ export async function registerRoutes(
     if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
     try {
       const data = await storage.getUserLoyalty((req.user as any).id);
-      res.json({
-        points: data.points,
-        credit: data.credit,
-        pointsPerCredit: 450,
-        creditPerConversion: 15,
-        nextConversionIn: Math.max(0, 450 - (data.points % 450)),
-      });
+      res.json(data);
     } catch (err: any) {
       res.status(500).json({ message: err.message || "Failed to fetch loyalty" });
     }
@@ -4421,9 +3919,8 @@ export async function registerRoutes(
       const discount = await storage.validateDiscountCode(input.code);
       if (!discount) return res.status(404).json({ message: "Invalid or expired code" });
       if (discount.maxUsesPerUser && req.isAuthenticated()) {
-        const userId = (req.user as any).id;
-        const userUses = await storage.getUserDiscountCodeUseCount(userId, discount.code);
-        if (userUses >= discount.maxUsesPerUser) {
+        const me = req.user as any;
+        if ((await storage.discountUses(discount.code, me.id)) >= discount.maxUsesPerUser) {
           return res.status(400).json({ message: "already_used_by_user" });
         }
       }
@@ -4521,7 +4018,7 @@ export async function registerRoutes(
       const lineItems = await Promise.all(input.items.map(async (item) => {
         const product = await storage.getProduct(item.productId);
         if (!product) throw new Error(`Product ${item.productId} not found`);
-        const dbPrice = product.discountPrice ? Number(product.discountPrice) : Number(product.price);
+        const dbPrice = sellingPrice(product);
         const unitAmount = Math.round(dbPrice * 100);
         const sizePart = item.size ? ` - ${item.size}` : "";
         const colorPart = item.color ? ` (${item.color})` : "";
@@ -4552,7 +4049,7 @@ export async function registerRoutes(
       if (stripeClientCode) {
         const discount = await storage.validateDiscountCode(stripeClientCode);
         if (discount && discount.maxUsesPerUser) {
-          const userUses = await storage.getUserDiscountCodeUseCount(userId, discount.code);
+          const userUses = await storage.discountUses(discount.code, userId);
           if (userUses >= discount.maxUsesPerUser) {
             return res.status(400).json({ message: "already_used_by_user" });
           }
@@ -4565,17 +4062,9 @@ export async function registerRoutes(
             discountableSubtotal = 0;
             for (const item of input.items) {
               const product = await storage.getProduct(item.productId);
-              if (!product) continue;
-              const catMatch = hasCatFilter2 && product.categoryId != null && discount.categoryIds!.includes(product.categoryId);
-              const productSubIds2: number[] = Array.isArray((product as any).subcategoryIds) ? (product as any).subcategoryIds : [];
-              const allSubIds2 = product.subcategoryId != null
-                ? Array.from(new Set([...productSubIds2, product.subcategoryId]))
-                : productSubIds2;
-              const subCatMatch = hasSubCatFilter2 && allSubIds2.some((id) => discount.subcategoryIds!.includes(id));
-              if (catMatch || subCatMatch) {
-                const price = product.discountPrice ? Number(product.discountPrice) : Number(product.price);
-                discountableSubtotal += price * item.quantity;
-              }
+              if (!product || !discountCoversProduct(discount, product)) continue;
+              const price = sellingPrice(product);
+              discountableSubtotal += price * item.quantity;
             }
           }
           stripeDiscountAmount = Math.round(discountableSubtotal * (discount.discountPercent / 100) * 100) / 100;
@@ -4639,295 +4128,6 @@ export async function registerRoutes(
     }
   });
 
-  // --- Lahza Payment Routes ---
-  const pendingLahzaOrders = new Map<string, any>();
-
-  app.post("/api/lahza/create-checkout", guestAwareOrderLimiter, async (req, res) => {
-    const isGuest = !req.isAuthenticated();
-    if (isGuest && !(await isGuestCheckoutEnabled())) {
-      return res.status(401).json({ message: "يجب تسجيل الدخول لإتمام الطلب" });
-    }
-    try {
-      const { order, items } = req.body;
-      if (!order || !items || !Array.isArray(items)) {
-        return res.status(400).json({ message: "Invalid request" });
-      }
-
-      const userId: number | null = isGuest ? null : (req.user as any).id;
-      const userObj = userId ? await storage.getUser(userId) : undefined;
-
-      // Delivery vs. store pickup. Pickup can be switched off by the admin.
-      const deliveryMethod: "delivery" | "pickup" = order.deliveryMethod === "pickup" ? "pickup" : "delivery";
-      if (deliveryMethod === "pickup" && !(await isOnlinePickupEnabled())) {
-        return res.status(400).json({ message: "pickup_unavailable", code: "PICKUP_DISABLED" });
-      }
-
-      let guestEmail: string | null = null;
-      if (isGuest) {
-        const canonicalGuestPhone = canonicalPhone(order.phone);
-        if (canonicalGuestPhone) order.phone = canonicalGuestPhone;
-        const guestError = validateGuestInfo(order, deliveryMethod);
-        if (guestError) return res.status(400).json({ message: guestError, code: "GUEST_INFO_INVALID" });
-        if (order.discountCode || Number((req.body as any)?.useCredit) > 0) {
-          return res.status(400).json({ message: "guest_discount_not_allowed", code: "GUEST_NO_DISCOUNT" });
-        }
-        const proof = verifyGuestProof((req.body as any)?.guestProof);
-        if (!proof) return res.status(400).json({ message: "guest_verification_required", code: "GUEST_VERIFY_REQUIRED" });
-        if (!guestProofMatchesOrder(proof, { phone: order.phone, guestEmail: order.guestEmail })) {
-          return res.status(400).json({ message: "guest_verification_mismatch", code: "GUEST_VERIFY_MISMATCH" });
-        }
-        guestEmail = proof.channel === "email" ? proof.target : cleanGuestEmail(order.guestEmail);
-      }
-
-      const lahzaShippingRates = await getShippingRates();
-      if (deliveryMethod === "delivery" && (!order.shippingRegion || lahzaShippingRates[order.shippingRegion] === undefined)) {
-        return res.status(400).json({ message: "Invalid or missing shipping region" });
-      }
-
-      const products = new Map<number, any>();
-      const verifiedItems: any[] = [];
-      let subtotal = 0;
-      for (const item of items) {
-        const product = await storage.getProduct(item.productId);
-        if (!product) return res.status(400).json({ message: `Product ${item.productId} not found` });
-        products.set(item.productId, product);
-        const dbPrice = product.discountPrice ? Number(product.discountPrice) : Number(product.price);
-        subtotal += dbPrice * item.quantity;
-        verifiedItems.push({ ...item, price: dbPrice.toString(), originalPrice: saleOriginalPrice(product) });
-      }
-
-      const outOfStock = checkStockForItems(items, products);
-      if (outOfStock.length > 0) {
-        return res.status(400).json({
-          message: "Some items are sold out",
-          code: "OUT_OF_STOCK",
-          outOfStock,
-        });
-      }
-
-      let lahzaDiscountAmount = 0;
-      let lahzaAppliedCode: string | null = null;
-      if (order.discountCode && !isGuest) {
-        const dsc = await storage.validateDiscountCode(order.discountCode);
-        if (dsc && dsc.maxUsesPerUser) {
-          const userUses = await storage.getUserDiscountCodeUseCount(userId as number, dsc.code);
-          if (userUses >= dsc.maxUsesPerUser) {
-            return res.status(400).json({ message: "already_used_by_user" });
-          }
-        }
-        if (dsc) {
-          lahzaDiscountAmount = Math.round(subtotal * (dsc.discountPercent / 100) * 100) / 100;
-          lahzaAppliedCode = dsc.code;
-        }
-      }
-
-      // Cart offer (same rules as cash orders): one of free delivery / gift / bundle discount.
-      const lahzaOffer = await cartOfferFor({
-        spend: subtotal - lahzaDiscountAmount,
-        itemCount: verifiedItems.reduce((n: number, it: any) => n + (Number(it.quantity) || 0), 0),
-        region: deliveryMethod === "pickup" ? "" : order.shippingRegion,
-        shipping: deliveryMethod === "pickup" ? 0 : lahzaShippingRates[order.shippingRegion],
-        pickup: deliveryMethod === "pickup",
-        chosen: (req.body as any)?.cartOffer,
-      });
-      lahzaDiscountAmount = Math.round((lahzaDiscountAmount + lahzaOffer.bundleDiscount) * 100) / 100;
-      const lahzaOfferNote = await offerNote(lahzaOffer);
-
-      // Loyalty credit usage (optional)
-      const lahzaRequestedCredit = isGuest ? 0 : Math.max(0, Number((req.body as any)?.useCredit) || 0);
-      let lahzaCreditUsed = 0;
-      if (lahzaRequestedCredit > 0) {
-        const availableCredit = Number((userObj as any)?.credit || 0);
-        const maxApplicable = Math.max(0, subtotal - lahzaDiscountAmount);
-        lahzaCreditUsed = Math.min(lahzaRequestedCredit, availableCredit, maxApplicable);
-        lahzaCreditUsed = Math.round(lahzaCreditUsed * 100) / 100;
-      }
-
-      // Pickup orders have no shipping charge. The server decides this — never the client.
-      const fullShippingCost = deliveryMethod === "pickup" ? 0 : lahzaShippingRates[order.shippingRegion];
-      const shippingCost = Math.max(0, Math.round((fullShippingCost - lahzaOffer.shippingDiscount) * 100) / 100);
-      const totalAmount = subtotal - lahzaDiscountAmount - lahzaCreditUsed + shippingCost;
-      const reference = isGuest
-        ? `LUC-${Date.now()}-g${randomUUID().replace(/-/g, "").slice(0, 10)}`
-        : `LUC-${Date.now()}-${userId}`;
-      const baseUrl = `https://${req.headers.host}`;
-
-      const lahzaResult = await initializeLahzaTransaction({
-        email: userObj?.email || guestEmail || (isGuest ? `guest-${reference.slice(-10)}@lucerneboutique.com` : `user${userId}@lucerneboutique.com`),
-        amount: totalAmount,
-        reference,
-        callback_url: `${baseUrl}/checkout/success?reference=${reference}`,
-      });
-
-      pendingLahzaOrders.set(reference, {
-        orderData: {
-          ...order,
-          notes: withOfferNote(order.notes, lahzaOfferNote),
-          userId,
-          paymentMethod: "Card (Lahza)",
-          deliveryMethod,
-          guestEmail,
-          // Pickup orders store store-pickup placeholders because address/city are required columns.
-          shippingRegion: deliveryMethod === "pickup" ? PICKUP_REGION : order.shippingRegion,
-          address: deliveryMethod === "pickup" ? PICKUP_ADDRESS_PLACEHOLDER : order.address,
-          city: deliveryMethod === "pickup" ? PICKUP_CITY_PLACEHOLDER : order.city,
-          discountCode: lahzaAppliedCode,
-          discountAmount: lahzaDiscountAmount > 0 ? lahzaDiscountAmount : null,
-          creditUsed: lahzaCreditUsed > 0 ? lahzaCreditUsed : null,
-          ...offerColumns(lahzaOffer),
-        },
-        items: verifiedItems,
-        shippingCost,
-        totalAmount,
-        userEmail: userObj?.email || guestEmail || "",
-        creditUsed: lahzaCreditUsed,
-      });
-
-      res.json({ url: lahzaResult.authorization_url, reference });
-    } catch (err: any) {
-      console.error("Lahza create-checkout error:", err);
-      res.status(400).json({ message: err.message || "Failed to create checkout" });
-    }
-  });
-
-  // Remember finished payments so reloading the success page returns the same order
-  // instead of "not found" (important for guests, who have no account to look it up in).
-  const processedLahzaRefs = new Map<string, { order: any; guestToken?: string; at: number }>();
-  setInterval(() => {
-    const cutoff = Date.now() - 24 * 60 * 60 * 1000;
-    processedLahzaRefs.forEach((v, k) => { if (v.at < cutoff) processedLahzaRefs.delete(k); });
-  }, 60 * 60 * 1000).unref?.();
-
-  app.get("/api/lahza/verify", async (req, res) => {
-    try {
-      const reference = req.query.reference as string;
-      if (!reference) return res.status(400).json({ message: "Missing reference" });
-
-      const done = processedLahzaRefs.get(reference);
-      if (done) return res.json({ order: done.order, ...(done.guestToken ? { guestToken: done.guestToken } : {}) });
-
-      const pending = pendingLahzaOrders.get(reference);
-      if (!pending) return res.status(404).json({ message: "Order not found or already processed" });
-
-      const { orderData, items, shippingCost, totalAmount, userEmail, creditUsed } = pending;
-
-      const verification = await verifyLahzaTransaction(reference);
-      if (verification.status !== "success") {
-        return res.status(400).json({ message: "Payment not completed" });
-      }
-
-      if (orderData.discountCode) {
-        await storage.useDiscountCode(orderData.discountCode);
-      }
-
-      const order = await storage.createOrder({
-        fullName: orderData.fullName,
-        phone: orderData.phone,
-        phone2: orderData.phone2 || null,
-        address: orderData.address,
-        city: orderData.city,
-        notes: orderData.notes || null,
-        userId: orderData.userId,
-        totalAmount: totalAmount.toFixed(2),
-        shippingCost: shippingCost.toString(),
-        shippingRegion: orderData.shippingRegion || null,
-        status: "Pending",
-        paymentMethod: "Card (Lahza)",
-        deliveryMethod: orderData.deliveryMethod === "pickup" ? "pickup" : "delivery",
-        pickupCode: orderData.deliveryMethod === "pickup" ? await generateUniquePickupCode() : null,
-        guestEmail: orderData.guestEmail || null,
-        discountCode: orderData.discountCode || null,
-        discountAmount: orderData.discountAmount ? orderData.discountAmount.toString() : null,
-        // The points she spent were taken off the total but never written on card orders,
-        // so the admin could not see them.
-        creditUsed: creditUsed && creditUsed > 0 ? creditUsed.toString() : null,
-        cartOffer: orderData.cartOffer ?? null,
-        shippingDiscount: orderData.shippingDiscount ?? null,
-        bundleDiscount: orderData.bundleDiscount ?? null,
-      }, items);
-
-      pendingLahzaOrders.delete(reference);
-
-      if (creditUsed && creditUsed > 0 && orderData.userId) {
-        await storage.deductUserCredit(orderData.userId, creditUsed);
-      }
-
-      // Sync checkout info back to user profile (fill empty fields only)
-      if (orderData.userId) {
-        try {
-          const userRecord = await storage.getUser(orderData.userId);
-          if (userRecord) {
-            const updates: Record<string, string> = {};
-            if (!userRecord.fullName && orderData.fullName) updates.fullName = orderData.fullName;
-            if (!userRecord.phone && orderData.phone) updates.phone = orderData.phone;
-            if (!userRecord.address && orderData.address) updates.address = orderData.address;
-            if (Object.keys(updates).length > 0) await storage.updateUser(orderData.userId, updates as any);
-          }
-        } catch (e) { /* non-critical — don't fail the order */ }
-      }
-
-      const itemDetails = await Promise.all(items.map(async (item: any) => {
-        const product = await storage.getProduct(item.productId);
-        return {
-          name: product?.name || `Product #${item.productId}`,
-          quantity: item.quantity,
-          price: item.price,
-          size: item.size,
-          color: item.color,
-        };
-      }));
-
-      const isPickupOrder = order.deliveryMethod === "pickup";
-      sendOrderNotification({
-        orderId: order.id,
-        customerName: orderData.fullName,
-        phone: orderData.phone,
-        address: orderData.address,
-        city: orderData.city,
-        totalAmount: totalAmount.toFixed(2),
-        paymentMethod: isPickupOrder
-          ? `Card (Lahza) — استلام من المتجر / PICKUP · ${order.pickupCode}`
-          : "Card (Lahza)",
-        items: itemDetails,
-      }).catch(console.error);
-
-      if (isPickupOrder && order.pickupCode && orderData.phone && order.userId != null) {
-        const link = order.userId == null
-          ? `${SITE_URL}/order-confirmation/${order.id}?t=${guestOrderToken(order.id)}`
-          : `${SITE_URL}/order-confirmation/${order.id}`;
-        sendPickupConfirmationWA(orderData.phone, {
-          customerName: orderData.fullName,
-          orderId: order.id,
-          totalAmount: totalAmount.toFixed(2),
-          pickupCode: order.pickupCode,
-          link,
-        }).catch(console.error);
-      }
-
-      if (userEmail && !isPlaceholderEmail(userEmail)) {
-        sendOrderConfirmationToCustomer(userEmail, {
-          orderId: order.id,
-          customerName: orderData.fullName,
-          phone: orderData.phone,
-          address: orderData.address,
-          city: orderData.city,
-          totalAmount: totalAmount.toFixed(2),
-          shippingCost: shippingCost.toString(),
-          shippingRegion: orderData.shippingRegion || "",
-          paymentMethod: "Card (Lahza)",
-          items: itemDetails,
-        }).catch(console.error);
-      }
-
-      const guestToken = order.userId == null ? guestOrderToken(order.id) : undefined;
-      processedLahzaRefs.set(reference, { order, guestToken, at: Date.now() });
-      res.json({ order, ...(guestToken ? { guestToken } : {}) });
-    } catch (err: any) {
-      console.error("Lahza verify error:", err);
-      res.status(500).json({ message: err.message || "Failed to process payment confirmation" });
-    }
-  });
-
   const processedStripeSessions = new Set<string>();
 
   app.get("/api/stripe/checkout-success", async (req, res) => {
@@ -4963,10 +4163,6 @@ export async function registerRoutes(
       const stripeOrderDiscount = orderData.discountAmount ? Number(orderData.discountAmount) : 0;
       const totalAmount = subtotal - stripeOrderDiscount + stripeShippingCost;
 
-      if (orderData.discountCode) {
-        await storage.useDiscountCode(orderData.discountCode);
-      }
-
       const stripeNotes = orderData.notes ? `${orderData.notes} | stripe:${sessionId}` : `stripe:${sessionId}`;
       const order = await storage.createOrder({
         fullName: orderData.fullName,
@@ -4982,7 +4178,7 @@ export async function registerRoutes(
         paymentMethod: "Card",
         discountCode: orderData.discountCode || null,
         discountAmount: stripeOrderDiscount > 0 ? stripeOrderDiscount.toString() : null,
-      }, itemsData);
+      }, itemsData, { paid: true });
 
       processedStripeSessions.add(sessionId);
 
@@ -5011,18 +4207,7 @@ export async function registerRoutes(
       if (orderData.userId) {
         const customerUser = await storage.getUser(orderData.userId);
         if (customerUser?.email && !isPlaceholderEmail(customerUser.email)) {
-          sendOrderConfirmationToCustomer(customerUser.email, {
-            orderId: order.id,
-            customerName: orderData.fullName,
-            phone: orderData.phone,
-            address: orderData.address,
-            city: orderData.city,
-            totalAmount: totalAmount.toFixed(2),
-            shippingCost: stripeShippingCost.toString(),
-            shippingRegion: stripeRegion || "",
-            paymentMethod: "Card (Stripe)",
-            items: itemDetails,
-          }).catch(console.error);
+          sendOrderConfirmationToCustomer(customerUser.email, order, itemDetails, stripeRegion || "").catch(console.error);
         }
       }
 
@@ -5111,6 +4296,7 @@ export async function registerRoutes(
         storage.getCategories(),
       ]);
       if (orders.some((order) => !order)) return res.status(404).json({ message: "Invoice not found" });
+      if (transferred && orders.some(isPosCancelled)) return res.status(409).json({ message: "invoice_cancelled" });
 
       const shoeCategoryIds = new Set<number>();
       categories.forEach((category: any) => {
@@ -5188,6 +4374,7 @@ export async function registerRoutes(
       }
       const existing = await storage.getPosOrderById(id);
       if (!existing) return res.status(404).json({ message: "Order not found" });
+      if (isPosCancelled(existing)) return res.status(409).json({ message: "invoice_cancelled" });
 
       // Switching TO split (مختلط) needs the admin-supplied cash/card
       // breakdown, and it must add up to the invoice total the same way
@@ -5280,6 +4467,7 @@ export async function registerRoutes(
         quantity: z.number().int().min(1),
         replacements: z.array(piece).min(1).max(10).optional(),
         keepTotal: z.boolean().optional(),
+        paidBy: z.enum(["cash", "card"]).optional(),
         // Older screens sent one piece and "keepOldPrice".
         replacement: variant.optional(),
         keepOldPrice: z.boolean().optional(),
@@ -5311,6 +4499,7 @@ export async function registerRoutes(
           replacements,
           // The price difference is always charged or given back (no "no difference" option).
           keepTotal: false,
+          paidBy: body.paidBy,
         },
         getPosSeller(req.user as any),
       );
@@ -5327,6 +4516,7 @@ export async function registerRoutes(
       const known: Record<string, [number, string]> = {
         SWAP_ORDER_NOT_FOUND: [404, "swap_order_not_found"],
         SWAP_NOT_DELIVERY: [409, "swap_not_delivery"],
+        SWAP_CANCELLED: [409, "swap_cancelled"],
         SWAP_ITEM_CHANGED: [409, "swap_item_changed"],
         SWAP_BAD_QUANTITY: [400, "swap_bad_quantity"],
         SWAP_ITEM_RETURNED: [409, "swap_item_returned"],
@@ -5339,6 +4529,60 @@ export async function registerRoutes(
       if (known[msg]) return res.status(known[msg][0]).json({ message: known[msg][1] });
       console.error("[pos] swap item failed:", err);
       res.status(500).json({ message: msg || "swap_failed" });
+    }
+  });
+
+  // ── Pieces that came back ──
+  // A delivery the customer didn't take, or pieces brought back to the shop. All of them: the invoice
+  // is cancelled, its pieces go back into stock and it leaves the sales, the profit and every report.
+  // A part: those pieces leave the invoice. Admins only (an employee swaps); the last one can be undone.
+  const returnError = (res: Response, err: any) => {
+    const msg: string = err?.message || "";
+    if (msg.startsWith("STOCK_ERROR:")) {
+      const [available, piece] = msg.slice("STOCK_ERROR:".length).split("|");
+      return res.status(409).json({ message: "return_out_of_stock", available: Number(available) || 0, piece: piece || "" });
+    }
+    const known: Record<string, number> = {
+      RETURN_ORDER_NOT_FOUND: 404, RETURN_EXCHANGED: 409, RETURN_CHANGED: 409,
+      RETURN_NONE: 409, RETURN_BAD_QUANTITY: 400, RETURN_NOTHING: 400,
+    };
+    if (known[msg]) return res.status(known[msg]).json({ message: msg.toLowerCase() });
+    console.error("[pos] return failed:", err);
+    return res.status(500).json({ message: "return_failed" });
+  };
+  app.post("/api/pos/orders/:id/return", async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
+    if ((req.user as any).role !== "admin") return res.status(403).json({ message: "return_admin_only" });
+    const id = Number(req.params.id);
+    const body = z.object({
+      // The invoice as the screen shows it (see invoiceRevision).
+      seen: z.number().int().min(0),
+      // Left out: all of it came back.
+      pieces: z.array(z.object({ index: z.number().int().min(0), quantity: z.number().int().min(0) })).max(200).optional(),
+      // How the money goes back, when it isn't the way it was paid.
+      paidBy: z.enum(["cash", "card"]).optional(),
+    }).safeParse(req.body);
+    if (!Number.isInteger(id) || id <= 0 || !body.success) return res.status(400).json({ message: "return_invalid" });
+    try {
+      // Also reads an exchange invoice of the old kind that points at this order.
+      if (hasExchangeInvoice(await storage.getPosOrderById(id))) throw new Error("RETURN_EXCHANGED");
+      await storage.returnPosPieces(id, body.data, getPosSeller(req.user as any));
+    } catch (err: any) {
+      // Cancelled already (pressed twice, or from another screen): that is what was asked for.
+      if (err?.message !== "RETURN_CANCELLED") return returnError(res, err);
+    }
+    res.json(await storage.getPosOrderById(id));
+  });
+  app.post("/api/pos/orders/:id/return/undo", async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
+    if ((req.user as any).role !== "admin") return res.status(403).json({ message: "return_admin_only" });
+    const id = Number(req.params.id), seen = Number(req.body?.seen);
+    if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(seen)) return res.status(400).json({ message: "return_invalid" });
+    try {
+      await storage.undoPosReturn(id, seen, getPosSeller(req.user as any));
+      res.json(await storage.getPosOrderById(id));
+    } catch (err) {
+      returnError(res, err);
     }
   });
 
@@ -5378,240 +4622,6 @@ export async function registerRoutes(
       name: fromName || fromEmail || (user.role === "admin" ? "Store Admin" : "Store Employee"),
     };
   };
-
-  app.post("/api/pos/return", async (req, res) => {
-    if (!req.isAuthenticated() || !["admin", "employee"].includes(req.user.role)) return res.status(401).json({ message: "Unauthorized" });
-    // Employees may only do exchanges; plain returns (refund/restock without
-    // a replacement) are admin-only. Enforced here as well as hidden in the UI.
-    if (req.user.role === "employee" && req.body?.mode !== "exchange") {
-      return res.status(403).json({ message: "Returns are admin-only" });
-    }
-    try {
-      const {
-        orderId,
-        items: returnItems,
-        mode,
-        replacementItems = [],
-        override = false,
-      } = req.body || {};
-      if (!orderId || !returnItems || !Array.isArray(returnItems) || returnItems.length === 0) {
-        return res.status(400).json({ message: "Invalid return data" });
-      }
-      const order = await storage.getPosOrderById(parseInt(orderId));
-      if (!order) return res.status(404).json({ message: "Order not found" });
-
-      const isExchange = mode === "exchange";
-      const adminOverride = isExchange && override === true && req.user.role === "admin";
-      const exchangeHistory = Array.isArray((order as any).exchangeHistory)
-        ? [...(order as any).exchangeHistory]
-        : [];
-
-      // Exchange-specific protection lives on the server too, so an employee
-      // cannot bypass the POS UI by crafting a request manually. Admins still
-      // have a deliberate exception button, but the exception flag is accepted
-      // only when the authenticated account is actually an admin.
-      if (isExchange) {
-        const note = String((order as any).note || "");
-        const isExchangeInvoice = note.includes("فاتورة تبديل") || note.includes("EXCHANGE INVOICE");
-        const createdAt = new Date((order as any).createdAt || (order as any).created_at || "");
-        const isExpired = Number.isFinite(createdAt.getTime()) && Date.now() - createdAt.getTime() > 2 * 86400000;
-
-        if (isExchangeInvoice && !adminOverride) {
-          return res.status(409).json({
-            message: "exchange_invoice_not_exchangeable",
-            exchangeHistory,
-          });
-        }
-        if (isExpired && !adminOverride) {
-          return res.status(409).json({
-            message: "exchange_window_expired",
-            exchangeHistory,
-          });
-        }
-
-        const makeKey = (productId: unknown, size: unknown, color: unknown) =>
-          `${Number(productId)}|${String(size || "")}|${String(color || "")}`;
-
-        const originalQtyByVariant = new Map<string, number>();
-        for (const item of ((order as any).items || [])) {
-          const key = makeKey(item.productId ?? item.product_id, item.size, item.color);
-          originalQtyByVariant.set(key, (originalQtyByVariant.get(key) || 0) + Math.max(0, Number(item.quantity) || 0));
-        }
-
-        const previouslyExchangedByVariant = new Map<string, number>();
-        for (const event of exchangeHistory) {
-          for (const item of (Array.isArray(event?.returnedItems) ? event.returnedItems : [])) {
-            const key = makeKey(item.productId ?? item.product_id, item.size, item.color);
-            previouslyExchangedByVariant.set(
-              key,
-              (previouslyExchangedByVariant.get(key) || 0) + Math.max(0, Number(item.quantity) || 0),
-            );
-          }
-        }
-
-        const requestedByVariant = new Map<string, number>();
-        for (const item of returnItems) {
-          const quantity = Number(item.quantity);
-          if (!Number.isInteger(quantity) || quantity <= 0) {
-            return res.status(400).json({ message: "Invalid exchange quantity" });
-          }
-          const key = makeKey(item.productId, item.size, item.color);
-          requestedByVariant.set(key, (requestedByVariant.get(key) || 0) + quantity);
-        }
-
-        for (const [key, requestedQty] of requestedByVariant) {
-          const originalQty = originalQtyByVariant.get(key) || 0;
-          if (originalQty <= 0 || requestedQty > originalQty) {
-            return res.status(409).json({
-              message: "exchange_quantity_exceeds_invoice",
-              allowedQuantity: originalQty,
-            });
-          }
-          const alreadyExchanged = previouslyExchangedByVariant.get(key) || 0;
-          // Ownership/inventory integrity is not a policy exception: once a
-          // quantity was returned in an earlier exchange, it is back in the
-          // store and no longer with the customer. Even an admin override may
-          // bypass date/category/exchange-invoice policy, but may never
-          // re-exchange the same already-returned physical quantity.
-          const allowedQty = Math.max(0, originalQty - alreadyExchanged);
-          if (requestedQty > allowedQty) {
-            return res.status(409).json({
-              message: "item_already_exchanged",
-              allowedQuantity: allowedQty,
-              alreadyExchanged,
-              exchangeHistory,
-            });
-          }
-        }
-
-        // Category restrictions are also protected server-side. Category 1 is
-        // the same formal-dress category guarded by the POS UI. An admin's
-        // explicit exception bypasses it; employees cannot.
-        if (!adminOverride) {
-          for (const ri of returnItems) {
-            const product = await storage.getProduct(Number(ri.productId));
-            if (product?.categoryId === 1) {
-              return res.status(409).json({ message: "category_not_exchangeable" });
-            }
-          }
-        }
-      }
-
-      for (const ri of returnItems) {
-        const product = await storage.getProduct(ri.productId);
-        if (!product) continue;
-        const colorVariants = (product.colorVariants as any[]) || [];
-        if (colorVariants.length > 0 && ri.color) {
-          const updatedVariants = colorVariants.map((cv: any) => {
-            if (cv.name !== ri.color) return cv;
-            const inv = { ...(cv.sizeInventory || {}) };
-            if (ri.size && inv[ri.size] !== undefined) inv[ri.size] = (inv[ri.size] || 0) + ri.quantity;
-            return { ...cv, sizeInventory: inv };
-          });
-          const mergedSizeInv: Record<string, number> = {};
-          updatedVariants.forEach((cv: any) => {
-            Object.entries(cv.sizeInventory || {}).forEach(([size, qty]) => {
-              mergedSizeInv[size] = (mergedSizeInv[size] || 0) + (qty as number);
-            });
-          });
-          const totalStock = updatedVariants.reduce((sum: number, cv: any) =>
-            sum + Object.values(cv.sizeInventory || {}).reduce((s: number, q: any) => s + (q as number), 0), 0);
-          await storage.updateProduct(product.id, { colorVariants: updatedVariants, sizeInventory: mergedSizeInv, stockQuantity: totalStock } as any);
-        } else {
-          const inv = { ...(product.sizeInventory as Record<string, number> || {}) };
-          if (ri.size && inv[ri.size] !== undefined) inv[ri.size] = (inv[ri.size] || 0) + ri.quantity;
-          const newStock = product.stockQuantity + ri.quantity;
-          await storage.updateProduct(product.id, { sizeInventory: inv, stockQuantity: newStock } as any);
-        }
-      }
-
-      if (isExchange) {
-        const originalItems = ((order as any).items || []) as any[];
-        const returnedForHistory = returnItems.map((ri: any) => {
-          const original = originalItems.find((item: any) =>
-            Number(item.productId ?? item.product_id) === Number(ri.productId) &&
-            String(item.size || "") === String(ri.size || "") &&
-            String(item.color || "") === String(ri.color || ""),
-          );
-          return {
-            productId: Number(ri.productId),
-            name: original?.name || undefined,
-            quantity: Number(ri.quantity),
-            size: ri.size || undefined,
-            color: ri.color || undefined,
-            price: original?.price != null ? String(original.price) : undefined,
-          };
-        });
-        const replacementsForHistory = Array.isArray(replacementItems)
-          ? replacementItems
-              .map((item: any) => ({
-                productId: Number(item.productId),
-                name: item.name ? String(item.name) : undefined,
-                quantity: Math.max(0, Number(item.quantity) || 0),
-                size: item.size || undefined,
-                color: item.color || undefined,
-                price: item.price != null ? String(item.price) : undefined,
-              }))
-              .filter((item: any) => Number.isInteger(item.productId) && item.productId > 0 && item.quantity > 0)
-          : [];
-        const nextHistory = [
-          ...exchangeHistory,
-          {
-            exchangedAt: new Date().toISOString(),
-            returnedItems: returnedForHistory,
-            replacementItems: replacementsForHistory,
-            override: adminOverride,
-            byRole: req.user.role,
-          },
-        ];
-        await storage.updatePosOrderExchangeHistory((order as any).id, nextHistory);
-        return res.json({ success: true, message: "Exchange return processed", exchangeHistory: nextHistory });
-      }
-
-      // Plain return (no replacement): log it on the invoice with who did it
-      // and the value of the returned lines, so employee activity reports can
-      // show returns next to sales. Logging never blocks the restock above.
-      try {
-        const orderLines: any[] = Array.isArray((order as any).items) ? (order as any).items : [];
-        const subtotal = orderLines.reduce((s: number, l: any) => s + (parseFloat(l.price || 0) || 0) * (Number(l.quantity) || 0), 0);
-        const discount = Math.max(0, parseFloat((order as any).discountAmount ?? 0) || 0);
-        // Spread an invoice-level discount over the lines proportionally so a
-        // return refunds what the customer actually paid for that item.
-        const ratio = subtotal > 0 && discount > 0 ? Math.max(0, (subtotal - discount) / subtotal) : 1;
-        let amount = 0;
-        const loggedItems = returnItems.map((ri: any) => {
-          const line = orderLines.find((l: any) =>
-            Number(l.productId ?? l.product_id) === Number(ri.productId) &&
-            String(l.size || "") === String(ri.size || "") &&
-            String(l.color || "") === String(ri.color || ""),
-          ) || orderLines.find((l: any) => Number(l.productId ?? l.product_id) === Number(ri.productId));
-          const unit = (parseFloat(line?.price || 0) || 0) * ratio;
-          const qty = Math.max(0, Number(ri.quantity) || 0);
-          amount += unit * qty;
-          return {
-            productId: Number(ri.productId),
-            name: line?.name ? String(line.name) : undefined,
-            quantity: qty,
-            size: ri.size || undefined,
-            color: ri.color || undefined,
-            price: unit.toFixed(2),
-          };
-        });
-        const seller = getPosSeller(req.user as any);
-        const prev = Array.isArray((order as any).returnHistory) ? (order as any).returnHistory : [];
-        await storage.updatePosOrderReturnHistory((order as any).id, [
-          ...prev,
-          { returnedAt: new Date().toISOString(), items: loggedItems, amount: amount.toFixed(2), byUserId: seller.id, byName: seller.name, byRole: seller.role },
-        ]);
-      } catch (logErr) {
-        console.error("[pos] return processed but could not be logged:", logErr);
-      }
-
-      res.json({ success: true, message: "Return processed" });
-    } catch (err: any) {
-      res.status(500).json({ message: err.message });
-    }
-  });
 
   app.post("/api/pos/orders", async (req, res) => {
     if (!req.isAuthenticated() || !["admin", "employee"].includes(req.user.role)) return res.status(401).json({ message: "Unauthorized" });
@@ -5656,7 +4666,7 @@ export async function registerRoutes(
       let computedSubtotal = 0;
       const validatedItems: any[] = [];
       for (const item of items) {
-        if (!item.productId || !item.quantity || item.quantity < 1) {
+        if (!Number.isInteger(item?.productId) || !Number.isInteger(item?.quantity) || item.quantity < 1 || item.quantity > 1000) {
           return res.status(400).json({ message: "Invalid item data" });
         }
         const product = await storage.getProduct(item.productId);
@@ -5664,10 +4674,13 @@ export async function registerRoutes(
           return res.status(400).json({ message: `Product ${item.productId} not found` });
         }
         const clientPrice = item.price != null ? parseFloat(item.price) : NaN;
-        const dbPrice = product.discountPrice ? parseFloat(product.discountPrice) : parseFloat(product.price);
-        const price = Number.isFinite(clientPrice) ? clientPrice : dbPrice;
+        const dbPrice = sellingPrice(product);
+        const price = Number.isFinite(clientPrice) && clientPrice >= 0 ? clientPrice : dbPrice;
         computedSubtotal += price * item.quantity;
-        validatedItems.push({ ...item, price: price.toFixed(2), name: product.name, barcode: product.barcode || null });
+        validatedItems.push({
+          productId: item.productId, quantity: item.quantity, price: price.toFixed(2), name: product.name, barcode: product.barcode || null,
+          ...(item.size ? { size: String(item.size).slice(0, 60) } : {}), ...(item.color ? { color: String(item.color).slice(0, 120) } : {}), ...(item.newSize ? { newSize: true } : {}),
+        });
       }
       const discount = Math.max(0, Math.min(parseFloat(discountAmount || 0) || 0, computedSubtotal));
       const expectedTotal = Math.max(0, computedSubtotal - discount);
@@ -5678,6 +4691,14 @@ export async function registerRoutes(
       const clientSubtotal = parseFloat(subtotalAmount);
       if (Number.isFinite(clientSubtotal) && Math.abs(clientSubtotal - computedSubtotal) > 0.02) {
         return res.status(400).json({ message: "Subtotal amount mismatch" });
+      }
+      // How it was paid: by card it is the whole total, and cash and card together make the total.
+      const method = paymentMethod === "card" || paymentMethod === "split" ? paymentMethod : "cash";
+      let cashPaid = Math.max(0, parseFloat(cashAmount) || 0), cardPaid = Math.max(0, parseFloat(cardAmount) || 0);
+      if (method === "split" && Math.abs(cashPaid + cardPaid - expectedTotal) > 0.02) {
+        if (!isOfflineSale) return res.status(400).json({ message: "split_mismatch" });
+        cashPaid = Math.min(cashPaid, expectedTotal);
+        cardPaid = expectedTotal - cashPaid;
       }
       const stockItems = validatedItems.map((item: any) => ({
         productId: item.productId,
@@ -5693,13 +4714,14 @@ export async function registerRoutes(
           totalAmount: expectedTotal.toFixed(2),
           subtotalAmount: computedSubtotal.toFixed(2),
           discountAmount: discount > 0 ? discount.toFixed(2) : null,
-          paymentMethod: paymentMethod || "cash",
+          paymentMethod: method,
           items: validatedItems,
           note: note || null,
           saleChannel: (req.body as any).saleChannel === "delivery" ? "delivery" : "store",
           ...((req.body as any).saleChannel === "delivery" ? deliveryAreaOf(req.body) : {}),
-          cashAmount: cashAmount != null && cashAmount !== "" ? String(cashAmount) : null,
-          cardAmount: cardAmount != null && cardAmount !== "" ? String(cardAmount) : null,
+          // Of a cash sale: what the customer handed over (her change is worked out from it).
+          cashAmount: method === "card" ? null : (method === "cash" ? Math.max(cashPaid, expectedTotal) : cashPaid).toFixed(2),
+          cardAmount: method === "cash" ? null : (method === "card" ? expectedTotal : cardPaid).toFixed(2),
           // Stamp the seller from the session, never from the request body,
           // so an invoice always names whoever was actually logged in.
           sellerId: seller.id,
@@ -5749,9 +4771,7 @@ export async function registerRoutes(
   // All three endpoints below are powered by server/reports.ts so that the
   // Sales Report, the Category Capital page and the per-category drill-down
   // always show numbers that add up to each other.
-  //   Sales  = value sold after discounts & returns (shipping excluded)
-  //   Profit = 50% of the product price x units sold
-  //   Capital = 50% of the product price x units in stock
+  // The rules (what a sale, a cost and the profit are) are at the top of that file.
   // Every sale of one product: POS invoices (shop + delivery) and website orders, with what
   // came back. The sales button on the POS product window. Admins only.
   app.get("/api/admin/products/:id/sales", async (req, res) => {
@@ -5810,12 +4830,13 @@ export async function registerRoutes(
     }
   });
 
-  // ── Category capital overview (رأس المال) ────────────────────────────────
-  app.get("/api/admin/category-inventory", async (req, res) => {
+
+  // The capital and the stock of every category and subcategory, with the shop's total.
+  app.get("/api/admin/capital", async (req, res) => {
     if (!req.isAuthenticated() || req.user.role !== "admin") return res.status(401).json({ message: "Unauthorized" });
     try {
       const ds = await getDataset(req.query.refresh === "1");
-      res.json(buildInventoryResponse(ds));
+      res.json(buildCapital(ds));
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }

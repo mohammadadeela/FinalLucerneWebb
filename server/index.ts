@@ -410,6 +410,13 @@ async function ensureProductSchemaAndLegacyData() {
   // Delivery invoices: pieces swapped directly on the invoice (see swapHistory in the schema).
   await withRetry(() => db.execute(sql`ALTER TABLE pos_orders ADD COLUMN IF NOT EXISTS swap_history jsonb DEFAULT '[]'::jsonb`));
 
+  // Pieces that came back: the whole invoice, or a part of it (see shared/posReturn.ts).
+  await withRetry(() => db.execute(sql`
+    ALTER TABLE pos_orders
+      ADD COLUMN IF NOT EXISTS cancelled_at timestamp,
+      ADD COLUMN IF NOT EXISTS piece_returns jsonb DEFAULT '[]'::jsonb
+  `));
+
   // POS seller tracking: which admin/employee account rang up each invoice.
   await withRetry(() => db.execute(sql`
     ALTER TABLE pos_orders
@@ -537,6 +544,35 @@ async function ensureProductSchemaAndLegacyData() {
     console.error("[startup] order discount columns migration failed:", e);
   }
 
+  // Each order remembers the points it gave, so taking a delivery back takes back exactly that. A new empty column only.
+  try {
+    await withRetry(() => db.execute(sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS points_awarded integer`));
+  } catch (e) {
+    console.error("[startup] orders.points_awarded migration failed:", e);
+  }
+
+  // Cancelling gives back what the order took (cancel_settled), one order for each try (client_ref), the order an
+  // approved exchange sent (new_order_id), and card payments kept until the money arrives. New empty places only.
+  try {
+    await withRetry(() => db.execute(sql`
+      ALTER TABLE orders
+        ADD COLUMN IF NOT EXISTS cancel_settled boolean,
+        ADD COLUMN IF NOT EXISTS client_ref text
+    `));
+    await withRetry(() => db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_client_ref ON orders (client_ref)`));
+    await withRetry(() => db.execute(sql`ALTER TABLE exchange_requests ADD COLUMN IF NOT EXISTS new_order_id integer`));
+    await withRetry(() => db.execute(sql`
+      CREATE TABLE IF NOT EXISTS pending_payments (
+        reference text PRIMARY KEY,
+        data jsonb NOT NULL,
+        order_id integer,
+        created_at timestamp DEFAULT now()
+      )
+    `));
+  } catch (e) {
+    console.error("[startup] order bookkeeping migration failed:", e);
+  }
+
   // Ensure product_events table exists (auto-migration for production)
   try {
     await withRetry(() => db.execute(sql`
@@ -652,6 +688,11 @@ async function ensureProductSchemaAndLegacyData() {
   // Bind to the PORT env var (set automatically by Render and most platforms).
   // Falls back to 3000 locally. Binds to 0.0.0.0 so it's reachable from outside the container.
   const port = parseInt(process.env.PORT || "5000", 10);
+  // Without its port the shop is not open: leave, and the process manager starts it again.
+  httpServer.on("error", (err: any) => {
+    console.error("[fatal] The server can't listen:", err?.message || err);
+    process.exit(1);
+  });
   httpServer.listen(port, "0.0.0.0", () => {
     console.log(`[server] listening on port ${port} (${process.env.NODE_ENV || "development"})`);
     log(`serving on port ${port}`);

@@ -24,7 +24,8 @@ import {
 } from "./catalog";
 import type { CartLine, LucyData, ShopSnapshot } from "./data";
 import { aiConfigured, aiPaused, modelTurn } from "./gemini";
-import { MIN_POINTS_TO_CONVERT, POINTS_PER_SHEKEL, buildKnowledge, shippingZones, whatsappNumber, type Lang } from "./knowledge";
+import { buildKnowledge, shippingZones, whatsappNumber, type Lang } from "./knowledge";
+import { POINTS_PER_SHEKEL, POINTS_TO_CONVERT } from "@shared/orderMoney";
 
 const MAX_MODEL_CALLS = 3;
 const DAY = 24 * 60 * 60 * 1000;
@@ -624,7 +625,7 @@ class Turn {
             const first = String(request.user!.fullName || "").trim().split(/\s+/)[0]?.replace(/[^\p{L}\p{M}'-]/gu, "").slice(0, 30);
             const pointsOn = this.shop.settings.loyalty_points_enabled !== "false";
             section.customer = `Customer: signed in${first ? `, first name ${first}` : ""}.` +
-              (pointsOn ? ` Points: ${loyalty.points} (worth ${money(Math.floor(loyalty.points / POINTS_PER_SHEKEL))}; ${loyalty.points >= MIN_POINTS_TO_CONVERT ? "enough to convert now" : `${MIN_POINTS_TO_CONVERT - loyalty.points} more needed before converting`}). Store credit: ${money(loyalty.credit)}.` : "");
+              (pointsOn ? ` Points: ${loyalty.points} (worth ${money(Math.floor(loyalty.points / POINTS_PER_SHEKEL))}; ${loyalty.points >= POINTS_TO_CONVERT ? "enough to convert now" : `${POINTS_TO_CONVERT - loyalty.points} more needed before converting`}). Store credit: ${money(loyalty.credit)}.` : "");
           },
           () => { section.customer = "Customer: signed in."; },
         ),

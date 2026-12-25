@@ -1,8 +1,12 @@
+import { paymentText, POINTS_PER_SHEKEL, POINTS_TO_CONVERT } from "@shared/orderMoney";
 import { productHrefById } from "@/lib/colorLink";
 import { useState, useEffect, useMemo } from "react";
 import { useLocation, Link, useSearch } from "wouter";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
+import { OrderSums } from "@/components/orders/OrderSums";
+import { shopProductName } from "@/lib/productNames";
+import { translateColorName } from "@/lib/colorFamilies";
 import OrderTracker from "@/components/orders/OrderTracker";
 import { useAuth, useLogout } from "@/hooks/use-auth";
 import { useMyOrders, useOrder } from "@/hooks/use-orders";
@@ -45,7 +49,7 @@ export default function Profile() {
   });
   const loyaltyPointsEnabled = siteSettings?.loyalty_points_enabled !== "false";
 
-  const { data: loyalty } = useQuery<{ points: number; credit: string; pointsPerCredit: number; creditPerConversion: number; nextConversionIn: number }>({
+  const { data: loyalty } = useQuery<{ points: number; credit: string }>({
     queryKey: ["/api/loyalty"],
     enabled: loyaltyPointsEnabled,
   });
@@ -347,9 +351,9 @@ export default function Profile() {
             {loyaltyPointsEnabled && (() => {
                 const points = loyalty?.points ?? 0;
                 const credit = Number(loyalty?.credit ?? 0);
-                const cyclePoints = points % 450;
-                const progressPct = Math.min(100, (cyclePoints / 450) * 100);
-                const remaining = points >= 450 ? 0 : 450 - points;
+                const progressPct = Math.min(100, (points / POINTS_TO_CONVERT) * 100);
+                const remaining = Math.max(0, POINTS_TO_CONVERT - points);
+                const worth = Math.floor(points / POINTS_PER_SHEKEL);
                 return (
                   <div className="relative overflow-hidden rounded-2xl text-white shadow-lg" data-testid="card-loyalty">
                     {/* Background */}
@@ -383,8 +387,12 @@ export default function Profile() {
 
                       {/* Progress bar */}
                       <div className="mb-2 flex items-center justify-between text-[11px] text-white/80">
-                        <span className="ltr-num">{cyclePoints} / 450</span>
-                        <span>{remaining > 0 ? (ar ? `${remaining} للحصول على 15 ₪` : `${remaining} pts → ₪15`) : (ar ? "جاهزة للتحويل!" : "Ready to redeem!")}</span>
+                        <span className="ltr-num">{remaining > 0 ? `${points} / ${POINTS_TO_CONVERT}` : points.toLocaleString()}</span>
+                        <span data-testid="text-loyalty-next">
+                          {remaining > 0
+                            ? ar ? <>بقي {remaining} نقطة لتحصلي على <span className="ltr-num">₪{POINTS_TO_CONVERT / POINTS_PER_SHEKEL}</span></> : `${remaining} more points for ₪${POINTS_TO_CONVERT / POINTS_PER_SHEKEL}`
+                            : ar ? <>جاهزة للتحويل: <span className="ltr-num">₪{worth}</span></> : `Ready to redeem: ₪${worth}`}
+                        </span>
                       </div>
                       <div className="flex items-center gap-2 mb-5">
                         <div className="relative flex-1 h-2 rounded-full bg-white/20 overflow-hidden">
@@ -409,11 +417,10 @@ export default function Profile() {
                       {/* Convert button */}
                       <Button
                         onClick={() => {
-                          const maxBlocks = Math.floor(points / 450);
-                          setConvertPointsInput(maxBlocks > 0 ? String(maxBlocks * 450) : "450");
+                          setConvertPointsInput(String(worth * POINTS_PER_SHEKEL));
                           setShowConvertDialog(true);
                         }}
-                        disabled={points < 450}
+                        disabled={remaining > 0}
                         className="w-full rounded-full uppercase tracking-widest text-xs bg-white text-rose-600 hover:bg-white/90 disabled:bg-white/40 disabled:text-white/70 font-semibold"
                         data-testid="button-convert-points"
                       >
@@ -655,7 +662,7 @@ export default function Profile() {
                                 <span className="inline-flex items-center gap-1 bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300 text-xs font-semibold px-2 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-700">
                                   🔄 {ar ? "استبدال" : "Exchange"}
                                 </span>
-                              ) : order.paymentMethod}
+                              ) : paymentText(order.paymentMethod, language)}
                             </p>
                           </div>
                         </div>
@@ -976,14 +983,14 @@ export default function Profile() {
                           <ProductThumb src={getOrderItemImage(item.product, item.color)!} className="w-12 h-16 rounded-sm" hover />
                         )}
                         <div className="flex-1 min-w-0">
-                          <p className={`font-medium truncate ${productId ? "hover:underline" : ""}`}>{item.product?.name ?? (ar ? "منتج محذوف" : "Deleted product")}</p>
+                          <p className={`font-medium truncate ${productId ? "hover:underline" : ""}`}>{item.product ? shopProductName(item.product) : ar ? "منتج محذوف" : "Deleted product"}</p>
                           <div className="flex flex-wrap gap-2 mt-1">
                             <span className="text-xs text-muted-foreground">{t.profile.qty}: <span className="ltr-num">{item.quantity}</span></span>
                             {item.size && (
                               <span className="text-xs bg-secondary px-1.5 py-0.5 font-medium">{t.product.size}: {item.size}</span>
                             )}
                             {item.color && (
-                              <span className="text-xs bg-secondary px-1.5 py-0.5 font-medium">{t.product.color}: {item.color}</span>
+                              <span className="text-xs bg-secondary px-1.5 py-0.5 font-medium">{t.product.color}: {translateColorName(item.color, language)}</span>
                             )}
                           </div>
                           {productId && (
@@ -1042,7 +1049,7 @@ export default function Profile() {
                                 items: eligibleItems.map(({ it: ei }) => ({
                                   id: ei.id,
                                   productId: ei.productId,
-                                  productName: ei.product?.name,
+                                  productName: ei.product ? shopProductName(ei.product) : undefined,
                                   size: ei.size,
                                   color: ei.color,
                                   image: getOrderItemImage(ei.product, ei.color),
@@ -1057,10 +1064,10 @@ export default function Profile() {
                               <ProductThumb src={getOrderItemImage(it.product, it.color)!} className="w-10 h-12 rounded" hover />
                             )}
                             <div className="flex-1 min-w-0">
-                              <p className="text-sm font-medium truncate text-foreground">{it.product?.name}</p>
+                              <p className="text-sm font-medium truncate text-foreground">{it.product && shopProductName(it.product)}</p>
                               <div className="flex flex-wrap gap-1.5 mt-1">
                                 {it.size && <span className="text-[10px] bg-pink-100 dark:bg-pink-800/40 text-pink-800 dark:text-pink-300 px-1.5 py-0.5 rounded font-medium">{it.size}</span>}
-                                {it.color && <span className="text-[10px] bg-pink-100 dark:bg-pink-800/40 text-pink-800 dark:text-pink-300 px-1.5 py-0.5 rounded font-medium">{it.color}</span>}
+                                {it.color && <span className="text-[10px] bg-pink-100 dark:bg-pink-800/40 text-pink-800 dark:text-pink-300 px-1.5 py-0.5 rounded font-medium">{translateColorName(it.color, language)}</span>}
                               </div>
                             </div>
                             <div className="flex items-center gap-1.5 text-pink-700 dark:text-pink-400 group-hover:gap-2 transition-all flex-shrink-0">
@@ -1079,10 +1086,10 @@ export default function Profile() {
                               <ProductThumb src={getOrderItemImage(it.product, it.color)!} className="w-10 h-12 rounded" grayscale />
                             )}
                             <div className="flex-1 min-w-0">
-                              <p className="text-sm font-medium truncate text-muted-foreground">{it.product?.name}</p>
+                              <p className="text-sm font-medium truncate text-muted-foreground">{it.product && shopProductName(it.product)}</p>
                               <div className="flex flex-wrap gap-1.5 mt-1">
                                 {it.size && <span className="text-[10px] bg-secondary text-muted-foreground px-1.5 py-0.5 rounded font-medium">{it.size}</span>}
-                                {it.color && <span className="text-[10px] bg-secondary text-muted-foreground px-1.5 py-0.5 rounded font-medium">{it.color}</span>}
+                                {it.color && <span className="text-[10px] bg-secondary text-muted-foreground px-1.5 py-0.5 rounded font-medium">{translateColorName(it.color, language)}</span>}
                               </div>
                             </div>
                             <span className="text-[10px] text-muted-foreground font-semibold flex-shrink-0 text-end leading-tight max-w-[80px]">
@@ -1096,56 +1103,7 @@ export default function Profile() {
                 })()}
               </div>
 
-              {(() => {
-                const total = parseFloat(orderDetails.order.totalAmount);
-                const shipping = parseFloat(orderDetails.order.shippingCost || "0");
-                const discount = parseFloat((orderDetails.order as any).discountAmount || "0");
-                const credit = parseFloat((orderDetails.order as any).creditUsed || "0");
-                const subtotal = total - shipping + discount + credit;
-                return (
-                  <div className="border-t pt-4 space-y-2 text-sm">
-                    <div className="flex justify-between text-muted-foreground">
-                      <span>{t.checkout.subtotal}</span>
-                      <span className="ltr-num">₪{subtotal.toFixed(2)}</span>
-                    </div>
-                    {discount > 0 && (
-                      <div className="flex justify-between text-rose-600 dark:text-rose-400">
-                        <span className="flex items-center gap-1.5">
-                          {ar ? "خصم" : "Discount"}
-                          {orderDetails.order.discountCode && (
-                            <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 font-semibold">
-                              {orderDetails.order.discountCode}
-                            </span>
-                          )}
-                        </span>
-                        <span className="font-medium ltr-num">−₪{discount.toFixed(2)}</span>
-                      </div>
-                    )}
-                    {credit > 0 && (
-                      <div className="flex justify-between text-amber-700 dark:text-amber-400">
-                        <span>{ar ? "رصيد مستخدم" : "Credit applied"}</span>
-                        <span className="font-medium ltr-num">−₪{credit.toFixed(2)}</span>
-                      </div>
-                    )}
-                    {shipping > 0 && (
-                      <div className="flex justify-between text-muted-foreground">
-                        <span>{t.checkout.shipping}</span>
-                        <span className="ltr-num">₪{shipping.toFixed(2)}</span>
-                      </div>
-                    )}
-                    {(discount + credit) > 0 && (
-                      <div className="flex justify-between text-emerald-700 dark:text-emerald-400 text-xs pt-1">
-                        <span className="font-semibold">{ar ? "إجمالي ما وفّرتيه" : "You saved"}</span>
-                        <span className="font-bold ltr-num">₪{(discount + credit).toFixed(2)}</span>
-                      </div>
-                    )}
-                    <div className="flex justify-between items-center pt-2 border-t">
-                      <p className="font-semibold text-base">{t.checkout.total}</p>
-                      <p className="text-lg font-bold" data-testid="text-order-detail-total"><span className="ltr-num">₪{total.toFixed(2)}</span></p>
-                    </div>
-                  </div>
-                );
-              })()}
+              <OrderSums order={orderDetails.order} items={orderDetails.items} />
 
               <div className="text-sm text-muted-foreground flex items-center gap-1.5">
                 {t.profile.payment}:{" "}
@@ -1153,7 +1111,7 @@ export default function Profile() {
                   <span className="inline-flex items-center gap-1 bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300 text-xs font-semibold px-2 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-700">
                     🔄 {ar ? "استبدال" : "Exchange"}
                   </span>
-                ) : orderDetails.order.paymentMethod}
+                ) : paymentText(orderDetails.order.paymentMethod, language)}
               </div>
             </div>
           )}
@@ -1165,14 +1123,15 @@ export default function Profile() {
         <DialogContent className="w-[calc(100%-1.5rem)] sm:max-w-md rounded-2xl p-0 overflow-hidden border-0 shadow-2xl">
           {(() => {
             const points = loyalty?.points ?? 0;
-            const maxWholeShekels = Math.floor(points / 30);
-            const maxConvertible = maxWholeShekels * 30;
+            const maxWholeShekels = Math.floor(points / POINTS_PER_SHEKEL);
+            const maxConvertible = maxWholeShekels * POINTS_PER_SHEKEL;
             const maxCredit = maxWholeShekels;
             const requested = Math.max(0, Math.floor(Number(convertPointsInput) || 0));
             const cappedRequested = Math.min(requested, points);
-            const wholeShekels = Math.floor(cappedRequested / 30);
-            const willConvert = wholeShekels >= 15 ? wholeShekels * 30 : 0;
-            const willGetCredit = wholeShekels >= 15 ? wholeShekels : 0;
+            const wholeShekels = Math.floor(cappedRequested / POINTS_PER_SHEKEL);
+            const enough = wholeShekels * POINTS_PER_SHEKEL >= POINTS_TO_CONVERT;
+            const willConvert = enough ? wholeShekels * POINTS_PER_SHEKEL : 0;
+            const willGetCredit = enough ? wholeShekels : 0;
             const remainder = cappedRequested - willConvert;
             return (
               <>
@@ -1303,7 +1262,7 @@ export default function Profile() {
                       className="flex-1 rounded-lg h-11 bg-gradient-to-r from-rose-500 to-pink-600 hover:from-rose-600 hover:to-pink-700 text-white shadow-md font-semibold"
                       disabled={willConvert <= 0 || convertMutation.isPending}
                       onClick={async () => {
-                        await convertMutation.mutateAsync(willConvert);
+                        await convertMutation.mutateAsync(willConvert).catch(() => {});
                         setShowConvertDialog(false);
                         setConvertPointsInput("");
                       }}

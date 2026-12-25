@@ -64,7 +64,8 @@ async function boughtTogether(cartIds: number[]): Promise<Record<number, number>
     FROM pos_orders po
     CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(po.items) = 'array' THEN po.items ELSE '[]'::jsonb END) AS mine
     CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(po.items) = 'array' THEN po.items ELSE '[]'::jsonb END) AS other
-    WHERE (mine->>'productId') IN (${texts(cartIds)})
+    WHERE po.cancelled_at IS NULL
+      AND (mine->>'productId') IN (${texts(cartIds)})
       AND (other->>'productId') ~ '^[0-9]+$'
       AND (other->>'productId') NOT IN (${texts(cartIds)})
     GROUP BY 1

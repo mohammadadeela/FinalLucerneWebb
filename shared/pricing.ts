@@ -37,6 +37,29 @@ export function suggestedPriceIls(costUsd: number): number {
   return Math.ceil(Math.round(formulaPriceIls(costUsd) * 100) / 1000) * 10;
 }
 
+/** The sale price of something that costs `priceIls`, `percent` off: 50% off ₪145 is ₪72.50. */
+export function priceAfterPercent(priceIls: number, percent: number): number {
+  // In whole agorot, so 30% off 99.99 is not lost in binary fractions.
+  return Math.round((Math.round(priceIls * 100) * Math.round((100 - percent) * 100)) / 10000) / 100;
+}
+
+type Priced = { price?: unknown; discountPrice?: unknown } | null | undefined;
+const money = (value: unknown): number => {
+  const n = typeof value === "number" ? value : parseFloat(String(value ?? ""));
+  return Number.isFinite(n) && n > 0 ? n : 0;
+};
+
+/** The sale price of a product, when it has a real one: above zero and under its own price. */
+export function salePriceOf(product: Priced): number | null {
+  const sale = money(product?.discountPrice);
+  return sale > 0 && sale < money(product?.price) ? sale : null;
+}
+
+/** What a piece of the product sells for today: its sale price, or its price. */
+export function sellingPrice(product: Priced): number {
+  return salePriceOf(product) ?? money(product?.price);
+}
+
 /** Full cost, in shekels, of a product that has no cost typed in (see the note above). */
 export function estimatedCostIls(priceIls: number): number {
   return cents(priceIls / PROFIT_TIMES);

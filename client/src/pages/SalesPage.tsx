@@ -1,3 +1,4 @@
+import { salePriceOf, sellingPrice } from "@shared/pricing";
 import { useState, useMemo, useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useReturnState } from "@/lib/navigationMemory";
@@ -71,9 +72,7 @@ export default function SalesPage() {
   // All products that are on sale
   const saleProducts = useMemo(() => {
     if (!products) return [];
-    return products.filter(
-      (p) => p.discountPrice && parseFloat(p.discountPrice.toString()) > 0,
-    );
+    return products.filter((p) => salePriceOf(p) !== null);
   }, [products]);
 
   // Categories that have at least one sale product
@@ -111,9 +110,7 @@ export default function SalesPage() {
 
   const { minPrice, maxPrice } = useMemo(() => {
     if (!saleProducts.length) return { minPrice: 0, maxPrice: 9999 };
-    const prices = saleProducts.map((p) =>
-      parseFloat((p.discountPrice ?? p.price).toString()),
-    );
+    const prices = saleProducts.map(sellingPrice);
     return {
       minPrice: Math.floor(Math.min(...prices)),
       maxPrice: Math.ceil(Math.max(...prices)),
@@ -138,7 +135,7 @@ export default function SalesPage() {
   // Discount % helper
   const discountPct = (p: (typeof saleProducts)[0]) => {
     const orig = parseFloat(p.price.toString());
-    const sale = parseFloat(p.discountPrice!.toString());
+    const sale = sellingPrice(p);
     if (!orig) return 0;
     return Math.round((1 - sale / orig) * 100);
   };
@@ -162,8 +159,7 @@ export default function SalesPage() {
     }
     if (filters.brands.length > 0)
       result = result.filter((p) => filters.brands.includes(p.brand || ""));
-    const price = (p: (typeof saleProducts)[0]) =>
-      parseFloat((p.discountPrice ?? p.price).toString());
+    const price = sellingPrice;
     if (filters.priceRange[0] > minPrice || filters.priceRange[1] < maxPrice) {
       result = result.filter((p) => {
         const pr = price(p);
@@ -172,6 +168,7 @@ export default function SalesPage() {
     }
     if (filters.inStockOnly)
       result = result.filter((p) => (p.stockQuantity ?? 0) > 0);
+    if (filters.newArrivals) result = result.filter((p) => p.isNewArrival);
 
     // Sort
     const sort = filters.sort ?? sortBy;
@@ -199,6 +196,7 @@ export default function SalesPage() {
     filters.colors.length +
     filters.brands.length +
     (filters.inStockOnly ? 1 : 0) +
+    (filters.newArrivals ? 1 : 0) +
     (filters.priceRange[0] > minPrice || filters.priceRange[1] < maxPrice
       ? 1
       : 0);
@@ -234,6 +232,7 @@ export default function SalesPage() {
     minPrice,
     maxPrice,
     filters,
+    onSaleChoice: false, // everything here is
     onChange: (f: FilterState) => {
       setFilters(f);
       if (f.sort) setSortBy("newest");

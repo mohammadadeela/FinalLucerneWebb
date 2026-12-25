@@ -166,9 +166,11 @@ function mapKnownMessage(message: string, language: UiLanguage): string | undefi
   const exact = ERROR_MESSAGES[normalized] || ERROR_MESSAGES[message];
   if (exact) return exact[language];
 
-  if (/too many|rate.?limit|429/.test(normalized)) return ERROR_MESSAGES.too_many_attempts[language];
+  // A status is the whole message; the same digits inside one are a price, a code or an invoice's number.
+  const status = normalized.match(/^(?:http|error|status)?[\s:]*(\d{3})$/)?.[1];
+  if (status === "429" || /too many|rate.?limit/.test(normalized)) return ERROR_MESSAGES.too_many_attempts[language];
   if (/network|failed to fetch|load failed|offline/.test(normalized)) return NETWORK_ERROR[language];
-  if (/unauthori[sz]ed|not authenticated|401/.test(normalized)) return ERROR_MESSAGES.unauthorized[language];
+  if (status === "401" || /unauthori[sz]ed|not authenticated/.test(normalized)) return ERROR_MESSAGES.unauthorized[language];
   if (/invalid.*(?:code|otp)|expired.*(?:code|otp)/.test(normalized)) return ERROR_MESSAGES.invalid_code[language];
   if (/out of stock|insufficient stock|not enough stock/.test(normalized)) return ERROR_MESSAGES.out_of_stock[language];
   if (/payment.*(?:failed|declined)|card.*declined/.test(normalized)) return ERROR_MESSAGES.payment_failed[language];
@@ -190,6 +192,8 @@ export function userFriendlyErrorMessage(error: unknown, language: UiLanguage = 
   if ((language === "ar" && containsArabic) || (language === "en" && !containsArabic)) {
     return message;
   }
+  // Only digits and signs (an amount, a scanned code) read the same in both.
+  if (!/\p{L}/u.test(message)) return message;
 
   // Unknown server messages may not be suitable for the selected language.
   // Keep them out of the UI and use one consistent localized fallback.

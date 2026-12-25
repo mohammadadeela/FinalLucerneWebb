@@ -1,3 +1,4 @@
+import { translateColorName } from "@/lib/colorFamilies";
 import { useState, useEffect, useMemo } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -120,7 +121,7 @@ function ItemSizePicker({
             </SelectTrigger>
             <SelectContent>
               {availableColors.map((c) => (
-                <SelectItem key={c} value={c} className="text-xs">{c}</SelectItem>
+                <SelectItem key={c} value={c} className="text-xs">{translateColorName(c, ar ? "ar" : "en")}</SelectItem>
               ))}
             </SelectContent>
           </Select>
@@ -250,6 +251,7 @@ export function ExchangeRequestDialog({
       const known: Record<string, [string, string]> = {
         exchanges_disabled: ["خدمة الاستبدال غير متاحة حالياً", "Exchange service is currently disabled"],
         order_not_delivered: ["الطلب لم يُستلم بعد", "Order has not been delivered yet"],
+        exchange_order: ["لا يمكن استبدال طلب استبدال", "Exchange orders cannot be exchanged again"],
         exchange_window_expired: [
           `انتهت مهلة الـ ${exchangeWindowDays} ${exchangeWindowDays === 1 ? "يوم" : "أيام"} للاستبدال`,
           `The ${exchangeWindowDays}-day exchange window has expired`,
@@ -264,7 +266,7 @@ export function ExchangeRequestDialog({
       const matched = Object.entries(known).find(([k]) => msg.includes(k));
       toast({
         title: ar ? "تعذّر إرسال الطلب" : "Could not submit",
-        description: matched ? (ar ? matched[1][0] : matched[1][1]) : msg,
+        description: matched ? (ar ? matched[1][0] : matched[1][1]) : ar ? "حاولي مرة ثانية بعد قليل." : "Please try again in a moment.",
         variant: "destructive",
       });
     },
@@ -368,7 +370,7 @@ export function ExchangeRequestDialog({
                           )}
                           {item.color && (
                             <span className="text-[10px] bg-secondary text-muted-foreground px-1.5 py-0.5 rounded font-medium">
-                              {ar ? "لون" : "Color"}: {item.color}
+                              {ar ? "لون" : "Color"}: {translateColorName(item.color, ar ? "ar" : "en")}
                             </span>
                           )}
                         </div>

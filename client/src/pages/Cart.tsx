@@ -21,6 +21,8 @@ import { itemName, shopProductName } from "@/lib/productNames";
 import { useProducts } from "@/hooks/use-products";
 import { optimizeCloudinaryUrl, blurCloudinaryUrl } from "@/lib/utils";
 import { quoteCartOffers, readCartOfferSettings } from "@shared/cartOffers";
+import { pointsFor } from "@shared/orderMoney";
+import { sellingPrice } from "@shared/pricing";
 import { CartOffers, useCartOfferChoice } from "@/components/cart/CartOffers";
 import { useCartSuggestions } from "@/hooks/use-cart-suggestions";
 
@@ -206,10 +208,7 @@ export function CartContents({ mode, onNavigate }: { mode: "drawer" | "page"; on
 
   const isItemSoldOut = (item: CartItem) => soldOutKeys.has(makeKey(item.product.id, item.size, item.color));
   const availableItems = items.filter(i => !isItemSoldOut(i));
-  const availableTotal = availableItems.reduce((total, item) => {
-    const price = item.product.discountPrice ? parseFloat(item.product.discountPrice) : parseFloat(item.product.price);
-    return total + price * item.quantity;
-  }, 0);
+  const availableTotal = availableItems.reduce((total, item) => total + sellingPrice(item.product) * item.quantity, 0);
   const hasSoldOut = items.some(i => isItemSoldOut(i));
 
   // Cart offers (one per order). Delivery is priced at checkout, so here it shows as a promise:
@@ -248,7 +247,7 @@ export function CartContents({ mode, onNavigate }: { mode: "drawer" | "page"; on
   }
 
   const itemCount = items.reduce((n, item) => n + item.quantity, 0);
-  const points = Math.floor(cartTotalAfterOffer / 2);
+  const points = pointsFor({ totalAmount: cartTotalAfterOffer });
 
   // Swap a piece for another size of the same colour, keeping as many as that size has in stock.
   const changeSize = (item: (typeof items)[number], next: string) => {
@@ -266,7 +265,7 @@ export function CartContents({ mode, onNavigate }: { mode: "drawer" | "page"; on
 
   const sizeRow = (item: (typeof items)[number], idx: number) => {
     const grouped = items.filter((o) => o.product.id === item.product.id && (o.color || "") === (item.color || "")).length > 1;
-    const price = item.product.discountPrice ? parseFloat(item.product.discountPrice) : parseFloat(item.product.price);
+    const price = sellingPrice(item.product);
     const fullPrice = parseFloat(item.product.price);
     const soldOut = isItemSoldOut(item);
     const maxStock = getItemMaxStock(item);
@@ -310,7 +309,7 @@ export function CartContents({ mode, onNavigate }: { mode: "drawer" | "page"; on
       {groups.map((group) => {
         const { item, idx } = group[0];
         const multi = group.length > 1;
-        const price = item.product.discountPrice ? parseFloat(item.product.discountPrice) : parseFloat(item.product.price);
+        const price = sellingPrice(item.product);
         const fullPrice = parseFloat(item.product.price);
         const soldOut = isItemSoldOut(item);
         const maxStock = getItemMaxStock(item);

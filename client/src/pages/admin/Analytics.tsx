@@ -13,6 +13,7 @@ import {
 import { ChevronDown, TrendingUp, Globe, Monitor, RefreshCw, Calendar, ShoppingBag, CreditCard, Banknote, MapPin, Building2, Package, Warehouse, BarChart3, AlertTriangle, CheckCircle2, Wallet, ExternalLink } from "lucide-react";
 import { useSiteSettings, getShippingZones } from "@/hooks/use-site-settings";
 import { useCategories } from "@/hooks/use-categories";
+import { capitalRule, useCapital, type Capital } from "@/hooks/use-capital";
 import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
 
@@ -116,17 +117,8 @@ export default function Analytics() {
   const [posMonthsOpen, setPosMonthsOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<"sales" | "inventory">("sales");
 
-  const { data: inventoryData, isLoading: inventoryLoading } = useQuery<any[]>({
-    queryKey: ["/api/admin/category-inventory"],
-    queryFn: async () => {
-      const res = await fetch("/api/admin/category-inventory", { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to load inventory data");
-      return res.json();
-    },
-    staleTime: 30_000,
-    refetchInterval: REFRESH_INTERVAL_MS,
-    refetchIntervalInBackground: false,
-  });
+  const { data: stock, isLoading: stockLoading } = useCapital(REFRESH_INTERVAL_MS);
+  const capitalOf = new Map((stock?.categories ?? []).map((c) => [c.id, c.capital]));
 
   const { data, isLoading, isFetching, error, refetch, dataUpdatedAt } = useQuery<AnalyticsData>({
     queryKey: ["/api/admin/analytics", selectedMonth],
@@ -807,6 +799,11 @@ export default function Analytics() {
               <span className="ms-2 text-xs font-normal text-muted-foreground">— {selectedLabel}</span>
             )}
           </h2>
+          {stock?.inTwo && (
+            <p className="-mt-2.5 mb-4 text-xs text-muted-foreground">
+              {isAr ? "المبيعات: كل منتج محسوب مرة وحدة، بفئته الأساسية. رأس المال: لكل المنتجات الموجودة بالفئة." : "Sales: each product once, under its main category. Capital: every product in the category."}
+            </p>
+          )}
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
@@ -818,7 +815,7 @@ export default function Analytics() {
                   <th className="text-end py-2 px-3 font-medium text-muted-foreground">{isAr ? "بطاقة / إلكتروني" : "Card / Online"}</th>
                   <th className="text-end py-2 px-3 font-medium text-muted-foreground">{isAr ? "الإجمالي" : "Total"}</th>
                   <th className="text-end py-2 px-3 font-medium text-muted-foreground">{isAr ? "الأرباح" : "Profit"}</th>
-                  <th className="text-end py-2 px-3 font-medium text-muted-foreground">{isAr ? "رأس المال" : "Capital"}</th>
+                  <th className="text-end py-2 px-3 font-medium text-muted-foreground">{isAr ? "رأس المال بالمخزن" : "Capital in stock"}</th>
                 </tr>
               </thead>
               <tbody>
@@ -847,15 +844,8 @@ export default function Analytics() {
                       <td className="py-3 px-3 text-end text-sky-600 dark:text-sky-400">{fmt(card)}</td>
                       <td className="py-3 px-3 text-end font-semibold">{fmt(row.total)}</td>
                       <td className="py-3 px-3 text-end font-semibold text-emerald-600 dark:text-emerald-400">{fmt(profitByCategory.get(row.key) ?? 0)}</td>
-                      <td className="py-3 px-3 text-end">
-                        {catId && (
-                          <Link href={`/admin/reports/categories/${catId}`} data-testid={`button-view-capital-${catId}`}>
-                            <Button variant="ghost" size="sm" className="h-7 px-2 text-xs gap-1">
-                              <Wallet className="w-3.5 h-3.5" />
-                              {isAr ? "عرض" : "View"}
-                            </Button>
-                          </Link>
-                        )}
+                      <td className="py-3 px-3 text-end font-semibold text-amber-600 dark:text-amber-400">
+                        {catId && capitalOf.has(catId) ? <Link href={`/admin/reports/categories/${catId}`} className="hover:underline" data-testid={`button-view-capital-${catId}`}>{fmt(capitalOf.get(catId)!)}</Link> : "—"}
                       </td>
                     </tr>
                   );
@@ -872,7 +862,7 @@ export default function Analytics() {
                   </td>
                   <td className="py-3 px-3 text-end font-bold">{fmt(combined)}</td>
                   <td className="py-3 px-3 text-end font-bold text-emerald-600 dark:text-emerald-400">{fmt(data?.totalProfit ?? 0)}</td>
-                  <td className="py-3 px-3 text-end"></td>
+                  <td className="py-3 px-3 text-end font-bold text-amber-600 dark:text-amber-400">{stock ? fmt(stock.total.capital) : ""}</td>
                 </tr>
               </tbody>
             </table>
@@ -883,53 +873,47 @@ export default function Analytics() {
 
       {/* ── INVENTORY TAB ─────────────────────────────────────────────── */}
       {activeTab === "inventory" && (
-        <InventoryTab inventoryData={inventoryData ?? []} inventoryLoading={inventoryLoading} isAr={isAr} fmt={fmt} />
+        <InventoryTab stock={stock} loading={stockLoading} isAr={isAr} fmt={fmt} />
       )}
 
     </AdminLayout>
   );
 }
 
-function InventoryTab({ inventoryData, inventoryLoading, isAr, fmt }: {
-  inventoryData: any[];
-  inventoryLoading: boolean;
-  isAr: boolean;
-  fmt: (n: number) => string;
-}) {
-  const rows = inventoryData;
-  const totalProducts = rows.reduce((s, r) => s + Number(r.product_count), 0);
-  const totalUnits    = rows.reduce((s, r) => s + Number(r.total_units), 0);
-  const totalValue    = rows.reduce((s, r) => s + Number(r.total_selling_value), 0);
-  const totalCapital  = totalValue * 0.5;
-  const totalInStock  = rows.reduce((s, r) => s + Number(r.in_stock_count), 0);
-  const totalOOS      = rows.reduce((s, r) => s + Number(r.out_of_stock_count), 0);
-
-  const summaryInv = [
-    { label: isAr ? "إجمالي المنتجات" : "Total Products",           value: totalProducts.toLocaleString(), icon: Package,      color: "text-violet-600", bg: "bg-violet-50 dark:bg-violet-950/30" },
-    { label: isAr ? "إجمالي الوحدات في المخزن" : "Total Stock Units", value: totalUnits.toLocaleString(),   icon: Warehouse,    color: "text-sky-600",    bg: "bg-sky-50 dark:bg-sky-950/30" },
-    { label: isAr ? "قيمة المخزون (سعر البيع)" : "Inventory Value",   value: fmt(totalValue),                icon: ShoppingBag,  color: "text-emerald-600",bg: "bg-emerald-50 dark:bg-emerald-950/30" },
-    { label: isAr ? "رأس المال المدفوع (50%)" : "Paid-up Capital (50%)", value: fmt(totalCapital),           icon: Banknote,     color: "text-amber-600",  bg: "bg-amber-50 dark:bg-amber-950/30" },
-    { label: isAr ? "منتجات متوفرة" : "In-Stock Products",            value: totalInStock.toLocaleString(), icon: CheckCircle2, color: "text-teal-600",   bg: "bg-teal-50 dark:bg-teal-950/30" },
-    { label: isAr ? "منتجات نفذت" : "Out-of-Stock Products",          value: totalOOS.toLocaleString(),     icon: AlertTriangle,color: "text-rose-600",   bg: "bg-rose-50 dark:bg-rose-950/30" },
-  ];
-
-  if (inventoryLoading) {
+function InventoryTab({ stock, loading, isAr, fmt }: { stock?: Capital; loading: boolean; isAr: boolean; fmt: (n: number) => string }) {
+  if (loading || !stock) {
     return (
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 mb-6">
         {[1,2,3,4,5,6].map(i => <div key={i} className="h-24 bg-muted animate-pulse rounded-xl" />)}
       </div>
     );
   }
+  const { total } = stock;
+  const summaryInv = [
+    { label: isAr ? "إجمالي المنتجات" : "Total Products",           value: total.productCount.toLocaleString(), icon: Package,      color: "text-violet-600", bg: "bg-violet-50 dark:bg-violet-950/30" },
+    { label: isAr ? "إجمالي الوحدات في المخزن" : "Total Stock Units", value: total.totalUnits.toLocaleString(),   icon: Warehouse,    color: "text-sky-600",    bg: "bg-sky-50 dark:bg-sky-950/30" },
+    { label: isAr ? "قيمة المخزون (سعر البيع)" : "Inventory Value",   value: fmt(total.sellingValue),             icon: ShoppingBag,  color: "text-emerald-600",bg: "bg-emerald-50 dark:bg-emerald-950/30" },
+    { label: isAr ? "رأس المال بالمخزن" : "Capital in Stock",         value: fmt(total.capital),                  icon: Banknote,     color: "text-amber-600",  bg: "bg-amber-50 dark:bg-amber-950/30" },
+    { label: isAr ? "منتجات متوفرة" : "In-Stock Products",            value: total.inStockCount.toLocaleString(), icon: CheckCircle2, color: "text-teal-600",   bg: "bg-teal-50 dark:bg-teal-950/30" },
+    { label: isAr ? "منتجات نفذت" : "Out-of-Stock Products",          value: total.outOfStockCount.toLocaleString(), icon: AlertTriangle,color: "text-rose-600",   bg: "bg-rose-50 dark:bg-rose-950/30" },
+  ];
+  // A category, and under it its subcategories.
+  const rows = stock.categories.flatMap((c) => [{ row: c as Capital["categories"][number]["inside"][number], under: 0 }, ...c.inside.map((row) => ({ row, under: c.id }))]);
+  const head = "py-2 px-3 font-medium text-muted-foreground", cell = "py-3 px-3 text-end";
+  const L = {
+    products: isAr ? "عدد المنتجات" : "Products", inStock: isAr ? "متوفر" : "In Stock", out: isAr ? "نفذ" : "Out of Stock",
+    units: isAr ? "إجمالي الوحدات" : "Total Units", avg: isAr ? "متوسط السعر" : "Avg Price", value: isAr ? "قيمة البيع" : "Selling Value", capital: isAr ? "رأس المال" : "Capital",
+  };
 
   return (
     <>
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 mb-6">
         {summaryInv.map((card) => (
-          <div key={card.label} className="bg-card border border-border rounded-xl p-5 flex items-center gap-4">
-            <div className={`w-11 h-11 rounded-full ${card.bg} flex items-center justify-center flex-shrink-0`}>
+          <div key={card.label} className="bg-card border border-border rounded-xl p-4 sm:p-5 flex items-center gap-3 sm:gap-4">
+            <div className={`w-11 h-11 rounded-full ${card.bg} hidden sm:flex items-center justify-center flex-shrink-0`}>
               <card.icon className={`w-5 h-5 ${card.color}`} />
             </div>
-            <div>
+            <div className="min-w-0">
               <p className="text-xs text-muted-foreground leading-tight">{card.label}</p>
               <p className="text-lg font-semibold mt-0.5">{card.value}</p>
             </div>
@@ -940,65 +924,57 @@ function InventoryTab({ inventoryData, inventoryLoading, isAr, fmt }: {
       <div className="bg-card border border-border rounded-xl p-6">
         <h2 className="text-base font-semibold mb-1 flex items-center gap-2">
           <Warehouse className="w-4 h-4 text-sky-500" />
-          {isAr ? "تفصيل المخزون حسب الفئة" : "Inventory by Category"}
+          {isAr ? "المخزون ورأس المال لكل فئة" : "Stock and Capital by Category"}
         </h2>
-        <p className="text-sm text-muted-foreground mb-5">
-          {isAr
-            ? "رأس المال المدفوع = 50% من إجمالي قيمة البيع للمخزون الحالي"
-            : "Paid-up capital = 50% of total selling value of current stock"}
-        </p>
+        <p className="text-sm text-muted-foreground mb-5">{capitalRule(isAr, stock.inTwo)}</p>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-border">
-                <th className="text-start py-2 px-3 font-medium text-muted-foreground">{isAr ? "الفئة" : "Category"}</th>
-                <th className="text-end py-2 px-3 font-medium text-muted-foreground">{isAr ? "عدد المنتجات" : "Products"}</th>
-                <th className="text-end py-2 px-3 font-medium text-muted-foreground">{isAr ? "متوفر" : "In Stock"}</th>
-                <th className="text-end py-2 px-3 font-medium text-muted-foreground">{isAr ? "نفذ" : "Out of Stock"}</th>
-                <th className="text-end py-2 px-3 font-medium text-muted-foreground">{isAr ? "إجمالي الوحدات" : "Total Units"}</th>
-                <th className="text-end py-2 px-3 font-medium text-muted-foreground">{isAr ? "متوسط السعر" : "Avg Price"}</th>
-                <th className="text-end py-2 px-3 font-medium text-muted-foreground">{isAr ? "قيمة البيع" : "Selling Value"}</th>
-                <th className="text-end py-2 px-3 font-medium text-muted-foreground">{isAr ? "رأس المال (50%)" : "Capital (50%)"}</th>
+                <th className={`text-start ${head}`}>{isAr ? "الفئة" : "Category"}</th>
+                <th className={`text-end ${head}`}>{L.products}</th>
+                <th className={`text-end ${head}`}>{L.inStock}</th>
+                <th className={`text-end ${head}`}>{L.out}</th>
+                <th className={`text-end ${head}`}>{L.units}</th>
+                <th className={`text-end ${head}`}>{L.avg}</th>
+                <th className={`text-end ${head}`}>{L.value}</th>
+                <th className={`text-end ${head}`}>{L.capital}</th>
               </tr>
             </thead>
             <tbody>
-              {rows.map((row: any, i: number) => {
-                const sellingValue = Number(row.total_selling_value);
-                const capital = sellingValue * 0.5;
-                const inStockPct = row.product_count > 0
-                  ? Math.round((row.in_stock_count / row.product_count) * 100)
-                  : 0;
-                return (
-                  <tr key={i} className="border-b border-border/50 hover:bg-muted/30 transition-colors">
-                    <td className="py-3 px-3 font-medium">{isAr ? row.category_ar : row.category}</td>
-                    <td className="py-3 px-3 text-end">{row.product_count}</td>
-                    <td className="py-3 px-3 text-end">
-                      <span className="inline-flex items-center gap-1 text-teal-600 dark:text-teal-400 font-medium">
-                        {row.in_stock_count}
-                        <span className="text-xs text-muted-foreground font-normal">({inStockPct}%)</span>
-                      </span>
-                    </td>
-                    <td className="py-3 px-3 text-end">
-                      {row.out_of_stock_count > 0
-                        ? <span className="text-rose-600 dark:text-rose-400 font-medium">{row.out_of_stock_count}</span>
-                        : <span className="text-muted-foreground">0</span>}
-                    </td>
-                    <td className="py-3 px-3 text-end text-sky-600 dark:text-sky-400">{Number(row.total_units).toLocaleString()}</td>
-                    <td className="py-3 px-3 text-end text-muted-foreground">{fmt(Number(row.avg_price))}</td>
-                    <td className="py-3 px-3 text-end text-emerald-600 dark:text-emerald-400 font-medium">{fmt(sellingValue)}</td>
-                    <td className="py-3 px-3 text-end text-amber-600 dark:text-amber-400 font-semibold">{fmt(capital)}</td>
-                  </tr>
-                );
-              })}
+              {rows.map(({ row, under }) => (
+                <tr key={`${under}-${row.id}`} className={`border-b border-border/50 hover:bg-muted/30 transition-colors ${under ? "bg-muted/15" : ""}`} data-testid={under ? `row-stock-sub-${row.id ?? `${under}-rest`}` : `row-stock-${row.id}`}>
+                  <td className={`py-3 pe-3 ${under ? "ps-8 text-foreground/80" : "ps-3 font-medium"}`}>
+                    {under ? "↳ " : ""}
+                    {under ? (isAr ? row.nameAr || row.name : row.name) : <Link href={`/admin/reports/categories/${row.id}`} className="hover:underline">{isAr ? row.nameAr || row.name : row.name}</Link>}
+                  </td>
+                  <td className={cell}>{row.productCount}</td>
+                  <td className={cell}>
+                    <span className="inline-flex items-center gap-1 text-teal-600 dark:text-teal-400 font-medium">
+                      {row.inStockCount}
+                      <span className="text-xs text-muted-foreground font-normal">({row.productCount > 0 ? Math.round((row.inStockCount / row.productCount) * 100) : 0}%)</span>
+                    </span>
+                  </td>
+                  <td className={cell}>
+                    {row.outOfStockCount > 0
+                      ? <span className="text-rose-600 dark:text-rose-400 font-medium">{row.outOfStockCount}</span>
+                      : <span className="text-muted-foreground">0</span>}
+                  </td>
+                  <td className={`${cell} text-sky-600 dark:text-sky-400`}>{row.totalUnits.toLocaleString()}</td>
+                  <td className={`${cell} text-muted-foreground`}>{fmt(row.avgPrice)}</td>
+                  <td className={`${cell} text-emerald-600 dark:text-emerald-400 font-medium`}>{fmt(row.sellingValue)}</td>
+                  <td className={`${cell} text-amber-600 dark:text-amber-400 font-semibold`}>{fmt(row.capital)}</td>
+                </tr>
+              ))}
               <tr className="bg-muted/40 font-bold border-t-2 border-border">
-                <td className="py-3 px-3">{isAr ? "المجموع" : "Total"}</td>
-                <td className="py-3 px-3 text-end">{totalProducts}</td>
-                <td className="py-3 px-3 text-end text-teal-600 dark:text-teal-400">{totalInStock}</td>
-                <td className="py-3 px-3 text-end text-rose-600 dark:text-rose-400">{totalOOS}</td>
-                <td className="py-3 px-3 text-end text-sky-600 dark:text-sky-400">{totalUnits.toLocaleString()}</td>
-                <td className="py-3 px-3 text-end text-muted-foreground">—</td>
-                <td className="py-3 px-3 text-end text-emerald-600 dark:text-emerald-400">{fmt(totalValue)}</td>
-                <td className="py-3 px-3 text-end text-amber-600 dark:text-amber-400">{fmt(totalCapital)}</td>
+                <td className="py-3 px-3">{isAr ? "المجموع (كل منتج مرة وحدة)" : "Total (each product once)"}</td>
+                <td className={cell}>{total.productCount}</td>
+                <td className={`${cell} text-teal-600 dark:text-teal-400`}>{total.inStockCount}</td>
+                <td className={`${cell} text-rose-600 dark:text-rose-400`}>{total.outOfStockCount}</td>
+                <td className={`${cell} text-sky-600 dark:text-sky-400`}>{total.totalUnits.toLocaleString()}</td>
+                <td className={`${cell} text-muted-foreground`}>{fmt(total.avgPrice)}</td>
+                <td className={`${cell} text-emerald-600 dark:text-emerald-400`}>{fmt(total.sellingValue)}</td>
+                <td className={`${cell} text-amber-600 dark:text-amber-400`} data-testid="value-stock-capital">{fmt(total.capital)}</td>
               </tr>
             </tbody>
           </table>

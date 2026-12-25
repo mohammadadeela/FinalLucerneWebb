@@ -239,7 +239,7 @@ async function publishVideo(
 
   const clean = await deps.normalizeProductPayload(payload, { partial: true });
   const input: any = api.products.update.input.parse(clean);
-  const updated = await storage.updateProduct(row.product_id, input);
+  const updated = await storage.updateProduct(row.product_id, input, sameStock(payload.colorVariants));
   if (!updated) throw new Error("The product no longer exists.");
   await db.execute(sql`
     UPDATE ai_studio_media SET status = 'draft'
@@ -274,8 +274,11 @@ async function unpublishVideo(deps: AiStudioDeps, row: MediaRow): Promise<void> 
   if (!changed) return;
   const clean = await deps.normalizeProductPayload(payload, { partial: true });
   const input: any = api.products.update.input.parse(clean);
-  await storage.updateProduct(row.product_id, input);
+  await storage.updateProduct(row.product_id, input, sameStock(payload.colorVariants));
 }
+
+/** Only photos and videos change here: the stock stays what it is by the time it is saved. */
+const sameStock = (variants?: any[]) => variants?.map((v) => ({ name: String(v?.name ?? ""), sizeInventory: v?.sizeInventory || {} }));
 
 /* ───────────────────────────── Job queue ───────────────────────────── */
 

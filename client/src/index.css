@@ -255,6 +255,10 @@ html.admin-theme {
   unicode-bidi: isolate;
   display: inline-block;
 }
+/* A row of numbers keeps its gaps. */
+.ltr-num.flex {
+  display: inline-flex;
+}
 
 @media (max-width: 767px) {
   [data-radix-popper-content-wrapper] {

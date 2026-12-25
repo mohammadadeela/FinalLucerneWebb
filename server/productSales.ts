@@ -7,12 +7,16 @@
  *
  * Totals follow the reports' rules: every POS invoice counts; a website order counts once it
  * is Delivered (the others are listed, marked as not delivered yet); cancelled orders are left
- * out. Pieces brought back for an exchange or returned for money are taken off.
+ * out. Pieces brought back for an exchange or returned for money are taken off, and an invoice
+ * that came back is listed, marked, and counts nowhere. A piece the website sent out in an
+ * exchange takes the place, and the price, of the one it was sent for.
  */
 import { db } from "./db";
 import { sql } from "drizzle-orm";
 import { storage } from "./storage";
-import { posGoodsFactor, posIsExchangeInvoice, posOrderRowFrom, reportNum as num, reportTs as parseTs } from "./reports";
+import { isDeliverySale, posMethod, posSale } from "@shared/posMath";
+import { standingReturns } from "@shared/posReturn";
+import { posOrderRow, reportNum as num, reportTs as parseTs } from "./reports";
 
 const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 const vkey = (size: unknown, color: unknown) => `${String(size || "")}|${String(color || "")}`;
@@ -35,6 +39,8 @@ export interface ProductSaleRow {
   swappedIn: boolean;
   /** a delivery invoice where this piece was swapped out for another one (no pieces left on it) */
   swappedOut: boolean;
+  /** pieces that came back and left the invoice: a delivery nobody took, or a return at the shop */
+  cameBack: boolean;
   customer: string | null;
   city: string | null;
   seller: string | null;
@@ -59,7 +65,7 @@ export async function buildProductSales(productId: number) {
     storage.getPosOrders(),
     db.execute(sql`
       SELECT o.id, o.status, o.created_at, o.total_amount, o.shipping_cost, o.credit_used, o.payment_method,
-             o.full_name, o.city, o.delivery_method, oi.quantity, oi.price, oi.size, oi.color,
+             o.full_name, o.city, o.delivery_method, o.discount_code, o.notes, oi.quantity, oi.price, oi.size, oi.color,
              (SELECT COALESCE(SUM(i2.price * i2.quantity), 0) FROM order_items i2 WHERE i2.order_id = o.id) AS line_gross
       FROM order_items oi JOIN orders o ON o.id = oi.order_id
       WHERE oi.product_id = ${productId} AND o.status <> 'Cancelled'`),
@@ -68,90 +74,98 @@ export async function buildProductSales(productId: number) {
   const rows: ProductSaleRow[] = [];
 
   /* ── POS invoices ── */
+  const byId = new Map((posOrders as any[]).map((o) => [Number(o.id), o] as const));
   for (const raw of posOrders as any[]) {
     const items: any[] = Array.isArray(raw.items) ? raw.items : [];
     const swaps: any[] = Array.isArray(raw.swapHistory) ? raw.swapHistory : [];
     const hasLine = items.some((it) => Number(it?.productId ?? it?.product_id) === productId);
     const swapOuts = swaps.filter((s) => Number(s?.from?.productId) === productId);
-    if (!hasLine && swapOuts.length === 0) continue;
-    const o = posOrderRowFrom(raw);
+    // Pieces that came back while the rest of the invoice stayed with the customer: they are no longer on it.
+    const cameBack = standingReturns(raw).filter((r) => !r.whole).flatMap((r) => r.items.filter((it) => it.productId === productId).map((it) => ({ ...it, at: r.at })));
+    if (!hasLine && swapOuts.length === 0 && cameBack.length === 0) continue;
+    const o = posOrderRow(raw);
     if (!o) continue;
 
-    const factor = posGoodsFactor(o);
-    const channel: ProductSaleRow["channel"] = o.channel === "delivery" ? "delivery" : "store";
+    const sale = posSale(raw, (id) => byId.get(id));
     const base = {
       source: "pos" as const,
       orderId: o.id,
       offlineNumber: (raw.offlineNumber ?? raw.offline_number) || null,
       createdAt: o.createdAt.toISOString(),
-      channel,
+      channel: (isDeliverySale(raw) ? "delivery" : "store") as ProductSaleRow["channel"],
       status: null,
       counted: true,
-      exchangeInvoice: posIsExchangeInvoice(o),
+      exchangeInvoice: sale.exchangeInvoice,
       customer: (raw.deliveryCustomer ?? raw.delivery_customer) || null,
-      city: o.city ?? null,
+      city: (raw.deliveryCity ?? raw.delivery_city) || null,
       seller: (raw.sellerName ?? raw.seller_name) || null,
-      payment: o.method,
+      payment: posMethod(raw),
     };
 
-    // What came back off this invoice, per size + colour: pieces taken back in an exchange
-    // and pieces returned for money.
-    const exchangedBack = new Map<string, number>();
+    // When pieces of a size and colour last came back (in an old exchange, or for their money).
     const backAt = new Map<string, string>();
-    const noteBack = (k: string, at: unknown) => {
+    const noteBack = (items: unknown, at: unknown) => {
       const d = parseTs(at);
-      if (d && (!backAt.has(k) || d.toISOString() > backAt.get(k)!)) backAt.set(k, d.toISOString());
+      if (!d) return;
+      for (const it of Array.isArray(items) ? items : []) {
+        const k = vkey(it?.size, it?.color);
+        if (Number(it?.productId ?? it?.product_id) === productId && (!backAt.has(k) || d.toISOString() > backAt.get(k)!)) backAt.set(k, d.toISOString());
+      }
     };
-    for (const ev of o.history) {
-      for (const ri of Array.isArray(ev?.returnedItems) ? ev.returnedItems : []) {
-        if (Number(ri?.productId ?? ri?.product_id) !== productId) continue;
-        const k = vkey(ri.size, ri.color);
-        exchangedBack.set(k, (exchangedBack.get(k) || 0) + Math.max(0, Number(ri.quantity) || 0));
-        noteBack(k, ev?.exchangedAt);
-      }
-    }
-    const returnedBack = new Map<string, number>();
-    for (const ev of Array.isArray(raw.returnHistory) ? raw.returnHistory : []) {
-      for (const ri of Array.isArray(ev?.items) ? ev.items : []) {
-        if (Number(ri?.productId ?? ri?.product_id) !== productId) continue;
-        const k = vkey(ri.size, ri.color);
-        returnedBack.set(k, (returnedBack.get(k) || 0) + Math.max(0, Number(ri.quantity) || 0));
-        noteBack(k, ev?.returnedAt);
-      }
-    }
+    for (const ev of Array.isArray(raw.exchangeHistory) ? raw.exchangeHistory : []) noteBack(ev?.returnedItems, ev?.exchangedAt);
+    for (const ev of Array.isArray(raw.returnHistory) ? raw.returnHistory : []) noteBack(ev?.items, ev?.returnedAt);
     const swappedInKeys = new Set<string>();
     for (const s of swaps) {
       const tos = Array.isArray(s?.toItems) && s.toItems.length ? s.toItems : s?.to ? [s.to] : [];
       for (const t of tos) if (Number(t?.productId) === productId) swappedInKeys.add(vkey(t.size, t.color));
     }
 
-    o.items.forEach((it, idx) => {
-      if (it.productId !== productId) return;
-      const qty = it.qty || 1;
-      const k = vkey(it.size, it.color);
-      const ex = Math.min(qty, exchangedBack.get(k) || 0);
-      if (ex > 0) exchangedBack.set(k, (exchangedBack.get(k) || 0) - ex);
-      const ret = Math.min(qty - ex, returnedBack.get(k) || 0);
-      if (ret > 0) returnedBack.set(k, (returnedBack.get(k) || 0) - ret);
-      const kept = qty - ex - ret;
-      const paidUnit = it.price * factor;
+    /** Pieces that went out and came back. */
+    const notSold = (key: string, it: { price: unknown; size?: string; color?: string }, qty: number, at: unknown): ProductSaleRow => ({
+      ...base,
+      key,
+      counted: false,
+      swappedIn: false,
+      swappedOut: false,
+      cameBack: true,
+      size: it.size || null,
+      color: it.color || null,
+      qty,
+      unitPrice: r2(num(it.price)),
+      paidUnit: 0,
+      exchanged: 0,
+      returned: qty,
+      kept: 0,
+      amount: 0,
+      backAt: parseTs(at)?.toISOString() ?? base.createdAt,
+    });
+    cameBack.forEach((it, i) => rows.push(notSold(`pos-${o.id}-back-${i}`, it, it.quantity, it.at)));
+
+    for (const l of sale.lines) {
+      if (l.productId !== productId) continue;
+      if (sale.cancelled) {
+        rows.push(notSold(`pos-${o.id}-${l.index}`, l, l.quantity, raw.cancelledAt ?? raw.cancelled_at));
+        continue;
+      }
+      const k = vkey(l.size, l.color);
       rows.push({
         ...base,
-        key: `pos-${o.id}-${idx}`,
+        key: `pos-${o.id}-${l.index}`,
         swappedIn: swappedInKeys.has(k),
         swappedOut: false,
-        size: it.size || null,
-        color: it.color || null,
-        qty,
-        unitPrice: r2(it.price),
-        paidUnit: r2(paidUnit),
-        exchanged: ex,
-        returned: ret,
-        kept,
-        amount: r2(paidUnit * kept),
-        backAt: ex + ret > 0 ? backAt.get(k) ?? o.createdAt.toISOString() : null,
+        cameBack: false,
+        size: l.size || null,
+        color: l.color || null,
+        qty: l.quantity,
+        unitPrice: r2(l.price),
+        paidUnit: r2(l.paid),
+        exchanged: l.exchanged,
+        returned: l.returned,
+        kept: l.out,
+        amount: r2(l.net),
+        backAt: l.exchanged + l.returned > 0 ? backAt.get(k) ?? base.createdAt : null,
       });
-    });
+    }
 
     swapOuts.forEach((s, i) => {
       const qty = Math.max(1, Number(s.quantity) || 1);
@@ -162,6 +176,7 @@ export async function buildProductSales(productId: number) {
         counted: false,
         swappedIn: false,
         swappedOut: true,
+        cameBack: false,
         size: s.from?.size || null,
         color: s.from?.color || null,
         qty,
@@ -177,6 +192,7 @@ export async function buildProductSales(productId: number) {
   }
 
   /* ── website orders ── */
+  const exchanges: { row: ProductSaleRow; forOrder: number }[] = [];
   (webRes.rows as any[]).forEach((r, idx) => {
     const createdAt = parseTs(r.created_at);
     if (!createdAt) return;
@@ -187,7 +203,9 @@ export async function buildProductSales(productId: number) {
     const qty = Math.max(0, Number(r.quantity) || 0);
     const price = num(r.price);
     const counted = status === "Delivered";
-    rows.push({
+    const exchange = r.discount_code === "EXCHANGE";
+    const forOrder = exchange ? Number(String(r.notes ?? "").match(/#0*(\d+)/)?.[1]) || 0 : 0;
+    const row: ProductSaleRow = {
       key: `web-${r.id}-${idx}`,
       source: "web",
       orderId: Number(r.id),
@@ -196,9 +214,10 @@ export async function buildProductSales(productId: number) {
       channel: "web",
       status,
       counted,
-      exchangeInvoice: false,
+      exchangeInvoice: exchange,
       swappedIn: false,
       swappedOut: false,
+      cameBack: false,
       customer: r.full_name || null,
       city: r.delivery_method === "pickup" ? null : r.city || null,
       seller: null,
@@ -213,8 +232,21 @@ export async function buildProductSales(productId: number) {
       kept: qty,
       amount: r2(price * factor * qty),
       backAt: null,
-    });
+    };
+    rows.push(row);
+    if (exchange) exchanges.push({ row, forOrder });
   });
+  // Sent out in an exchange: once it is delivered, the piece it was sent for is no longer the sold one.
+  for (const { row, forOrder } of exchanges) {
+    const first = rows.find((r) => r.source === "web" && r.orderId === forOrder && !r.exchangeInvoice && r.counted && r.kept >= row.qty);
+    row.paidUnit = first?.paidUnit ?? 0;
+    row.amount = r2(row.paidUnit * row.qty);
+    if (!row.counted || !first) continue;
+    first.kept -= row.qty;
+    first.exchanged += row.qty;
+    first.amount = r2(first.paidUnit * first.kept);
+    first.backAt = row.createdAt;
+  }
 
   rows.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
@@ -241,7 +273,7 @@ export async function buildProductSales(productId: number) {
       amount: r2(counted.reduce((s, r) => s + r.amount, 0)),
       invoices: invoices.size,
       exchanged: counted.reduce((s, r) => s + r.exchanged, 0),
-      returned: counted.reduce((s, r) => s + r.returned, 0),
+      returned: rows.reduce((s, r) => s + r.returned, 0),
       pendingPieces: pending.reduce((s, r) => s + r.qty, 0),
       pendingOrders: new Set(pending.map((r) => r.orderId)).size,
       store: channelTotals("store"),

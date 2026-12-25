@@ -20,7 +20,9 @@ interface CartState {
   subtotal: number;
   discountAmount: number;
   total: number;
-  paymentMethod: "cash" | "card" | "split" | null;
+  /** After a sale with change to give: what she handed over, and her change. */
+  received?: number;
+  change?: number;
   completed: boolean;
   currency: string;
 }
@@ -30,7 +32,6 @@ const EMPTY_STATE: CartState = {
   subtotal: 0,
   discountAmount: 0,
   total: 0,
-  paymentMethod: null,
   completed: false,
   currency: "₪",
 };
@@ -940,6 +941,18 @@ export default function POSCustomer() {
             <div className="bg-neutral-50 border border-neutral-200 rounded-2xl px-10 py-6 text-center mt-4">
               <p className="text-neutral-500 text-sm mb-1">{tx("المبلغ الإجمالي", "Total amount")}</p>
               <p className="text-5xl font-bold text-neutral-900">{fmt(cart.total)}</p>
+              {cart.change ? (
+                <div className="mt-5 grid grid-cols-2 gap-8 border-t border-neutral-200 pt-4">
+                  <div>
+                    <p className="text-neutral-500 text-sm mb-1">{tx("المدفوع", "Paid")}</p>
+                    <p className="text-2xl font-bold text-neutral-700">{fmt(cart.received ?? 0)}</p>
+                  </div>
+                  <div>
+                    <p className="text-neutral-500 text-sm mb-1">{tx("الباقي لك", "Your change")}</p>
+                    <p className="text-2xl font-bold text-emerald-600" data-testid="customer-change">{fmt(cart.change)}</p>
+                  </div>
+                </div>
+              ) : null}
             </div>
             <div className="flex items-center gap-2 mt-2 opacity-40">
               <BrandMark className="w-8 h-8" />

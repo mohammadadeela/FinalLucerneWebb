@@ -1,4 +1,5 @@
 import { copyText } from "@/lib/copy-text";
+import { pieceCount } from "@/lib/counted";
 import { useCallback, useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, CloudOff, Copy, Loader2, RefreshCw, Trash2, X } from "lucide-react";
@@ -104,11 +105,11 @@ export default function OfflineSyncPanel() {
         <span className="font-mono font-bold ltr-num" dir="ltr">{s.offlineNumber}</span>
         {statusChip(s)}
       </div>
-      <p className="mt-1 text-xs text-muted-foreground ltr-num">
-        {new Date(s.soldAt).toLocaleTimeString(ar ? "ar-u-nu-latn" : "en-GB", { hour: "2-digit", minute: "2-digit" })} · ₪{s.total.toFixed(2)} · {(s.payload?.items || []).length} {ar ? "قطع" : "items"}
+      <p className="mt-1 text-xs text-muted-foreground">
+        <bdi>{new Date(s.soldAt).toLocaleTimeString(ar ? "ar-u-nu-latn" : "en-GB", { hour: "2-digit", minute: "2-digit" })}</bdi> · <span className="ltr-num">₪{s.total.toFixed(2)}</span> · {pieceCount((s.payload?.items || []).reduce((n: number, i: any) => n + (Number(i?.quantity) || 1), 0), ar)}
       </p>
       {s.status === "synced" && s.serverOrderId && (
-        <p className="mt-1 text-xs font-semibold text-emerald-700 ltr-num">→ {ar ? "فاتورة" : "Invoice"} #{s.serverOrderId}</p>
+        <p className="mt-1 text-xs font-semibold text-emerald-700">{ar ? "←" : "→"} {ar ? "فاتورة" : "Invoice"} <span className="ltr-num">#{s.serverOrderId}</span></p>
       )}
       {s.status === "failed" && (
         <>

@@ -11,6 +11,8 @@ import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/i18n";
 import { useSiteSettings, getSetting } from "@/hooks/use-site-settings";
 import { useCategories } from "@/hooks/use-categories";
+import { DEFAULT_EXCHANGE_WINDOW_DAYS } from "@shared/exchangePolicy";
+import { api } from "@shared/routes";
 import { ArrowLeftRight, Clock, CheckCircle2, XCircle, Loader2, ExternalLink, Save, ChevronDown, MessageSquare } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { format } from "date-fns";
@@ -112,7 +114,7 @@ export default function AdminExchanges() {
   });
 
   // Exchange window (how many days after delivery a customer can request an exchange)
-  const savedExchangeWindowDays = getSetting(siteSettings, "exchange_window_days") || "3";
+  const savedExchangeWindowDays = getSetting(siteSettings, "exchange_window_days") || String(DEFAULT_EXCHANGE_WINDOW_DAYS);
   const [exchangeWindowDays, setExchangeWindowDays] = useState(savedExchangeWindowDays);
   useEffect(() => { setExchangeWindowDays(savedExchangeWindowDays); }, [savedExchangeWindowDays]);
   const exchangeWindowDaysValid = /^\d+$/.test(exchangeWindowDays.trim()) && Number(exchangeWindowDays) > 0;
@@ -143,12 +145,24 @@ export default function AdminExchanges() {
       return res.json();
     },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["/api/admin/exchange-requests"] });
+      // Approved, it made an order and moved the stock.
+      for (const key of ["/api/admin/exchange-requests", api.orders.list.path, api.products.list.path]) qc.invalidateQueries({ queryKey: [key] });
       toast({ title: ar ? "تم تحديث الطلب" : "Request updated" });
       setDecisionTarget(null);
       setAdminNote("");
     },
-    onError: (e: any) => toast({ title: ar ? "تعذّر التحديث" : "Failed", description: e.message, variant: "destructive" }),
+    onError: (e: any) => {
+      const decided = e.message === "exchange_decided";
+      if (decided) {
+        qc.invalidateQueries({ queryKey: ["/api/admin/exchange-requests"] });
+        setDecisionTarget(null);
+      }
+      toast({
+        title: decided ? (ar ? "تم الرد على هذا الطلب من قبل" : "This request was already answered") : ar ? "تعذّر التحديث" : "Failed",
+        description: decided ? (ar ? "القائمة تحدّثت، وبتشوفي فيها شو كان الرد." : "The list is up to date now and shows the answer.") : ar ? "جرّبي مرة ثانية." : "Please try again.",
+        variant: "destructive",
+      });
+    },
   });
 
   const toggleExchangeFeature = useMutation({

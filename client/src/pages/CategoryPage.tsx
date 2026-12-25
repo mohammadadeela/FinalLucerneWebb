@@ -1,3 +1,4 @@
+import { salePriceOf, sellingPrice } from "@shared/pricing";
 import { useSiteSettings } from "@/hooks/use-site-settings";
 import { useState, useMemo, useEffect, useRef, type ElementType } from "react";
 import { SlidersHorizontal, ImageIcon } from "lucide-react";
@@ -130,7 +131,7 @@ export default function CategoryPage({ title, subtitle, categoryIds, heroImage, 
 
   const { minPrice, maxPrice } = useMemo(() => {
     if (categoryProducts.length === 0) return { minPrice: 0, maxPrice: 9999 };
-    const prices = categoryProducts.map((p) => parseFloat((p.discountPrice ?? p.price).toString()));
+    const prices = categoryProducts.map(sellingPrice);
     return { minPrice: Math.floor(Math.min(...prices)), maxPrice: Math.ceil(Math.max(...prices)) };
   }, [categoryProducts]);
 
@@ -166,14 +167,14 @@ export default function CategoryPage({ title, subtitle, categoryIds, heroImage, 
     }
     if (filters.brands.length > 0) result = result.filter((p) => filters.brands.includes(p.brand || ""));
     result = result.filter((p) => {
-      const price = parseFloat((p.discountPrice ?? p.price).toString());
+      const price = sellingPrice(p);
       return price >= filters.priceRange[0] && price <= filters.priceRange[1];
     });
     if (filters.inStockOnly) result = result.filter((p) => (p.stockQuantity ?? 0) > 0);
     if (filters.newArrivals) result = result.filter((p) => p.isNewArrival);
-    if (filters.onSale) result = result.filter((p) => !!p.discountPrice);
-    if (filters.sort === "rising") result = [...result].sort((a, b) => parseFloat(a.price.toString()) - parseFloat(b.price.toString()));
-    else if (filters.sort === "decreasing") result = [...result].sort((a, b) => parseFloat(b.price.toString()) - parseFloat(a.price.toString()));
+    if (filters.onSale) result = result.filter((p) => salePriceOf(p) !== null);
+    if (filters.sort === "rising") result = [...result].sort((a, b) => sellingPrice(a) - sellingPrice(b));
+    else if (filters.sort === "decreasing") result = [...result].sort((a, b) => sellingPrice(b) - sellingPrice(a));
     return result;
   }, [categoryProducts, searchFilter, filters, activeSubId]);
 

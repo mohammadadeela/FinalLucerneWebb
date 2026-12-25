@@ -3,6 +3,7 @@ import { persist } from "zustand/middleware";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth";
 import { apiRequest } from "@/lib/queryClient";
+import { sellingPrice } from "@shared/pricing";
 import type { Product } from "@shared/schema";
 
 export interface CartItem {
@@ -71,13 +72,21 @@ export interface CartStore {
   isLoading?: boolean;
 }
 
-function computeTotal(items: CartItem[]): number {
-  return items.reduce((total, item) => {
-    const price = item.product.discountPrice
-      ? parseFloat(item.product.discountPrice)
-      : parseFloat(item.product.price);
-    return total + price * item.quantity;
-  }, 0);
+const computeTotal = (items: CartItem[]) => items.reduce((total, item) => total + sellingPrice(item.product) * item.quantity, 0);
+
+/**
+ * A guest's cart keeps the pieces as they were when she put them in it. The product list the shop has just loaded
+ * brings them up to date (a price that changed since, a photo), so the total she sees is the one she pays.
+ * (The cart of an account comes fresh from the server.)
+ */
+export function refreshGuestCart(products: Product[]) {
+  const now = new Map(products.map((p) => [p.id, p]));
+  const { items } = useGuestCart.getState();
+  const old = (it: CartItem) => {
+    const product = now.get(it.product.id);
+    return !!product && JSON.stringify(product) !== JSON.stringify(it.product);
+  };
+  if (items.some(old)) useGuestCart.setState({ items: items.map((it) => (old(it) ? { ...it, product: now.get(it.product.id)! } : it)) });
 }
 
 type ServerCartItem = {

@@ -1,3 +1,4 @@
+import type { SeenStock } from "@shared/stockEdit";
 import { copyText } from "@/lib/copy-text";
 import { prepareProductPhotoDownload, type PhotoExportMode } from "@/lib/productPhotoDownload";
 import { isProductNumber } from "@/lib/productNumber";
@@ -19,6 +20,7 @@ import { r2BulkDraft, r2DraftPendingCount } from "@/lib/r2BulkDraft";
 import {
   useProducts,
   useCreateProduct,
+  sameStock,
   useUpdateProduct,
   useDeleteProduct,
 } from "@/hooks/use-products";
@@ -751,6 +753,8 @@ interface VariantState {
   colorTags: string[];
   media: MediaItem[];
   barcode?: string;
+  /** The stock this colour had when the form was opened (none for a colour made in the form). */
+  seen?: SeenStock;
 }
 
 // Stable per-variant id, independent of the variant's position in the array.
@@ -1246,7 +1250,7 @@ export default function Products() {
     }
     const colorVariants = existingColors.map((cv) => (cv.name === colorName ? { ...cv, barcode } : cv));
     updateProduct.mutate(
-      { id, colorVariants } as any,
+      { id, colorVariants, stockSeen: sameStock(existingColors) } as any,
       {
         onSuccess: () => {
           toast({
@@ -2391,6 +2395,7 @@ export default function Products() {
             colorTags: v.colorTags || [],
             media,
             barcode: v.barcode || "",
+            seen: { name: v.name, sizeInventory: v.sizeInventory || {} },
           };
         }),
       );
@@ -2453,6 +2458,7 @@ export default function Products() {
             newSizeName: "",
             colorTags: [],
             barcode: "",
+            seen: { name: null, sizeInventory: Object.fromEntries(rows.map((r) => [r.size, r.qty])) },
             media: [
               ...(p.mainImage
                 ? [
@@ -2712,6 +2718,7 @@ export default function Products() {
         id: colorEditPopup.productId,
         colorVariants: updatedCv,
         colors: updatedCv.map((v) => v.name),
+        stockSeen: sameStock(cv),
       } as any);
       toast({
         title: language === "ar" ? "تم تحديث اللون" : "Color updated",
@@ -2893,6 +2900,7 @@ export default function Products() {
           body: JSON.stringify({
             variantName: stockPopup.variantName,
             sizeInventory: stockPopupValues,
+            seen: stockPopup.sizeInventory,
           }),
         },
       );
@@ -3411,6 +3419,7 @@ export default function Products() {
               };
             });
             updates.colorVariants = updatedCv;
+            updates.stockSeen = sameStock(cvs);
             updates.colors = updatedCv.map((v) => v.name);
           } else if (Array.isArray(first.colorNames) && first.colorNames.length) {
             updates.colors = first.colorNames.map((c: any) => String(c).trim());
@@ -3557,6 +3566,7 @@ export default function Products() {
           await updateProduct.mutateAsync({
             id,
             colorVariants: newColorVariants,
+            stockSeen: sameStock(colorVariants),
             mainImage: newColorVariants[0]?.mainImage || product?.mainImage,
             images: newColorVariants[0]?.images || (product as any)?.images || [],
           } as any);
@@ -3928,7 +3938,7 @@ export default function Products() {
         const editId = editingId;
         setIsDialogOpen(false);
         updateProduct.mutate(
-          { id: editId, ...payload },
+          { id: editId, ...payload, stockSeen: variants.map((v) => v.seen) } as any,
           {
             onSuccess: () => {
               toast({

@@ -14,14 +14,13 @@
 // server wrote "[عرض السلة: خصم توصيل ₪30.00]" there — so for them it is read
 // from the notes instead.
 
+import { salePriceOf } from "./pricing";
+
 /** A product's regular price while it sells at its sale price, kept on the order line so the
  *  admin sees what the customer saved on the piece. Null when it sells at full price. */
 export function saleOriginalPrice(product: { price?: unknown; discountPrice?: unknown } | null | undefined): string | null {
   // The same test the checkout uses to charge the sale price.
-  if (!product || !product.discountPrice) return null;
-  const regular = Number(product.price);
-  const sale = Number(product.discountPrice);
-  return Number.isFinite(regular) && Number.isFinite(sale) && sale >= 0 && regular > sale ? regular.toString() : null;
+  return product && salePriceOf(product) !== null ? Number(product.price).toString() : null;
 }
 
 type Money = string | number | null | undefined;

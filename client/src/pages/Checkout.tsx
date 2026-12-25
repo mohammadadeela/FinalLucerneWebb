@@ -8,7 +8,7 @@ import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
 import { useCart } from "@/store/use-cart";
 import { useAuth } from "@/hooks/use-auth";
-import { useCreateOrder } from "@/hooks/use-orders";
+import { payByCard, useCreateOrder } from "@/hooks/use-orders";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -20,7 +20,11 @@ import { PhoneCountrySelect } from "@/components/ui/PhoneCountrySelect";
 import type { ColorVariant } from "@shared/schema";
 import { translateColorName } from "@/lib/colorFamilies";
 import { useSiteSettings, getShippingZones, getSetting } from "@/hooks/use-site-settings";
-import { quoteCartOffers, readCartOfferSettings } from "@shared/cartOffers";
+import { readCartOfferSettings } from "@shared/cartOffers";
+import { discountCoversProduct, discountIsLimited } from "@shared/discountCodes";
+import { orderMoney, pointsFor } from "@shared/orderMoney";
+import { sellingPrice } from "@shared/pricing";
+import { api } from "@shared/routes";
 import { CartOffers, useCartOfferChoice } from "@/components/cart/CartOffers";
 import { rememberPostLoginTarget } from "@/lib/post-login";
 import PurchaseScene from "@/components/checkout/PurchaseScene";
@@ -108,6 +112,10 @@ function attachSoldOutImages(
   });
 }
 
+/** The pieces of the cart, the way the server reads them. */
+const cartPieces = (items: { product: { id: number }; quantity: number; size?: string; color?: string }[]) =>
+  items.map((it) => ({ productId: it.product.id, quantity: it.quantity, size: it.size || null, color: it.color || null }));
+
 function CheckoutItemImage({ src, alt, onClick, testId }: { src: string; alt: string; onClick: () => void; testId?: string }) {
   const [ready, setReady] = useState(false);
   const blurSrc = blurCloudinaryUrl(src);
@@ -144,7 +152,7 @@ function CheckoutItemImage({ src, alt, onClick, testId }: { src: string; alt: st
 }
 
 export default function Checkout() {
-  const { items, cartTotal, clearCart, removeFromCart, updateQuantity, isLoading: cartLoading } = useCart();
+  const { items, clearCart, removeFromCart, updateQuantity, isLoading: cartLoading } = useCart();
   const [soldOutItems, setSoldOutItems] = useState<Array<{productId: number; name: string; color?: string | null; size?: string | null; image?: string}>>([]);
   const soldOutBannerRef = useRef<HTMLDivElement>(null);
   // The order list scrolls when it is long; this tells the customer there is more below.
@@ -206,14 +214,14 @@ export default function Checkout() {
   const [verifyShake, setVerifyShake] = useState(0);
   const [unlockPulse, setUnlockPulse] = useState(false);
   const verifyCardRef = useRef<HTMLDivElement>(null);
-  const [stripeLoading, setStripeLoading] = useState(false);
+  const [cardBusy, setCardBusy] = useState(false);
   // The "real purchase" scene plays while the order is being placed. It stays up for a minimum time so it never
   // flashes by, goes away at once if the order fails, and plays its "leaving the shop" ending before we navigate.
   const SCENE_MIN_MS = 2600;
   const [sceneHold, setSceneHold] = useState(false);
   const [sceneDone, setSceneDone] = useState(false);
   const sceneStartRef = useRef(0);
-  const orderInFlight = createOrder.isPending || stripeLoading;
+  const orderInFlight = createOrder.isPending || cardBusy;
   useEffect(() => {
   if (orderInFlight) sceneStartRef.current = Date.now();
   }, [orderInFlight]);
@@ -224,6 +232,17 @@ export default function Checkout() {
   setSceneDone(true);
   await new Promise((r) => setTimeout(r, 1750));
   };
+  // Back from the bank's page with the browser's own button: the page is as she left it, scene and all.
+  useEffect(() => {
+    const back = (e: PageTransitionEvent) => {
+      if (!e.persisted) return;
+      setCardBusy(false);
+      setSceneHold(false);
+      setSceneDone(false);
+    };
+    window.addEventListener("pageshow", back);
+    return () => window.removeEventListener("pageshow", back);
+  }, []);
   const [shippingRegion, setShippingRegion] = useState<string>("");
   // The cart then shows the delivery offer of the zone she picked (₪30 off for the Interior…).
   useEffect(() => rememberDeliveryZone(shippingRegion), [shippingRegion]);
@@ -409,63 +428,42 @@ export default function Checkout() {
     }
     }, [cartLoading, authLoading, items.length, user, guestCheckoutEnabled, setLocation, soldOutItems.length]);
 
+  /** Takes what is no longer in the shop out of the cart (or down to what is left), and says so. */
+  const dropSoldOut = (missing: any[]) => {
+    const ar = language === "ar";
+    const label = (oos: any) => `${itemName(oos.name, oos.productId)}${oos.size ? ` (${oos.size})` : ""}`;
+    const fewer = missing.filter((oos) => oos.reason === "insufficient_stock" && oos.available > 0);
+    const gone = missing.filter((oos) => !fewer.includes(oos));
+    if (gone.length > 0) {
+      setSoldOutItems(attachSoldOutImages(gone, items));
+      gone.forEach((oos) => removeFromCart(oos.productId, oos.size || undefined, oos.color || undefined));
+      toast({
+        title: ar ? "منتجات نفدت من المخزون" : "Items sold out",
+        description: gone.map((oos) => (ar ? `${label(oos)} — تمت إزالته من السلة` : `${label(oos)} — removed from your cart`)).join("\n"),
+        variant: "destructive",
+      });
+    }
+    fewer.forEach((oos) => updateQuantity(oos.productId, oos.available, oos.size || undefined, oos.color || undefined));
+    if (fewer.length > 0) {
+      toast({
+        title: ar ? "تم تعديل الكمية" : "Quantity adjusted",
+        description: fewer.map((oos) => (ar ? `${label(oos)}: متوفر ${oos.available} فقط` : `${label(oos)}: only ${oos.available} available`)).join("\n"),
+      });
+    }
+  };
+
   const stockValidatedRef = useRef(false);
   useEffect(() => {
     if (cartLoading || items.length === 0 || stockValidatedRef.current) return;
     stockValidatedRef.current = true;
-    const validateStock = async () => {
-      try {
-        const res = await fetch("/api/cart/validate", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            items: items.map(i => ({
-              productId: i.product.id,
-              quantity: i.quantity,
-              size: i.size || null,
-              color: i.color || null,
-            })),
-          }),
-        });
-        if (!res.ok) return;
-        const data = await res.json();
-        if (data.outOfStock && data.outOfStock.length > 0) {
-          const trulySoldOut = data.outOfStock.filter((oos: any) => oos.reason === "sold_out" || !oos.available || oos.available <= 0);
-          const insufficientStock = data.outOfStock.filter((oos: any) => oos.reason === "insufficient_stock" && oos.available > 0);
-          if (trulySoldOut.length > 0) {
-            setSoldOutItems(attachSoldOutImages(trulySoldOut, items));
-            for (const oos of trulySoldOut) {
-              removeFromCart(oos.productId, oos.size || undefined, oos.color || undefined);
-            }
-            const ar = language === "ar";
-            toast({
-              title: ar ? "منتجات نفدت من المخزون" : "Items sold out",
-              description: trulySoldOut.map((oos: any) =>
-                ar
-                  ? `${itemName(oos.name, oos.productId)}${oos.size ? ` (${oos.size})` : ""} — تمت إزالته من السلة`
-                  : `${itemName(oos.name, oos.productId)}${oos.size ? ` (${oos.size})` : ""} — removed from your cart`
-              ).join("\n"),
-              variant: "destructive",
-            });
-          }
-          for (const oos of insufficientStock) {
-            updateQuantity(oos.productId, oos.available, oos.size || undefined, oos.color || undefined);
-          }
-          if (insufficientStock.length > 0) {
-            const ar = language === "ar";
-            toast({
-              title: ar ? "تم تعديل الكمية" : "Quantity adjusted",
-              description: insufficientStock.map((oos: any) =>
-                ar
-                  ? `${itemName(oos.name, oos.productId)} — ${oos.size || ""}: متوفر ${oos.available} فقط`
-                  : `${itemName(oos.name, oos.productId)} — ${oos.size || ""}: only ${oos.available} available`
-              ).join("\n"),
-            });
-          }
-        }
-      } catch {}
-    };
-    validateStock();
+    fetch("/api/cart/validate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ items: cartPieces(items) }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => { if (data?.outOfStock?.length > 0) dropSoldOut(data.outOfStock); })
+      .catch(() => {});
   }, [cartLoading, items.length]);
 
   /* ── Derived totals + discount/credit effects ──
@@ -475,75 +473,42 @@ export default function Checkout() {
   const shippingRates: Record<string, number> = {};
   shippingZones.forEach(z => { shippingRates[z.id] = z.price; });
 
-  const shippingCost = deliveryMethod === "pickup" ? 0 : (shippingRegion ? (shippingRates[shippingRegion] || 0) : 0);
-  const subtotal = cartTotal();
-
-  const discountableSubtotal = (() => {
-    if (!appliedDiscount) return 0;
-    const hasCatFilter = appliedDiscount.categoryIds && appliedDiscount.categoryIds.length > 0;
-    const hasSubCatFilter = appliedDiscount.subcategoryIds && appliedDiscount.subcategoryIds.length > 0;
-    const hasCatExcludeFilter = appliedDiscount.categoryExcludeIds && appliedDiscount.categoryExcludeIds.length > 0;
-    const hasSubCatExcludeFilter = appliedDiscount.subcategoryExcludeIds && appliedDiscount.subcategoryExcludeIds.length > 0;
-    if (!hasCatFilter && !hasSubCatFilter && !hasCatExcludeFilter && !hasSubCatExcludeFilter) return subtotal;
-    return items.reduce((acc, item) => {
-      const catMatch = hasCatFilter && item.product.categoryId != null && appliedDiscount.categoryIds!.includes(item.product.categoryId);
-      const productSubIds: number[] = Array.isArray((item.product as any).subcategoryIds)
-        ? (item.product as any).subcategoryIds
-        : [];
-      const allSubIds = item.product.subcategoryId != null
-        ? Array.from(new Set([...productSubIds, item.product.subcategoryId]))
-        : productSubIds;
-      const subCatMatch = hasSubCatFilter && allSubIds.some((id) => appliedDiscount.subcategoryIds!.includes(id));
-      const matchesInclude = hasCatFilter || hasSubCatFilter ? (catMatch || subCatMatch) : true;
-      const excludedByCategory = hasCatExcludeFilter && item.product.categoryId != null && appliedDiscount.categoryExcludeIds!.includes(item.product.categoryId);
-      const excludedBySubcategory = hasSubCatExcludeFilter &&
-        allSubIds.some((id) => appliedDiscount.subcategoryExcludeIds!.includes(id));
-      if (!matchesInclude || excludedByCategory || excludedBySubcategory) return acc;
-      const price = item.product.discountPrice ? Number(item.product.discountPrice) : Number(item.product.price);
-      return acc + price * item.quantity;
-    }, 0);
-  })();
-
-  const discountAmount = appliedDiscount ? Math.round(discountableSubtotal * (appliedDiscount.discountPercent / 100) * 100) / 100 : 0;
-  const isRestrictedDiscount = appliedDiscount && (
-    (appliedDiscount.categoryIds && appliedDiscount.categoryIds.length > 0) ||
-    (appliedDiscount.subcategoryIds && appliedDiscount.subcategoryIds.length > 0) ||
-    (appliedDiscount.categoryExcludeIds && appliedDiscount.categoryExcludeIds.length > 0) ||
-    (appliedDiscount.subcategoryExcludeIds && appliedDiscount.subcategoryExcludeIds.length > 0)
-  );
-  // Cart offer: one of free delivery / gift / bundle discount. Calculated here only to show it;
-  // the server works it out again from its own prices when the order is placed.
+  // What it all comes to: the same rules the server charges by (shared/orderMoney.ts).
   const offerSettings = readCartOfferSettings(siteSettings as any);
-  const offerQuote = quoteCartOffers(offerSettings, {
-    spend: subtotal - discountAmount,
-    itemCount: items.reduce((n, item) => n + item.quantity, 0),
-    region: deliveryMethod === "pickup" ? "" : shippingRegion,
-    shipping: shippingCost,
+  const requestedCredit = Number(creditInput) || 0;
+  const sums = orderMoney({
+    lines: items,
+    code: appliedDiscount,
+    offers: offerSettings,
+    region: shippingRegion,
+    shipping: shippingRates[shippingRegion] || 0,
     pickup: deliveryMethod === "pickup",
     chosen: offerChoice,
+    credit: useCreditEnabled ? Math.min(requestedCredit, availableCredit) : 0,
   });
-  const shippingAfterOffer = Math.max(0, shippingCost - offerQuote.shippingDiscount);
-  const bundleDiscount = offerQuote.bundleDiscount;
-  const maxCreditAllowed = Math.min(availableCredit, Math.max(0, subtotal - discountAmount - bundleDiscount));
-  const requestedCredit = Number(creditInput) || 0;
-  const creditApplied = useCreditEnabled
-    ? Math.max(0, Math.min(requestedCredit, maxCreditAllowed))
-    : 0;
-  const total = subtotal - discountAmount - bundleDiscount - creditApplied + shippingAfterOffer;
-  const offerSavings = items.reduce((acc, item) => {
-    const regular = Number(item.product.price);
-    const paid = item.product.discountPrice ? Number(item.product.discountPrice) : regular;
-    return acc + Math.max(0, regular - paid) * item.quantity;
-  }, 0);
-  const deliverySavings = deliveryMethod === "pickup" ? 0 : Math.max(0, shippingCost - shippingAfterOffer);
+  const { subtotal, codeDiscount: discountAmount, offer: offerQuote, bundleDiscount, credit: creditApplied, shippingFull: shippingCost, shipping: shippingAfterOffer, total } = sums;
+  const maxCreditAllowed = Math.min(availableCredit, sums.creditMost);
+  // A code limited to (or leaving out) some of the shop only counts the pieces it covers.
+  const isRestrictedDiscount = !!appliedDiscount && discountIsLimited(appliedDiscount);
+  const discountableSubtotal = items.reduce((sum, item) => (appliedDiscount && discountCoversProduct(appliedDiscount, item.product as any) ? sum + sellingPrice(item.product) * item.quantity : sum), 0);
+  const offerSavings = items.reduce((sum, item) => sum + Math.max(0, Number(item.product.price) - sellingPrice(item.product)) * item.quantity, 0);
   const savingParts = [
     { key: "offers", amount: offerSavings, ar: "العروض", en: "Offers" },
     { key: "code", amount: discountAmount, ar: "كود الخصم", en: "Discount code" },
     { key: "bundle", amount: bundleDiscount, ar: "خصم الكمية", en: "Bundle" },
-    { key: "delivery", amount: deliverySavings, ar: "التوصيل", en: "Delivery" },
+    { key: "delivery", amount: shippingCost - shippingAfterOffer, ar: "التوصيل", en: "Delivery" },
     { key: "points", amount: creditApplied, ar: "النقاط", en: "Points" },
   ].filter((part) => part.amount > 0.004);
   const totalSaved = savingParts.reduce((acc, part) => acc + part.amount, 0);
+  // What an account would earn on this order.
+  const guestPoints = pointsFor({ totalAmount: total, shippingCost: shippingAfterOffer });
+
+  // The total the server last told her, when it was more than this page showed. It holds until she changes something.
+  const toldTotal = useRef(0);
+  const wanted = JSON.stringify([cartPieces(items), shippingRegion, deliveryMethod, offerChoice]);
+  useEffect(() => { toldTotal.current = 0; }, [wanted]);
+  // One mark for every try of one and the same order: a try whose answer got lost is not a second order.
+  const lastTry = useRef({ body: "", ref: "" });
 
   const applyDiscount = async () => {
     const code = discountInput.trim().toUpperCase();
@@ -567,7 +532,7 @@ export default function Checkout() {
         return;
       }
       const data = await res.json();
-      setAppliedDiscount({ code: data.code, discountPercent: data.discountPercent, categoryIds: data.categoryIds ?? null, subcategoryIds: data.subcategoryIds ?? null });
+      setAppliedDiscount({ code: data.code, discountPercent: data.discountPercent, categoryIds: data.categoryIds, subcategoryIds: data.subcategoryIds, categoryExcludeIds: data.categoryExcludeIds, subcategoryExcludeIds: data.subcategoryExcludeIds });
       setDiscountError("");
       toast({ title: language === "ar" ? `تم تطبيق خصم ${data.discountPercent}%` : `${data.discountPercent}% discount applied` });
     } catch {
@@ -720,37 +685,6 @@ export default function Checkout() {
     };
   });
 
-  // The admin switched store pickup off after the customer chose it: say so kindly and put them back on delivery.
-  const handlePickupError = (err: any): boolean => {
-    const m = String(err?.message || "");
-    if (m !== "pickup_unavailable" && m !== "pickup_requires_online_payment") return false;
-    setDeliveryMethod("delivery");
-    setStripeLoading(false);
-    void refetchSiteSettings();
-    toast({
-      title: language === "ar" ? "الاستلام من المتجر غير متاح الآن" : "Store pickup isn't available right now",
-      description: language === "ar" ? "حوّلنا طلبك إلى التوصيل. راجعي التفاصيل وأكملي الطلب." : "We switched your order to delivery. Please review and continue.",
-      variant: "destructive",
-    });
-    return true;
-  };
-
-  // The server refused the guest's verification (expired, or contact changed): ask them to verify again.
-  const handleGuestVerifyError = (err: any): boolean => {
-  const m = String(err?.message || "");
-  if (!m.startsWith("guest_verification")) return false;
-  setGuestVerified(null);
-  setVerifyShake((v) => v + 1);
-  setStripeLoading(false);
-  verifyCardRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-  toast({
-  title: language === "ar" ? "يلزم التحقق مرة أخرى" : "Please verify again",
-  description: language === "ar" ? "انتهت صلاحية التحقق أو تغيّرت بياناتك." : "Your verification expired or your details changed.",
-  variant: "destructive",
-  });
-  return true;
-  };
-
   /** The first delivery detail that is still missing (name / city / address), focused; or null when all are fine. */
   const focusMissingField = (code?: string): { title: string; description: string } | null => {
     const ar = language === "ar";
@@ -771,21 +705,75 @@ export default function Checkout() {
     return null;
   };
 
-  /** Turns the server's guest-details code (e.g. "guest_address_required") into a clear message + focused field. */
-  const handleGuestInfoError = (err: any): boolean => {
-    const m = String(err?.message || "");
-    if (!m.startsWith("guest_") || m.startsWith("guest_verification")) return false;
-    setStripeLoading(false);
+  /** Something changed since this page was opened (a price, the delivery, her points): it is brought up to date. */
+  const refreshSums = () =>
+    Promise.allSettled([
+      queryClient.refetchQueries({ queryKey: [api.products.list.path], exact: true }), // a guest's cart follows it
+      queryClient.refetchQueries({ queryKey: ["/api/cart"] }),
+      queryClient.refetchQueries({ queryKey: ["/api/loyalty"] }),
+      refetchSiteSettings(),
+    ]);
+
+  /** The order was not placed: says why, in her language, and puts right on the page what can be. */
+  const handleOrderError = (err: any) => {
     const ar = language === "ar";
-    if (m === "guest_discount_not_allowed") {
-      toast({ title: ar ? "الخصم للأعضاء فقط" : "Discounts are for members", description: ar ? "سجّلي الدخول لاستخدام الكود أو الرصيد." : "Sign in to use a code or credit.", variant: "destructive" });
-      return true;
+    const m = String(err?.message || "");
+    const say = (title: string, description?: string) => toast({ title, description, variant: "destructive" });
+    if (err?.code === "OUT_OF_STOCK" && err.outOfStock?.length > 0) {
+      dropSoldOut(err.outOfStock);
+      scrollToSoldOutBanner();
+      return;
     }
-    const missing = focusMissingField(m);
-    toast(missing
-      ? { title: missing.title, description: missing.description, variant: "destructive" }
-      : { title: ar ? "تحقّقي من بياناتك" : "Please check your details", description: ar ? "بعض بيانات التوصيل غير مكتملة." : "Some delivery details are incomplete.", variant: "destructive" });
-    return true;
+    if (err?.code === "TOTAL_CHANGED") {
+      toldTotal.current = Number(err.total) || 0;
+      void refreshSums();
+      if (err.codeEnded) removeDiscount();
+      const now = `₪${toldTotal.current.toFixed(2)}`;
+      return say(
+        err.codeEnded ? (ar ? "كود الخصم انتهى" : "The discount code has ended") : ar ? "تغيّر مجموع طلبك" : "Your total has changed",
+        ar ? `المجموع الآن \u2066${now}\u2069. راجعيه واضغطي مرة ثانية لتأكيد الطلب.` : `It is now ${now}. Please review it and press again to confirm.`,
+      );
+    }
+    // Her verification ran out, or she changed the number or the email after it.
+    if (m.startsWith("guest_verification")) {
+      setGuestVerified(null);
+      setVerifyShake((v) => v + 1);
+      verifyCardRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      return say(ar ? "يلزم التحقق مرة أخرى" : "Please verify again", ar ? "انتهت صلاحية التحقق أو تغيّرت بياناتك." : "Your verification expired or your details changed.");
+    }
+    if (m === "guest_discount_not_allowed") return say(ar ? "الخصم للأعضاء فقط" : "Discounts are for members", ar ? "سجّلي الدخول لاستخدام الكود أو الرصيد." : "Sign in to use a code or credit.");
+    if (m === "sign_in_required") {
+      say(ar ? "يلزم تسجيل الدخول لإتمام الطلب" : "Please sign in to place your order");
+      rememberPostLoginTarget("/checkout");
+      setLocation("/auth");
+      return;
+    }
+    if (m === "already_used_by_user") return say(ar ? "لا يمكن استخدام الكود" : "Code can't be used", ar ? "لقد استخدمتِ هذا الكود من قبل" : "You've already used this code");
+    if (m === "region_required") {
+      void refetchSiteSettings();
+      setShippingRegion("");
+      shippingRegionRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      return say(t.checkout.regionRequired);
+    }
+    // The admin switched card payment or collecting from the shop off after she chose it: she is put back on what there is.
+    if (m === "pickup_unavailable" || m === "pickup_requires_online_payment" || m === "card_unavailable") {
+      const pickup = m !== "card_unavailable";
+      setDeliveryMethod("delivery");
+      if (!pickup) setPaymentMethod("cod");
+      void refetchSiteSettings();
+      return say(
+        pickup ? (ar ? "الاستلام من المتجر غير متاح الآن" : "Store pickup isn't available right now") : ar ? "الدفع بالبطاقة غير متاح الآن" : "Card payment isn't available right now",
+        pickup ? (ar ? "حوّلنا طلبك إلى التوصيل. راجعي التفاصيل وأكملي الطلب." : "We switched your order to delivery. Please review and continue.") : ar ? "حوّلنا طلبك إلى الدفع عند الاستلام. راجعي التفاصيل وأكملي الطلب." : "We switched your order to cash on delivery. Please review and continue.",
+      );
+    }
+    if (m.startsWith("guest_")) {
+      const missing = focusMissingField(m);
+      return missing ? say(missing.title, missing.description) : say(ar ? "تحقّقي من بياناتك" : "Please check your details", ar ? "بعض بيانات التوصيل غير مكتملة." : "Some delivery details are incomplete.");
+    }
+    if (err?.code === "TOO_MANY_ORDERS") return say(ar ? "طلبات كثيرة من نفس الشبكة" : "Too many orders from this connection", ar ? "انتظري قليلاً ثم حاولي، أو تواصلي معنا على واتساب." : "Please wait a little and try again, or message us on WhatsApp.");
+    // No answer at all (the connection dropped): pressing again is safe, the order can't be made twice.
+    if (err instanceof TypeError) return say(ar ? "انقطع الاتصال" : "Connection lost", ar ? "تأكدي من الإنترنت واضغطي مرة ثانية. لن يتكرر الطلب." : "Check your internet and press again. Your order won't be placed twice.");
+    say(t.checkout.checkoutFailed, ar ? "حاولي مرة ثانية، أو تواصلي معنا على واتساب ومنكمّله معك." : "Please try again, or message us on WhatsApp and we'll complete it with you.");
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -872,195 +860,56 @@ export default function Checkout() {
     }
 
     if (!user && !isGuestContactVerified(guestVerified, fullPhone, guestEmail)) {
-    setVerifyShake((v) => v + 1);
-    verifyCardRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-    toast({
-    title: language === "ar" ? "أكّدي رقمك أو بريدك أولاً" : "Please verify first",
-    description: language === "ar" ? "اختاري رسالة SMS أو البريد الإلكتروني لاستلام رمز التحقق." : "Choose SMS or email to get your one-time code.",
-    variant: "destructive",
-    });
-    return;
-    }
-
-    const orderItems = items.map(item => ({
-    productId: item.product.id,
-      quantity: item.quantity,
-      price: (item.product.discountPrice || item.product.price).toString(),
-      size: item.size || null,
-      color: item.color || null,
-    }));
-
-    if (paymentMethod === "card" || deliveryMethod === "pickup") {
-      setStripeLoading(true);
-      try {
-        const res = await fetch("/api/lahza/create-checkout", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify({
-            order: {
-              fullName: formData.fullName,
-              phone: fullPhone,
-              phone2: fullPhone2 || null,
-              address: formData.address,
-              city: formData.city,
-              notes: formData.notes,
-              deliveryMethod,
-              guestEmail: !user ? (guestVerified?.channel === "email" ? guestVerified.target : (guestEmail.trim() || null)) : null,
-              // Pickup has no region/shipping; the server also enforces this.
-              ...(deliveryMethod === "pickup" ? {} : { shippingRegion, shippingCost: shippingCost.toString() }),
-              discountCode: !user ? null : (appliedDiscount?.code || null),
-            },
-            items: orderItems,
-            useCredit: !user ? 0 : creditApplied,
-            cartOffer: offerQuote.applied,
-            ...(!user && guestVerified ? { guestProof: guestVerified.proof } : {}),
-            }),
-        });
-        if (!res.ok) {
-          const data = await res.json();
-          if (data.code === "OUT_OF_STOCK" && data.outOfStock?.length > 0) {
-            const trulySoldOut = data.outOfStock.filter((oos: any) => oos.reason === "sold_out" || !oos.available || oos.available <= 0);
-            const insufficientStock = data.outOfStock.filter((oos: any) => oos.reason === "insufficient_stock" && oos.available > 0);
-            if (trulySoldOut.length > 0) {
-              setSoldOutItems(attachSoldOutImages(trulySoldOut, items));
-              for (const oos of trulySoldOut) {
-                removeFromCart(oos.productId, oos.size || undefined, oos.color || undefined);
-              }
-              const arSO = language === "ar";
-              toast({
-                title: arSO ? "منتجات نفدت من المخزون" : "Items sold out",
-                description: trulySoldOut.map((oos: any) =>
-                  arSO
-                    ? `${itemName(oos.name, oos.productId)}${oos.size ? ` (${oos.size})` : ""} — تمت إزالته من السلة`
-                    : `${itemName(oos.name, oos.productId)}${oos.size ? ` (${oos.size})` : ""} — removed from your cart`
-                ).join("\n"),
-                variant: "destructive",
-              });
-            }
-            for (const oos of insufficientStock) {
-              updateQuantity(oos.productId, oos.available, oos.size || undefined, oos.color || undefined);
-            }
-            if (insufficientStock.length > 0) {
-              const ar = language === "ar";
-              toast({
-                title: ar ? "تم تعديل الكمية" : "Quantity adjusted",
-                description: insufficientStock.map((oos: any) =>
-                  ar
-                    ? `${itemName(oos.name, oos.productId)} — ${oos.size || ""}: متوفر ${oos.available} فقط`
-                    : `${itemName(oos.name, oos.productId)} — ${oos.size || ""}: only ${oos.available} available`
-                ).join("\n"),
-              });
-            }
-            setStripeLoading(false);
-            scrollToSoldOutBanner();
-            return;
-          }
-          throw new Error(data.message || "Failed to create checkout session");
-        }
-        const { url } = await res.json();
-        if (url) {
-        await holdScene();
-        window.location.href = url;
-        }
-      } catch (err: any) {
-      if (handleGuestVerifyError(err) || handleGuestInfoError(err) || handlePickupError(err)) return;
-      if (err.message === "already_used_by_user") {
+      setVerifyShake((v) => v + 1);
+      verifyCardRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
       toast({
-      title: language === "ar" ? "لا يمكن استخدام الكود" : "Code can't be used",
-      description: language === "ar" ? "لقد استخدمتِ هذا الكود من قبل" : "You've already used this code",
-      variant: "destructive",
+        title: language === "ar" ? "أكّدي رقمك أو بريدك أولاً" : "Please verify first",
+        description: language === "ar" ? "اختاري رسالة SMS أو البريد الإلكتروني لاستلام رمز التحقق." : "Choose SMS or email to get your one-time code.",
+        variant: "destructive",
       });
-      setStripeLoading(false);
-      return;
-      }
-        toast({ title: t.checkout.checkoutFailed, description: err.message, variant: "destructive" });
-        setStripeLoading(false);
-      }
-      setStripeLoading(false);
       return;
     }
 
-    try {
-      const order = await createOrder.mutateAsync({
-        order: {
-          fullName: formData.fullName,
-          phone: fullPhone,
-          phone2: fullPhone2 || null,
-          address: formData.address,
-          city: formData.city,
-          notes: formData.notes,
-          status: "Pending",
-          paymentMethod: "Cash on delivery",
-          shippingRegion,
-          shippingCost: shippingCost.toString(),
-          guestEmail: !user ? (guestVerified?.channel === "email" ? guestVerified.target : (guestEmail.trim() || null)) : null,
-          discountCode: !user ? null : (appliedDiscount?.code || null),
-          } as any,
-          items: orderItems,
-          useCredit: !user ? 0 : creditApplied,
-          cartOffer: offerQuote.applied,
-          ...(!user && guestVerified ? { guestProof: guestVerified.proof } : {}),
-          } as any);
+    const byCard = paymentMethod === "card" || deliveryMethod === "pickup";
+    const body = {
+      order: {
+        fullName: formData.fullName, phone: fullPhone, phone2: fullPhone2 || null,
+        address: formData.address, city: formData.city, notes: formData.notes,
+        deliveryMethod, shippingRegion: deliveryMethod === "pickup" ? null : shippingRegion,
+        guestEmail: user ? null : guestVerified?.channel === "email" ? guestVerified.target : guestEmail.trim() || null,
+        discountCode: user ? appliedDiscount?.code || null : null,
+      },
+      items: cartPieces(items),
+      useCredit: user ? creditApplied : 0,
+      cartOffer: offerQuote.applied,
+      guestProof: user ? null : guestVerified?.proof,
+    };
+    const asked = JSON.stringify(body);
+    if (lastTry.current.body !== asked) lastTry.current = { body: asked, ref: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}${Math.random().toString(36).slice(2, 12)}` };
+    const sent = { ...body, clientRef: lastTry.current.ref, expectedTotal: Math.max(total, toldTotal.current) };
 
+    if (byCard) setCardBusy(true);
+    try {
+      const made: any = byCard ? await payByCard(sent) : await createOrder.mutateAsync(sent);
       await holdScene();
+      // The bank's page. Coming back from it lands on /checkout/success.
+      if (made.url) {
+        window.location.href = made.url;
+        return;
+      }
       clearCart();
       clearGuestCheckoutMemory();
       setSoldOutItems([]);
       // A guest has no account to look the order up in, so the link carries a signed token.
-      const guestToken = (order as any).guestToken as string | undefined;
-      setLocation(guestToken ? `/order-confirmation/${order.id}?t=${guestToken}` : `/order-confirmation/${order.id}`);
+      const id = made.order?.id ?? made.id;
+      setLocation(made.guestToken ? `/order-confirmation/${id}?t=${made.guestToken}` : `/order-confirmation/${id}`);
     } catch (err: any) {
-    if (handleGuestVerifyError(err) || handleGuestInfoError(err) || handlePickupError(err)) return;
-    if (err.code === "OUT_OF_STOCK" && err.outOfStock?.length > 0) {
-        const trulySoldOut = err.outOfStock.filter((oos: any) => oos.reason === "sold_out" || !oos.available || oos.available <= 0);
-        const insufficientStock = err.outOfStock.filter((oos: any) => oos.reason === "insufficient_stock" && oos.available > 0);
-        if (trulySoldOut.length > 0) {
-          setSoldOutItems(attachSoldOutImages(trulySoldOut, items));
-          for (const oos of trulySoldOut) {
-            removeFromCart(oos.productId, oos.size || undefined, oos.color || undefined);
-          }
-          const arSO = language === "ar";
-          toast({
-            title: arSO ? "منتجات نفدت من المخزون" : "Items sold out",
-            description: trulySoldOut.map((oos: any) =>
-              arSO
-                ? `${itemName(oos.name, oos.productId)}${oos.size ? ` (${oos.size})` : ""} — تمت إزالته من السلة`
-                : `${itemName(oos.name, oos.productId)}${oos.size ? ` (${oos.size})` : ""} — removed from your cart`
-            ).join("\n"),
-            variant: "destructive",
-          });
-        }
-        for (const oos of insufficientStock) {
-          updateQuantity(oos.productId, oos.available, oos.size || undefined, oos.color || undefined);
-        }
-        if (insufficientStock.length > 0) {
-          const ar = language === "ar";
-          toast({
-            title: ar ? "تم تعديل الكمية" : "Quantity adjusted",
-            description: insufficientStock.map((oos: any) =>
-              ar
-                ? `${itemName(oos.name, oos.productId)} — ${oos.size || ""}: متوفر ${oos.available} فقط`
-                : `${itemName(oos.name, oos.productId)} — ${oos.size || ""}: only ${oos.available} available`
-            ).join("\n"),
-          });
-        }
-        scrollToSoldOutBanner();
-        return;
-      }
-      if (err.message === "already_used_by_user") {
-        toast({
-          title: language === "ar" ? "لا يمكن استخدام الكود" : "Code can't be used",
-          description: language === "ar" ? "لقد استخدمتِ هذا الكود من قبل" : "You've already used this code",
-          variant: "destructive",
-        });
-        return;
-      }
-      toast({ title: t.checkout.checkoutFailed, description: err.message, variant: "destructive" });
+      setCardBusy(false);
+      handleOrderError(err);
     }
   };
 
-  const isPending = createOrder.isPending || stripeLoading;
+  const isPending = createOrder.isPending || cardBusy;
 
   // Guests can't place an order until their phone/email is confirmed with a one-time code.
   const guestPhoneFull = canonicalPhone(phonePrefix, formData.phone);
@@ -1169,10 +1018,10 @@ export default function Checkout() {
                   <div className="flex-1 min-w-0">
                     <p className="text-base font-bold leading-snug">{language === "ar" ? "أنتِ تتسوقين كضيفة" : "You're checking out as a guest"}</p>
                     <p className="text-[13px] text-white/90 mt-1.5 leading-relaxed" data-testid="text-guest-points-hint">
-                      {loyaltyPointsEnabled && Math.floor(subtotal / 2) > 0
+                      {loyaltyPointsEnabled && guestPoints > 0
                         ? (language === "ar"
-                            ? <>سجّلي الدخول لتكسبي <b className="mx-0.5 inline-flex items-center rounded-full bg-white/25 px-2 py-0.5 text-[13px] font-bold leading-none ltr-num">{Math.floor(subtotal / 2)}</b> نقطة على هذا الطلب. الضيوف لا يحصلون على نقاط أو أكواد خصم.</>
-                            : <>Sign in to earn <b className="mx-0.5 inline-flex items-center rounded-full bg-white/25 px-2 py-0.5 text-[13px] font-bold leading-none ltr-num">{Math.floor(subtotal / 2)}</b> points on this order. Guests can't earn points or use discount codes.</>)
+                            ? <>سجّلي الدخول لتكسبي <b className="mx-0.5 inline-flex items-center rounded-full bg-white/25 px-2 py-0.5 text-[13px] font-bold leading-none ltr-num">{guestPoints}</b> نقطة على هذا الطلب. الضيوف لا يحصلون على نقاط أو أكواد خصم.</>
+                            : <>Sign in to earn <b className="mx-0.5 inline-flex items-center rounded-full bg-white/25 px-2 py-0.5 text-[13px] font-bold leading-none ltr-num">{guestPoints}</b> points on this order. Guests can't earn points or use discount codes.</>)
                         : (language === "ar"
                             ? "الضيوف لا يحصلون على نقاط أو أكواد خصم. سجّلي الدخول للاستفادة منها."
                             : "Guests can't earn points or use discount codes. Sign in to enjoy them.")}
@@ -1514,7 +1363,7 @@ export default function Checkout() {
                 <div ref={orderListRef} onScroll={updateOrderListMore} className="space-y-4 max-h-64 overflow-y-auto pt-3 pe-2">
                 {orderGroups.map((members, idx) => {
                   const item = members[0];
-                  const price = parseFloat(item.product.discountPrice?.toString() || item.product.price.toString());
+                  const price = sellingPrice(item.product);
                   const regular = parseFloat(item.product.price.toString());
                   const onOffer = regular > price + 0.004;
                   const groupQty = members.reduce((n, m) => n + m.quantity, 0);
@@ -1932,9 +1781,9 @@ export default function Checkout() {
                 <span data-testid="text-checkout-total" className="ltr-num">₪{total.toFixed(2)}</span>
               </div>
 
-              {loyaltyPointsEnabled && (() => {
-                const productsForPoints = Math.max(0, subtotal - discountAmount - creditApplied);
-                const pointsToEarn = Math.floor(productsForPoints / 2);
+              {/* Points are an account's (the banner on top tells a guest what signing in earns) */}
+              {loyaltyPointsEnabled && !!user && (() => {
+                const pointsToEarn = pointsFor({ totalAmount: total, shippingCost: shippingAfterOffer });
                 if (pointsToEarn <= 0) return null;
                 return (
                   <div

@@ -1,3 +1,4 @@
+import { salePriceOf, sellingPrice } from "@shared/pricing";
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { SlidersHorizontal, ShoppingBag } from "lucide-react";
 import { Navbar } from "@/components/layout/Navbar";
@@ -85,7 +86,7 @@ export default function Shop() {
 
   const { minPrice, maxPrice } = useMemo(() => {
     if (!products || products.length === 0) return { minPrice: 0, maxPrice: 9999 };
-    const prices = products.map((p) => parseFloat((p.discountPrice ?? p.price).toString()));
+    const prices = products.map(sellingPrice);
     return { minPrice: Math.floor(Math.min(...prices)), maxPrice: Math.ceil(Math.max(...prices)) };
   }, [products]);
 
@@ -116,15 +117,15 @@ export default function Shop() {
         if (!szs.some((s) => filters.sizes.includes(s))) return false;
       }
       if (filters.brands.length > 0 && !filters.brands.includes(p.brand || "")) return false;
-      const price = parseFloat((p.discountPrice ?? p.price).toString());
+      const price = sellingPrice(p);
       if (price < filters.priceRange[0] || price > filters.priceRange[1]) return false;
       if (filters.inStockOnly && (p.stockQuantity ?? 0) <= 0) return false;
       if (filters.newArrivals && !p.isNewArrival) return false;
-      if (filters.onSale && !p.discountPrice) return false;
+      if (filters.onSale && salePriceOf(p) === null) return false;
       return true;
     });
-    if (filters.sort === "rising") result = [...result].sort((a, b) => parseFloat(a.price.toString()) - parseFloat(b.price.toString()));
-    else if (filters.sort === "decreasing") result = [...result].sort((a, b) => parseFloat(b.price.toString()) - parseFloat(a.price.toString()));
+    if (filters.sort === "rising") result = [...result].sort((a, b) => sellingPrice(a) - sellingPrice(b));
+    else if (filters.sort === "decreasing") result = [...result].sort((a, b) => sellingPrice(b) - sellingPrice(a));
     return result;
   }, [products, selectedCategory, searchFilter, filters]);
 

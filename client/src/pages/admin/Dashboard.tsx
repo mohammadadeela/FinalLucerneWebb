@@ -43,8 +43,10 @@ import {
   Filter,
   Download,
 } from "lucide-react";
+import { posSale } from "@shared/posMath";
 import { AdminLayout } from "@/components/layout/AdminLayout";
 import { useLanguage } from "@/i18n";
+import { actionCount, invoiceCount, pieceCount } from "@/lib/counted";
 import { Input } from "@/components/ui/input";
 
 /* ── Types ───────────────────────────────────────────────────────────── */
@@ -84,7 +86,8 @@ const ACTIONS: Record<string, { ar: string; en: string; group: Group; icon: any;
   "pos.sale": { ar: "بيع على الكاشير", en: "POS sale", group: "sales", icon: Banknote, tone: "green" },
   "pos.return": { ar: "ترجيع", en: "Return", group: "returns", icon: Undo2, tone: "red", danger: true },
   "pos.exchange": { ar: "تبديل", en: "Exchange", group: "returns", icon: ArrowLeftRight, tone: "blue" },
-  "pos.swap_item": { ar: "تبديل قطعة في فاتورة توصيل", en: "Swapped a piece on a delivery invoice", group: "returns", icon: ArrowLeftRight, tone: "blue" },
+  "pos.swap_item": { ar: "تبديل قطعة", en: "Swapped a piece", group: "returns", icon: ArrowLeftRight, tone: "blue" },
+  "pos.return_undo": { ar: "تراجع عن ترجيع", en: "Undid a return", group: "returns", icon: Undo2, tone: "amber", danger: true },
   "pos.delete_invoices": { ar: "حذف فواتير كاشير", en: "Deleted POS invoices", group: "sales", icon: Trash2, tone: "red", danger: true },
   "pos.update_invoice": { ar: "تعديل فاتورة كاشير", en: "Edited POS invoice", group: "sales", icon: Banknote, tone: "amber" },
   "pos.transfer": { ar: "تحويل فواتير", en: "Invoice transfer", group: "sales", icon: Banknote, tone: "slate" },
@@ -213,33 +216,50 @@ export default function Dashboard() {
 
   // Headline numbers for the selected period (before user/group/search filters).
   const kpi = useMemo(() => {
-    let sales = 0, salesAmt = 0, cash = 0, card = 0, returns = 0, exchanges = 0, products = 0, orders = 0, failedLogins = 0, attention = 0;
+    let returns = 0, exchanges = 0, products = 0, orders = 0, failedLogins = 0, attention = 0;
     for (const r of rows) {
       const a = effectiveAction(r);
       if (r.status < 400) {
-        if (a === "pos.sale") { sales++; const t = Number(r.details?.total) || 0; salesAmt += t; const m = r.details?.paymentMethod; const c = Number(r.details?.cashAmount) || 0; const k = Number(r.details?.cardAmount) || 0; if (m === "card") card += t; else if (m === "split" && c + k > 0) { cash += c; card += k; } else cash += t; }
         if (a === "pos.return") returns++;
-        if (a === "pos.exchange") exchanges++;
+        if (a === "pos.exchange" || a === "pos.swap_item") exchanges++;
         if (ACTIONS[a].group === "products") products++;
         if (ACTIONS[a].group === "orders") orders++;
       }
       if (a === "auth.login_failed") failedLogins++;
       if (attentionReason(r)) attention++;
     }
-    return { sales, salesAmt, cash, card, returns, exchanges, products, orders, failedLogins, attention, total: rows.length };
+    return { returns, exchanges, products, orders, failedLogins, attention, total: rows.length };
   }, [rows, ar]);
+
+  // The money comes from the invoices themselves, not from the log: what came back, or was changed
+  // later, is as it is now (the same rules as the till's page and the reports).
+  const { data: invoices = [] } = useQuery<any[]>({ queryKey: ["/api/pos/orders"], refetchInterval: 60_000 });
+  const till = useMemo(() => {
+    const all = { sales: 0, amount: 0, cash: 0, card: 0 };
+    const bySeller = new Map<number, { sales: number; amount: number }>();
+    for (const o of invoices) {
+      const at = new Date(o.createdAt ?? o.created_at ?? 0);
+      if (!(at >= range.from && at <= range.to)) continue;
+      const sale = posSale(o);
+      if (sale.cancelled) continue;
+      all.sales++; all.amount += sale.kept; all.cash += sale.keptCash; all.card += sale.keptCard;
+      const seller = Number(o.sellerId ?? o.seller_id ?? 0), row = bySeller.get(seller) ?? { sales: 0, amount: 0 };
+      row.sales++; row.amount += sale.kept;
+      bySeller.set(seller, row);
+    }
+    return { ...all, bySeller };
+  }, [invoices, range]);
 
   // Per-staff summary for the period.
   const staffSummary = useMemo(() => {
-    const map = new Map<number, { actions: number; sales: number; salesAmt: number; returns: number; failed: number; last: Date | null }>();
+    const map = new Map<number, { actions: number; returns: number; failed: number; last: Date | null }>();
     for (const r of rows) {
       if (r.user_id == null) continue;
-      const s = map.get(r.user_id) || { actions: 0, sales: 0, salesAmt: 0, returns: 0, failed: 0, last: null };
+      const s = map.get(r.user_id) || { actions: 0, returns: 0, failed: 0, last: null };
       const a = effectiveAction(r);
       if (a === "auth.login_failed") s.failed++;
       else {
         s.actions++;
-        if (a === "pos.sale" && r.status < 400) { s.sales++; s.salesAmt += Number(r.details?.total) || 0; }
         if (a === "pos.return" && r.status < 400) s.returns++;
       }
       const d = new Date(r.created_at);
@@ -326,9 +346,9 @@ export default function Dashboard() {
 
       {/* KPIs */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 mb-6">
-        <Kpi label={ar ? "مبيعات الكاشير" : "POS sales"} value={money(kpi.salesAmt)} sub={`${kpi.sales} ${ar ? "فاتورة" : "invoices"}`} icon={Banknote} tone="green" onClick={() => setGroupFilter("sales")} />
-        <Kpi label={ar ? "نقدي / بطاقة" : "Cash / card"} value={`${money(kpi.cash)}`} sub={`${ar ? "بطاقة" : "card"} ${money(kpi.card)}`} icon={CreditCard} tone="blue" />
-        <Kpi label={ar ? "ترجيع / تبديل" : "Returns / exchanges"} value={`${kpi.returns} / ${kpi.exchanges}`} icon={Undo2} tone={kpi.returns > 0 ? "red" : "slate"} onClick={() => setGroupFilter("returns")} />
+        <Kpi label={ar ? "مبيعات الكاشير" : "POS sales"} value={money(till.amount)} sub={invoiceCount(till.sales, ar)} icon={Banknote} tone="green" onClick={() => setGroupFilter("sales")} />
+        <Kpi label={ar ? "نقدي / بطاقة" : "Cash / card"} value={`${money(till.cash)}`} sub={`${ar ? "بطاقة" : "card"} ${money(till.card)}`} icon={CreditCard} tone="blue" />
+        <Kpi label={ar ? "ترجيع / تبديل" : "Returns / exchanges"} value={ar ? `${kpi.exchanges} / ${kpi.returns}` : `${kpi.returns} / ${kpi.exchanges}`} icon={Undo2} tone={kpi.returns > 0 ? "red" : "slate"} onClick={() => setGroupFilter("returns")} />
         <Kpi label={ar ? "تعديلات منتجات" : "Product changes"} value={String(kpi.products)} icon={Package} tone="amber" onClick={() => setGroupFilter("products")} />
         <Kpi label={ar ? "تحديثات طلبات" : "Order updates"} value={String(kpi.orders)} icon={ShoppingCart} tone="blue" onClick={() => setGroupFilter("orders")} />
         <Kpi label={ar ? "يستحق الانتباه" : "Needs attention"} value={String(kpi.attention)} sub={kpi.failedLogins ? `${kpi.failedLogins} ${ar ? "دخول فاشل" : "failed sign-ins"}` : undefined} icon={AlertTriangle} tone={kpi.attention > 0 ? "red" : "slate"} onClick={() => setGroupFilter("attention")} />
@@ -340,10 +360,10 @@ export default function Dashboard() {
         <div className="flex gap-2 overflow-x-auto pb-1">
           <button onClick={() => setUserFilter("all")} className={`shrink-0 rounded-lg border px-3 py-2 text-start min-w-[150px] transition-colors ${userFilter === "all" ? "border-primary bg-primary/5" : "border-border hover:border-primary/40"}`} data-testid="staff-card-all">
             <p className="text-sm font-semibold">{ar ? "الجميع" : "Everyone"}</p>
-            <p className="text-[11px] text-muted-foreground ltr-num">{kpi.total} {ar ? "إجراء" : "actions"}</p>
+            <p className="text-[11px] text-muted-foreground">{actionCount(kpi.total, ar)}</p>
           </button>
           {staff.map((u) => {
-            const s = staffSummary.get(u.id);
+            const s = staffSummary.get(u.id), sold = till.bySeller.get(u.id);
             const active = userFilter === u.id;
             const name = u.fullName || u.email;
             return (
@@ -362,9 +382,9 @@ export default function Dashboard() {
                     </p>
                   </div>
                 </div>
-                <div className="flex items-center gap-2 mt-1.5 text-[11px] ltr-num">
-                  <span className="text-muted-foreground">{s?.actions ?? 0} {ar ? "إجراء" : "actions"}</span>
-                  {s && s.sales > 0 && <span className="text-emerald-700 dark:text-emerald-400 font-semibold">{s.sales} {ar ? "بيع" : "sales"} · {money(s.salesAmt)}</span>}
+                <div className="flex items-center gap-2 mt-1.5 text-[11px]">
+                  <span className="text-muted-foreground">{actionCount(s?.actions ?? 0, ar)}</span>
+                  {sold && <span className="text-emerald-700 dark:text-emerald-400 font-semibold">{sold.sales} {ar ? "بيع" : "sales"} · <span className="ltr-num">{money(sold.amount)}</span></span>}
                   {s && s.returns > 0 && <span className="text-red-600">{s.returns} {ar ? "ترجيع" : "ret."}</span>}
                   {s && s.failed > 0 && <span className="text-red-600 font-semibold">{s.failed} {ar ? "دخول فاشل" : "failed"}</span>}
                 </div>
@@ -409,7 +429,7 @@ export default function Dashboard() {
             <div key={g.day.toISOString()}>
               <div className="sticky top-0 z-10 bg-background/95 backdrop-blur py-1.5 mb-2 flex items-center gap-2">
                 <span className="text-sm font-bold">{dayLabel(g.day)}</span>
-                <span className="text-[11px] text-muted-foreground ltr-num">{g.rows.length} {ar ? "إجراء" : "actions"}</span>
+                <span className="text-[11px] text-muted-foreground">{actionCount(g.rows.length, ar)}</span>
                 <span className="flex-1 h-px bg-border" />
               </div>
               <div className="space-y-1">
@@ -441,9 +461,9 @@ export default function Dashboard() {
                       </button>
                       {open && (
                         <div className="border-t border-border px-3 py-2 text-[11px] text-muted-foreground space-y-1">
-                          <div className="flex flex-wrap gap-x-4 gap-y-1 ltr-num">
-                            <span><Clock className="inline w-3 h-3 me-1" />{format(d, "yyyy-MM-dd HH:mm:ss")}</span>
-                            <span>{r.method} {r.path}</span>
+                          <div className="flex flex-wrap gap-x-4 gap-y-1">
+                            <span className="inline-flex items-center gap-1"><Clock className="w-3 h-3" /><span className="ltr-num">{format(d, "yyyy-MM-dd HH:mm:ss")}</span></span>
+                            <span className="ltr-num break-all">{r.method} {r.path}</span>
                             {r.ip && <span>IP {r.ip}</span>}
                             <span>HTTP {r.status}</span>
                           </div>
@@ -470,8 +490,8 @@ function Kpi({ label, value, sub, icon: Icon, tone, onClick }: { label: string; 
         <p className="text-[10px] text-muted-foreground truncate">{label}</p>
         <span className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 ${TONE[tone]}`}><Icon className="w-3.5 h-3.5" /></span>
       </div>
-      <p className="text-lg font-bold ltr-num leading-tight mt-0.5">{value}</p>
-      {sub && <p className="text-[10px] text-muted-foreground ltr-num mt-0.5 truncate">{sub}</p>}
+      <p className="mt-0.5 text-lg font-bold leading-tight"><span className="ltr-num">{value}</span></p>
+      {sub && <p className="mt-0.5 truncate text-[10px] text-muted-foreground"><bdi>{sub}</bdi></p>}
     </button>
   );
 }
@@ -483,10 +503,13 @@ function DetailChips({ r, action, ar }: { r: AuditRow; action: string; ar: boole
   if (action === "pos.sale" || action === "pos.exchange") {
     if (d.total != null) chip(money(Number(d.total)), "green");
     if (d.paymentMethod) chip(d.paymentMethod === "cash" ? (ar ? "نقدي" : "cash") : d.paymentMethod === "card" ? (ar ? "بطاقة" : "card") : (ar ? "مختلط" : "split"), d.paymentMethod === "card" ? "blue" : d.paymentMethod === "split" ? "purple" : "green");
-    if (d.items) chip(`${d.items} ${ar ? "قطعة" : "items"}`);
+    if (d.items) chip(pieceCount(d.items, ar));
     if (Number(d.discount) > 0) chip(`${ar ? "خصم" : "disc."} ${money(Number(d.discount))}`, "amber");
-  } else if (action === "pos.return") {
-    if (d.items) chip(`${d.items} ${ar ? "قطعة" : "items"}`, "red");
+  } else if (action === "pos.return" || action === "pos.return_undo") {
+    if (d.delivery) chip(ar ? "طلب توصيل" : "delivery", "amber");
+    if (d.whole != null) chip(d.whole ? (ar ? "كلها" : "all of it") : ar ? "جزء منها" : "a part", "red");
+    if (d.items) chip(pieceCount(d.items, ar));
+    if (d.total != null) chip(money(Number(d.total)));
   } else if (action === "order.status" && d.status) chip(String(d.status), "blue");
   else if (action === "user.update") { if (d.role) chip(`${ar ? "الدور" : "role"}: ${d.role}`, "amber"); if (d.isBlocked != null) chip(d.isBlocked ? (ar ? "حظر" : "blocked") : (ar ? "إلغاء حظر" : "unblocked"), d.isBlocked ? "red" : "green"); }
   else if (action.startsWith("product.")) { if (d.price != null) chip(`${ar ? "سعر" : "price"} ${money(Number(d.price))}`); if (Number(d.discountPrice) > 0) chip(`${ar ? "بعد الخصم" : "sale"} ${money(Number(d.discountPrice))}`, "amber"); if (d.count) chip(`${d.count} ${ar ? "منتج" : "products"}`); }

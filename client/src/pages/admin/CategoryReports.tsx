@@ -1,143 +1,117 @@
+import { Link } from "wouter";
+import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Package, Wallet } from "lucide-react";
 import { AdminLayout } from "@/components/layout/AdminLayout";
 import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
-import { Link } from "wouter";
-import { useQuery } from "@tanstack/react-query";
-import { useLanguage } from "@/i18n";
-import { useCategories } from "@/hooks/use-categories";
-import { Wallet, Package, ChevronRight, ChevronLeft, Warehouse, ArrowLeft, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { capitalRule, useCapital, type CapitalRow } from "@/hooks/use-capital";
+import { useLanguage } from "@/i18n";
+import { counted, pieceCount } from "@/lib/counted";
 
-interface InventoryRow {
-  category_id: number;
-  category: string;
-  category_ar: string;
-  product_count: number;
-  in_stock_count: number;
-  out_of_stock_count: number;
-  total_units: number;
-  total_selling_value: string;
-  paid_up_capital: string;
-  avg_price: string;
-}
+const money = (n: number) => `₪${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
+/** The capital of every category and of its subcategories. A press on a category opens its full report. */
 export default function CategoryReports() {
   const { language } = useLanguage();
-  const isAr = language === "ar";
-  const Arrow = isAr ? ChevronLeft : ChevronRight;
-  const BackArrow = isAr ? ArrowRight : ArrowLeft;
+  const ar = language === "ar";
+  const t = (a: string, e: string) => (ar ? a : e);
+  const Next = ar ? ChevronLeft : ChevronRight;
+  const Back = ar ? ArrowRight : ArrowLeft;
+  const { data, isLoading, isError, refetch } = useCapital();
 
-  const { data: categories, isLoading: catLoading } = useCategories();
-  const { data: inventory, isLoading: invLoading } = useQuery<InventoryRow[]>({
-    queryKey: ["/api/admin/category-inventory"],
-    queryFn: async () => {
-      const res = await fetch("/api/admin/category-inventory", { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to load inventory data");
-      return res.json();
-    },
-  });
-
-  const fmt = (n: number) => `₪${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-
-  const isLoading = catLoading || invLoading;
-  const invMap = new Map((inventory ?? []).map((r) => [r.category_id, r]));
-
-  const rows = (categories ?? [])
-    .map((c: any) => {
-      const inv = invMap.get(c.id);
-      return {
-        id: c.id,
-        name: c.name,
-        nameAr: c.nameAr,
-        image: c.image,
-        capital: inv ? Number(inv.paid_up_capital) : 0,
-        sellingValue: inv ? Number(inv.total_selling_value) : 0,
-        productCount: inv ? inv.product_count : 0,
-      };
-    })
-    .sort((a, b) => b.capital - a.capital);
-
-  const totalCapital = rows.reduce((s, r) => s + r.capital, 0);
+  const nameOf = (c: { name: string; nameAr: string }) => (ar ? c.nameAr || c.name : c.name);
+  const holds = (c: { productCount: number; totalUnits: number }) =>
+    `${ar ? counted(c.productCount, "منتج", "منتجين", "منتجات") : `${c.productCount} ${c.productCount === 1 ? "product" : "products"}`} · ${pieceCount(c.totalUnits, ar)}`;
+  const share = (c: CapitalRow) => (data && data.total.capital > 0 ? (c.capital / data.total.capital) * 100 : 0);
+  const total = data?.total;
 
   return (
     <AdminLayout>
       <AdminPageHeader
-        title={isAr ? "رأس مال الفئات" : "Category Manager"}
-        description={
-          isAr
-            ? "اضغط على أي فئة لعرض رأس المال، الفئات الفرعية، ومبيعات الموقع ونقطة البيع بالتفصيل"
-            : "Click any category to see its capital, subcategories, and full website + POS sales breakdown"
-        }
+        title={t("رأس مال الفئات", "Capital by category")}
+        description={t("كم مصاري موجودة ببضاعة كل فئة. اكبس على الفئة لتشوف مبيعاتها بالتفصيل.", "What each category has in stock, in money. Press one for its sales in detail.")}
         icon={Wallet}
         iconGradient="from-amber-500 to-orange-600"
         testId="text-category-reports-title"
         actions={
           <Link href="/admin/analytics" data-testid="link-back-to-reports">
             <Button variant="outline" size="sm" className="gap-1.5">
-              <BackArrow className="w-4 h-4" />
-              {isAr ? "تقرير المبيعات" : "Sales Report"}
+              <Back className="h-4 w-4" />
+              {t("تقرير المبيعات", "Sales report")}
             </Button>
           </Link>
         }
       />
 
-      <div className="mb-6 bg-card border border-border rounded-xl p-6 flex items-center gap-4">
-        <div className="w-12 h-12 rounded-full bg-amber-50 dark:bg-amber-950/30 flex items-center justify-center flex-shrink-0">
-          <Warehouse className="w-6 h-6 text-amber-600" />
-        </div>
-        <div>
-          <p className="text-sm text-muted-foreground">
-            {isAr ? "إجمالي رأس المال المدفوع (كل الفئات)" : "Total paid-up capital (all categories)"}
-          </p>
-          <p className="text-xl font-semibold mt-0.5">{fmt(totalCapital)}</p>
-        </div>
-      </div>
-
       {isLoading ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {[1, 2, 3, 4, 5, 6].map((i) => (
-            <div key={i} className="h-40 bg-muted animate-pulse rounded-xl" />
-          ))}
+        <div className="space-y-4">
+          <div className="h-44 animate-pulse rounded-2xl bg-muted" />
+          <div className="grid gap-4 lg:grid-cols-2">{[1, 2, 3, 4].map((i) => <div key={i} className="h-28 animate-pulse rounded-2xl bg-muted" />)}</div>
         </div>
-      ) : rows.length === 0 ? (
-        <div className="text-center text-muted-foreground py-24">
-          {isAr ? "لا توجد فئات بعد" : "No categories yet"}
+      ) : isError || !data || !total ? (
+        <div className="py-20 text-center">
+          <p className="text-muted-foreground">{t("ما قدرنا نجيب رأس المال.", "The capital could not be loaded.")}</p>
+          <Button variant="outline" className="mt-4" onClick={() => void refetch()}>{t("جرّب مرة ثانية", "Try again")}</Button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {rows.map((row) => (
-            <Link
-              key={row.id}
-              href={`/admin/reports/categories/${row.id}`}
-              data-testid={`link-category-report-${row.id}`}
-              className="group bg-card border border-border rounded-xl p-5 hover:border-amber-400 hover:shadow-md transition-all flex flex-col gap-4"
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-11 h-11 rounded-lg overflow-hidden bg-muted flex-shrink-0 flex items-center justify-center">
-                  {row.image ? (
-                    <img src={row.image} alt="" className="w-full h-full object-cover" />
-                  ) : (
-                    <Package className="w-5 h-5 text-muted-foreground" />
-                  )}
+        <>
+          <div className="mb-6 rounded-2xl border border-border bg-card p-5 sm:p-6">
+            <p className="text-sm font-medium text-muted-foreground">{t("رأس المال بالمخزن", "Capital in stock")}</p>
+            <p className="mt-1 text-3xl font-bold text-amber-600 dark:text-amber-400 sm:text-4xl" data-testid="value-total-capital"><span className="ltr-num">{money(total.capital)}</span></p>
+            <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-4 border-t border-border pt-4 sm:grid-cols-4">
+              {[
+                [t("قيمته بسعر البيع", "At selling price"), money(total.sellingValue)],
+                [t("الربح المتوقع", "Expected profit"), money(total.expectedProfit)],
+                [t("القطع", "Pieces"), total.totalUnits.toLocaleString("en-US")],
+                [t("المنتجات", "Products"), total.productCount.toLocaleString("en-US")],
+              ].map(([label, value]) => (
+                <div key={label}>
+                  <dt className="text-xs text-muted-foreground">{label}</dt>
+                  <dd className="mt-0.5 text-[15px] font-semibold"><span className="ltr-num">{value}</span></dd>
                 </div>
-                <div className="min-w-0 flex-1">
-                  <h3 className="font-semibold truncate">{isAr ? row.nameAr || row.name : row.name}</h3>
-                </div>
-                <Arrow className="w-4 h-4 text-muted-foreground group-hover:text-amber-500 transition-colors flex-shrink-0" />
-              </div>
+              ))}
+            </dl>
+            <p className="mt-4 text-xs leading-relaxed text-muted-foreground">{capitalRule(ar, data.inTwo)}</p>
+          </div>
 
-              <div className="grid grid-cols-2 gap-3 text-sm">
-                <div>
-                  <p className="text-xs text-muted-foreground">{isAr ? "رأس المال" : "Capital"}</p>
-                  <p className="font-semibold text-amber-600 dark:text-amber-400">{fmt(row.capital)}</p>
-                </div>
-                <div>
-                  <p className="text-xs text-muted-foreground">{isAr ? "عدد المنتجات" : "Products"}</p>
-                  <p className="font-semibold">{row.productCount}</p>
-                </div>
-              </div>
-            </Link>
-          ))}
-        </div>
+          {data.categories.length === 0 ? (
+            <p className="py-16 text-center text-muted-foreground">{t("لا توجد فئات بعد", "No categories yet")}</p>
+          ) : (
+            <div className="grid items-start gap-4 lg:grid-cols-2">
+              {data.categories.map((c) => (
+                <section key={c.id} className="overflow-hidden rounded-2xl border border-border bg-card" data-testid={`card-capital-${c.id}`}>
+                  <Link href={`/admin/reports/categories/${c.id}`} className="group flex items-center gap-3 p-4 transition-colors hover:bg-muted/40" data-testid={`link-category-report-${c.id}`}>
+                    <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-muted">
+                      {c.image ? <img src={c.image} alt="" className="h-full w-full object-cover" loading="lazy" /> : <Package className="h-5 w-5 text-muted-foreground" />}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-semibold">{nameOf(c)}</span>
+                      <span className="mt-0.5 block text-xs text-muted-foreground">{holds(c)}</span>
+                    </span>
+                    <span className="shrink-0 text-end">
+                      <span className="block text-lg font-bold text-amber-600 dark:text-amber-400" data-testid={`value-capital-${c.id}`}><span className="ltr-num">{money(c.capital)}</span></span>
+                      <span className="mt-0.5 block text-xs text-muted-foreground"><span className="ltr-num">{share(c).toFixed(share(c) > 0 && share(c) < 10 ? 1 : 0)}%</span></span>
+                    </span>
+                    <Next className="h-4 w-4 shrink-0 text-muted-foreground transition-colors group-hover:text-amber-500" />
+                  </Link>
+                  <span className="block h-1 bg-muted" aria-hidden="true"><span className="block h-full bg-amber-400" style={{ width: `${Math.min(100, share(c))}%` }} /></span>
+                  {c.inside.length > 0 && (
+                    <ul className="divide-y divide-border/60">
+                      {c.inside.map((one) => (
+                        <li key={one.id ?? "rest"} className={`flex items-center gap-3 px-4 py-3 text-sm ${one.id === null ? "text-muted-foreground" : ""}`}>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate font-medium">{nameOf(one)}</span>
+                            <span className="mt-0.5 block text-xs text-muted-foreground">{holds(one)}</span>
+                          </span>
+                          <span className="shrink-0 pe-7 font-semibold" data-testid={`value-capital-sub-${one.id ?? `${c.id}-rest`}`}><span className="ltr-num">{money(one.capital)}</span></span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              ))}
+            </div>
+          )}
+        </>
       )}
     </AdminLayout>
   );

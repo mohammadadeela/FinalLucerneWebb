@@ -1,3 +1,5 @@
+import { shopProductName } from "@/lib/productNames";
+import { translateColorName } from "@/lib/colorFamilies";
 import { useQuery } from "@tanstack/react-query";
 import { useLanguage } from "@/i18n";
 import { ArrowLeftRight, Clock, CheckCircle2, XCircle } from "lucide-react";
@@ -74,7 +76,7 @@ export function MyExchangesList({ statusFilter }: Props) {
               )}
               <div className="flex-1 min-w-0">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <p className="font-semibold text-sm truncate">{ex.product?.name ?? `#${ex.productId}`}</p>
+                  <p className="font-semibold text-sm truncate">{ex.product ? shopProductName(ex.product) : `#${ex.productId}`}</p>
                   <span className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full border ${m.color}`}>
                     <Icon className="w-3 h-3" />
                     {ar ? m.labelAr : m.labelEn}
@@ -87,7 +89,7 @@ export function MyExchangesList({ statusFilter }: Props) {
                 {(ex.preferredSize || ex.preferredColor) && (
                   <p className="text-xs text-muted-foreground mt-1">
                     {ex.preferredSize && <>{ar ? "المقاس البديل" : "Preferred size"}: <span className="font-medium">{ex.preferredSize}</span> </>}
-                    {ex.preferredColor && <>· {ar ? "اللون البديل" : "Preferred color"}: <span className="font-medium">{ex.preferredColor}</span></>}
+                    {ex.preferredColor && <>· {ar ? "اللون البديل" : "Preferred color"}: <span className="font-medium">{translateColorName(ex.preferredColor, ar ? "ar" : "en")}</span></>}
                   </p>
                 )}
                 {ex.adminNote && (

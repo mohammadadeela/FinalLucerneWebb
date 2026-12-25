@@ -2,6 +2,7 @@ import { pgTable, text, serial, integer, boolean, timestamp, numeric, jsonb, uni
 import { relations } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
+import type { PieceReturn } from "./posReturn";
 
 export const users = pgTable("users", {
   id: serial("id").primaryKey(),
@@ -116,6 +117,8 @@ export const orders = pgTable("orders", {
   discountCode: text("discount_code"),
   discountAmount: numeric("discount_amount"),
   creditUsed: numeric("credit_used"),
+  // The points it gave when it was delivered (empty until then), so taking that back takes exactly as many.
+  pointsAwarded: integer("points_awarded"),
   // "delivery" (default) or "pickup" (customer collects from the store; online payment only).
   deliveryMethod: text("delivery_method").notNull().default("delivery"),
   // Short code the customer shows at the store to collect a pickup order. Server-generated only.
@@ -129,11 +132,26 @@ export const orders = pgTable("orders", {
   cartOffer: text("cart_offer"),
   shippingDiscount: numeric("shipping_discount"),
   bundleDiscount: numeric("bundle_discount"),
+  // Whether cancelling it gave back the points she spent and the code's use (empty on an order cancelled before
+  // that was done: bringing it back then takes nothing again).
+  cancelSettled: boolean("cancel_settled"),
+  // The browser's own mark for this order, so a try sent twice makes one order.
+  clientRef: text("client_ref"),
   createdAt: timestamp("created_at").defaultNow(),
   deliveredAt: timestamp("delivered_at"),
 }, (table) => ({
   userIdx: index("idx_orders_user_id").on(table.userId),
+  clientRefIdx: uniqueIndex("idx_orders_client_ref").on(table.clientRef),
 }));
+
+/** Card payments on their way: what she is about to buy, kept until the money arrives, so her order is made even
+ *  when she never comes back from the bank's page or the server restarts meanwhile (server/checkout.ts). */
+export const pendingPayments = pgTable("pending_payments", {
+  reference: text("reference").primaryKey(),
+  data: jsonb("data").notNull(),
+  orderId: integer("order_id"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
 
 export const orderItems = pgTable("order_items", {
   id: serial("id").primaryKey(),
@@ -353,10 +371,17 @@ export const posOrders = pgTable("pos_orders", {
     // Every new piece — one piece can be swapped for two or three.
     toItems?: Array<{ productId: number; name?: string; size?: string; color?: string; price?: string; quantity: number }>;
     priceDifference: string;
+    /** How the difference was paid or given back, when the till was told. */
+    paidBy?: "cash" | "card";
     byUserId?: number;
     byName?: string;
     byRole?: string;
   }>>().default([]),
+  // Set when everything on the invoice came back (a delivery nobody took, or a sale returned whole).
+  // It stays in the list, marked, and counts in no figure (rules: shared/posReturn.ts).
+  cancelledAt: timestamp("cancelled_at"),
+  // Every time pieces of this invoice came back, with who took them in.
+  pieceReturns: jsonb("piece_returns").$type<PieceReturn[]>().default([]),
   // Offline POS: a unique id generated on the cashier's device for each sale so a
   // retried upload can never create a duplicate invoice (unique when set).
   clientRef: text("client_ref"),
@@ -382,6 +407,8 @@ export const exchangeRequests = pgTable("exchange_requests", {
   preferredColor: text("preferred_color"),
   status: text("status").notNull().default("pending"), // pending | approved | denied
   adminNote: text("admin_note"),
+  // The order that sends the other piece, once it was approved.
+  newOrderId: integer("new_order_id"),
   createdAt: timestamp("created_at").defaultNow(),
   resolvedAt: timestamp("resolved_at"),
 }, (table) => ({
@@ -392,7 +419,7 @@ export const exchangeRequests = pgTable("exchange_requests", {
 }));
 
 export const insertExchangeRequestSchema = createInsertSchema(exchangeRequests).omit({
-  id: true, createdAt: true, resolvedAt: true, status: true, adminNote: true, userId: true,
+  id: true, createdAt: true, resolvedAt: true, status: true, adminNote: true, userId: true, newOrderId: true,
 });
 export type ExchangeRequest = typeof exchangeRequests.$inferSelect;
 export type InsertExchangeRequest = z.infer<typeof insertExchangeRequestSchema>;
