@@ -58,6 +58,26 @@ const ERROR_MESSAGES: Record<string, { ar: string; en: string }> = {
     ar: "رقم الهاتف مستخدم بالفعل. يرجى تسجيل الدخول.",
     en: "This phone number is already registered. Please sign in.",
   },
+  invalid_token: {
+    ar: "تعذّر تسجيل الدخول بهذا الحساب. يرجى المحاولة مرة أخرى.",
+    en: "We couldn't sign you in with that account. Please try again.",
+  },
+  no_email: {
+    ar: "هذا الحساب لا يحتوي على بريد إلكتروني. يرجى التسجيل بالبريد الإلكتروني أو برقم الهاتف.",
+    en: "That account has no email address. Please sign up with your email or phone number.",
+  },
+  try_again: {
+    ar: "تعذّر إكمال العملية الآن. يرجى المحاولة مرة أخرى بعد قليل.",
+    en: "We couldn't finish that right now. Please try again in a moment.",
+  },
+  service_unavailable: {
+    ar: "هذه الطريقة غير متاحة حالياً. يرجى استخدام طريقة أخرى.",
+    en: "This way of signing in is currently unavailable. Please use another one.",
+  },
+  google_account: {
+    ar: "هذا الحساب مسجّل عن طريق Google. يرجى المتابعة عبر Google.",
+    en: "This account was made with Google. Please continue with Google.",
+  },
   invalid_code: {
     ar: "رمز التحقق غير صحيح أو منتهي الصلاحية.",
     en: "The verification code is invalid or has expired.",

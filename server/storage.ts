@@ -483,8 +483,11 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getUserByEmail(email: string): Promise<User | undefined> {
-    const [user] = await db.select().from(users).where(eq(users.email, email));
-    return user;
+    // "Sara@Gmail.com" and "sara@gmail.com" are one inbox (a phone writes the first letter big by itself).
+    const wanted = String(email || "").trim();
+    if (!wanted) return undefined;
+    const matches = await db.select().from(users).where(sql`LOWER(${users.email}) = ${wanted.toLowerCase()}`).orderBy(users.id);
+    return matches.find((user) => user.email === wanted) || matches[0];
   }
 
   async getUserByPhone(phone: string): Promise<User | undefined> {

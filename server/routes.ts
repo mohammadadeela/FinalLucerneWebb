@@ -7,6 +7,7 @@ import { normalizeAiNames } from "@shared/productNames";
 import { exchangeWindowDays } from "@shared/exchangePolicy";
 import { api } from "@shared/routes";
 import { setupAuth, destroyUserSessions, comparePasswords } from "./auth";
+import { FirebaseTokenError, tokenRefusal, verifyFirebaseIdToken } from "./firebaseToken";
 import passport from "passport";
 import { z } from "zod";
 import { randomUUID, randomInt } from "crypto";
@@ -1142,6 +1143,7 @@ export async function registerRoutes(
       const hashedPassword = await hashPassword(input.password);
       const newUser = await storage.createUser({
         ...input,
+        email: input.email.trim().toLowerCase(),
         password: hashedPassword,
         role: "customer",
         isVerified: true,
@@ -1211,104 +1213,50 @@ export async function registerRoutes(
 
   registerCheckoutRoutes(app);
 
-  // Firebase social login (Google / Facebook)
+  // Firebase social login (Google / Facebook). Google's signature on the token is checked first.
   app.post("/api/auth/firebase-login", async (req, res) => {
-    console.log("[firebase-login] request received");
     try {
-      const { idToken, provider, displayName } = req.body;
-      if (!idToken) {
-        console.log("[firebase-login] missing idToken");
-        return res.status(400).json({ message: "Missing idToken" });
-      }
-
-      const parts = idToken.split(".");
-      if (parts.length !== 3) {
-        console.log("[firebase-login] token malformed — expected 3 parts, got:", parts.length);
-        return res.status(401).json({ message: "Invalid Firebase token" });
-      }
-      let payload: any;
-      try {
-        payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
-      } catch {
-        console.log("[firebase-login] failed to parse token payload");
-        return res.status(401).json({ message: "Invalid Firebase token" });
-      }
-      console.log("[firebase-login] token payload parsed");
-
-      const nowSec = Math.floor(Date.now() / 1000);
-      if (!payload.exp || payload.exp < nowSec) {
-        console.log("[firebase-login] token expired — exp:", payload.exp, "now:", nowSec);
-        return res.status(401).json({ message: "Firebase token expired" });
-      }
-      if (!payload.iat || payload.iat > nowSec + 60) {
-        console.log("[firebase-login] invalid iat:", payload.iat, "now:", nowSec);
-        return res.status(401).json({ message: "Invalid Firebase token" });
-      }
-      const projectId = process.env.FIREBASE_PROJECT_ID || "xxx";
-      if (payload.aud !== projectId) {
-        console.log("[firebase-login] token audience mismatch");
-        return res.status(401).json({ message: "Invalid Firebase token audience" });
-      }
-      if (payload.iss !== `https://securetoken.google.com/${projectId}`) {
-        console.log("[firebase-login] token issuer mismatch");
-        return res.status(401).json({ message: "Invalid Firebase token issuer" });
-      }
-      if (!payload.sub || typeof payload.sub !== "string" || payload.sub.length === 0) {
-        console.log("[firebase-login] missing or invalid sub");
-        return res.status(401).json({ message: "Invalid Firebase token subject" });
-      }
-      if (payload.auth_time && payload.auth_time > nowSec + 60) {
-        console.log("[firebase-login] invalid auth_time:", payload.auth_time, "now:", nowSec);
-        return res.status(401).json({ message: "Invalid Firebase token auth time" });
-      }
-
-      const email: string = payload.email || "";
-      if (!email) {
-        console.log("[firebase-login] no email in token payload");
-        return res.status(400).json({ message: "No email in Firebase token" });
-      }
-      console.log("[firebase-login] looking up user");
+      const identity = await verifyFirebaseIdToken(req.body?.idToken, ["google", "facebook"]);
+      const { email } = identity;
 
       let user = await storage.getUserByEmail(email);
+      let isNewUser = false;
       if (!user) {
-        console.log("[firebase-login] user not found, creating account");
+        const typedName = typeof req.body?.displayName === "string" ? req.body.displayName.trim().slice(0, 120) : "";
         user = await storage.createUser({
           email,
           password: randomUUID(),
-          fullName: displayName || payload.name || email.split("@")[0],
+          fullName: typedName || identity.name || email.split("@")[0],
           role: "customer",
           isVerified: true,
         });
-        console.log("[firebase-login] new user created, id:", user.id);
-      } else if (!user.isVerified) {
-        console.log("[firebase-login] existing user not verified, marking verified, id:", user.id);
-        await storage.updateUser(user.id, { isVerified: true });
-        user = (await storage.getUser(user.id))!;
-      } else {
-        console.log("[firebase-login] existing user found, id:", user.id);
-      }
-
-      if (user.isBlocked) {
-        console.log("[firebase-login] user is blocked, id:", user.id);
+        isNewUser = true;
+      } else if (user.isBlocked) {
         return res.status(403).json({ message: "account_blocked" });
+      } else if (!user.isVerified) {
+        // Whoever made this account never showed the address was theirs: its password goes too.
+        await storage.updateUser(user.id, { isVerified: true, password: randomUUID() });
+        user = (await storage.getUser(user.id))!;
       }
 
-      const isNewUser = !user || user.createdAt
-        ? new Date(user!.createdAt!).getTime() > Date.now() - 10_000
-        : false;
-      req.login(user, (loginErr) => {
-        console.log("[firebase-login] req.login result:", loginErr || "success");
+      const account = user;
+      req.login(account, (loginErr) => {
         if (loginErr) return res.status(500).json({ message: "Login failed" });
         // Record last sign-in time (non-blocking).
-        storage.updateLastLogin(user!.id).catch((e: any) =>
+        storage.updateLastLogin(account.id).catch((e: any) =>
           console.error("[auth] updateLastLogin failed:", e),
         );
-        const { password, verificationCode: _vc, ...safe } = user!;
+        const { password, verificationCode: _vc, ...safe } = account;
         res.json({ ...safe, isNewUser });
       });
     } catch (err: any) {
-      console.error("Firebase login error:", err);
-      res.status(500).json({ message: err.message || "Login failed" });
+      if (err instanceof FirebaseTokenError) {
+        console.warn("[firebase-login] refused:", err.reason);
+        const [status, message] = tokenRefusal(err);
+        return res.status(status).json({ message });
+      }
+      console.error("[firebase-login]", err);
+      res.status(500).json({ message: "Login failed" });
     }
   });
 
@@ -1607,8 +1555,8 @@ export async function registerRoutes(
   // ── Phone OTP via Firebase SMS ──────────────────────────────────────────────
   // Alternative to WhatsApp OTP: the client sends the SMS code through Firebase
   // (signInWithPhoneNumber + invisible reCAPTCHA), confirms it client-side, and
-  // then posts the resulting Firebase ID token here. We validate the token the
-  // same way as /firebase-login, extract the verified `phone_number` claim, and
+  // then posts the resulting Firebase ID token here. We check the token the
+  // same way as /firebase-login (Google's signature first), extract the verified `phone_number` claim, and
   // hand back the same single-use `verifyToken` used by the WhatsApp flow — so
   // /phone-signup, /phone-mark-verified and /phone-reset-password work unchanged.
   // Controlled by the admin site-setting `firebase_sms_enabled` (default off).
@@ -1639,55 +1587,20 @@ export async function registerRoutes(
     try {
       if (!(await isFirebaseSmsEnabled())) return res.status(503).json({ message: "firebase_sms_disabled" });
 
-      const { idToken } = req.body || {};
-      if (!idToken || typeof idToken !== "string") {
-        return res.status(400).json({ message: "idToken required" });
-      }
-      const parts = idToken.split(".");
-      if (parts.length !== 3) {
-        return res.status(401).json({ message: "Invalid Firebase token" });
-      }
-      let payload: any;
-      try {
-        payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"));
-      } catch {
-        return res.status(401).json({ message: "Invalid Firebase token" });
-      }
-
-      const nowSec = Math.floor(Date.now() / 1000);
-      if (!payload.exp || payload.exp < nowSec) {
-        return res.status(401).json({ message: "Firebase token expired" });
-      }
-      if (!payload.iat || payload.iat > nowSec + 60) {
-        return res.status(401).json({ message: "Invalid Firebase token" });
-      }
-      const projectId = process.env.FIREBASE_PROJECT_ID || "xxx";
-      if (payload.aud !== projectId) {
-        return res.status(401).json({ message: "Invalid Firebase token audience" });
-      }
-      if (payload.iss !== `https://securetoken.google.com/${projectId}`) {
-        return res.status(401).json({ message: "Invalid Firebase token issuer" });
-      }
-      if (!payload.sub || typeof payload.sub !== "string" || payload.sub.length === 0) {
-        return res.status(401).json({ message: "Invalid Firebase token subject" });
-      }
-      // Firebase must have verified this token recently (fresh SMS confirmation).
-      if (!payload.auth_time || payload.auth_time < nowSec - 10 * 60 || payload.auth_time > nowSec + 60) {
-        return res.status(401).json({ message: "Invalid Firebase token auth time" });
-      }
-
-      const rawPhone: string = payload.phone_number || "";
-      const phoneDigits = rawPhone.replace(/\D/g, "");
-      if (phoneDigits.length < 8) {
-        return res.status(400).json({ message: "No phone number in Firebase token" });
-      }
-      const phoneNumber = "+" + phoneDigits;
+      const identity = await verifyFirebaseIdToken(req.body?.idToken, ["phone"]);
+      // The SMS code was typed just now, not some other day.
+      if (identity.signedInAt < Math.floor(Date.now() / 1000) - 10 * 60) return res.status(401).json({ message: "code_expired" });
+      const phoneNumber = identity.phone;
 
       const verifyToken = randomUUID();
       verifiedPhoneNonces.set(verifyToken, { phone: phoneNumber, channel: "firebase", expiresAt: Date.now() + VERIFY_NONCE_TTL_MS });
-      console.log("[firebase-phone-verify] ✓ verified phone via Firebase SMS:", phoneNumber);
       res.json({ verified: true, verifyToken });
     } catch (err: any) {
+      if (err instanceof FirebaseTokenError) {
+        console.warn("[firebase-phone-verify] refused:", err.reason);
+        const [status, message] = tokenRefusal(err);
+        return res.status(status).json({ message });
+      }
       console.error("[firebase-phone-verify] error:", err);
       res.status(500).json({ message: err.message || "Internal server error" });
     }
@@ -1781,6 +1694,8 @@ export async function registerRoutes(
       const { phone: phoneNumber } = verifiedPhone;
       const user = await storage.getUserByPhone(phoneNumber);
       if (!user) return res.status(404).json({ message: "phone_not_found" });
+      // Only the account made with this phone; another one may just have it as its contact number.
+      if (!isPhoneAuthAccount(user)) return res.status(404).json({ message: "phone_not_registered" });
       if (user.isBlocked) return res.status(403).json({ message: "account_blocked" });
       if (!user.isVerified) await storage.updateUser(user.id, { isVerified: true });
       const fresh = (await storage.getUser(user.id))!;
@@ -1850,6 +1765,8 @@ export async function registerRoutes(
       const { phone: phoneNumber } = verifiedPhone;
       const user = await storage.getUserByPhone(phoneNumber);
       if (!user) return res.status(404).json({ message: "phone_not_found" });
+      // Only the account made with this phone; another one may just have it as its contact number.
+      if (!isPhoneAuthAccount(user)) return res.status(404).json({ message: "phone_not_registered" });
       if (user.isBlocked) return res.status(403).json({ message: "account_blocked" });
       const hashed = await hashPassword(String(newPassword));
       await storage.updateUser(user.id, { password: hashed, isVerified: true });
