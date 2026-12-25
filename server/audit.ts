@@ -7,6 +7,7 @@
 // outcome of the request it observes.
 
 import { isDeliverySale, pieceReturnsOf, standingReturns } from "@shared/posReturn";
+import { swapsTogether, type SwapEvent } from "@shared/posSwap";
 import type { Express, Request, Response, NextFunction } from "express";
 import { sql } from "drizzle-orm";
 import { db } from "./db";
@@ -150,16 +151,14 @@ function summarize(action: string, method: string, path: string, body: any, resu
       break;
     case "pos.swap_item": {
       // What was swapped for what, read from the swap the server just logged on the invoice.
-      const swaps = Array.isArray(result?.swapHistory) ? result.swapHistory : [];
-      const last = swaps[swaps.length - 1];
-      const label = (v: any) => (v ? [v.name, v.size, v.color].filter(Boolean).join(" · ") : null);
+      const swaps = swapsTogether<SwapEvent>(result?.swapHistory).pop() ?? [];
+      const label = (v: any) => (v ? `${Number(v.quantity) > 1 ? `${v.quantity}× ` : ""}${[v.name, v.size, v.color].filter(Boolean).join(" · ")}` : null);
+      const all = (pieces: any[]) => pieces.map(label).filter(Boolean).join(" + ") || null;
       details.orderId = idFromPath;
-      details.quantity = body?.quantity ?? null;
-      details.from = label(last?.from);
-      details.to = Array.isArray(last?.toItems) && last.toItems.length
-        ? last.toItems.map((v: any) => `${Number(v?.quantity) > 1 ? `${v.quantity}× ` : ""}${label(v)}`).join(" + ")
-        : label(last?.to);
-      details.priceDifference = last?.priceDifference ?? null;
+      details.quantity = swaps.reduce((n, s) => n + (Number(s.quantity) || 0), 0) || null;
+      details.from = all(swaps.map((s) => (swaps.length > 1 ? { ...s.from, quantity: s.quantity } : s.from)));
+      details.to = all(swaps.flatMap((s) => (s.toItems?.length ? s.toItems : [s.to])));
+      details.priceDifference = swaps.length ? swaps.reduce((sum, s) => sum + (parseFloat(s.priceDifference) || 0), 0).toFixed(2) : null;
       entityName = idFromPath != null ? `#${idFromPath}` : null;
       break;
     }

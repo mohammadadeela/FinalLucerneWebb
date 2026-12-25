@@ -5,6 +5,7 @@ import { colorFamiliesOf } from "../client/src/lib/colorFamilies";
 import { saleOriginalPrice } from "@shared/orderDiscounts";
 import { invoiceRevision, isDeliverySale, isPosCancelled, movedTotals, pieceReturnsOf, planReturn, planReturnUndo, putBack, stockFields, stockSheet, takeOut, type PaidBy, type PieceReturn, type ReturnRequest, type StockSheet } from "@shared/posReturn";
 import { posSale } from "@shared/posMath";
+import { planSwap, type SwapRequest } from "@shared/posSwap";
 import { editedSizes, editedStock, type SeenStock } from "@shared/stockEdit";
 import { pointsFor, POINTS_PER_SHEKEL, POINTS_TO_CONVERT, repriceOrder } from "@shared/orderMoney";
 import { pickBestSellers, pickNewSeason } from "./home-rows";
@@ -439,16 +440,9 @@ export interface IStorage {
   getPosOrderById(id: number): Promise<PosOrder | undefined>;
   getPosOrderByClientRef(ref: string): Promise<PosOrder | undefined>;
   getPosOrderByOfflineNumber(offlineNumber: string): Promise<PosOrder | undefined>;
-  swapPosOrderItem(
+  swapPosOrderItems(
     orderId: number,
-    input: {
-      itemIndex: number;
-      expected: { productId: number; size?: string | null; color?: string | null };
-      quantity: number;
-      replacements: Array<{ productId: number; size?: string | null; color?: string | null; quantity?: number }>;
-      keepTotal?: boolean;
-      paidBy?: PaidBy;
-    },
+    input: { swaps: SwapRequest[]; paidBy?: PaidBy },
     actor: { id: number; name: string; role: string },
   ): Promise<PosOrder>;
   updatePosOrderPaymentMethod(
@@ -1034,7 +1028,7 @@ export class DatabaseStorage implements IStorage {
    */
   private async movePieces(tx: any, pieces: { productId: number; size?: string | null; color?: string | null; by: number }[], anyway = false): Promise<string[]> {
     const short: string[] = [];
-    await this.moveStock(tx, pieces.map((it) => it.productId), (sheets, names) => {
+    await this.moveStock(tx, pieces.map((it) => it.productId), (sheets, rows) => {
       // What comes back first: a piece can be changed for another of the same size.
       for (const it of [...pieces].sort((a, b) => b.by - a.by)) {
         const sheet = sheets.get(it.productId);
@@ -1046,7 +1040,7 @@ export class DatabaseStorage implements IStorage {
         }
         const there = takeOut(sheet, piece);
         if (there >= piece.quantity) continue;
-        const label = [names.get(it.productId), it.color, it.size].filter(Boolean).join(" · ");
+        const label = [rows.get(it.productId)?.name, it.color, it.size].filter(Boolean).join(" · ");
         if (!anyway) throw new Error(`STOCK_ERROR:${there}|${label}`);
         if (there > 0) takeOut(sheet, { ...piece, quantity: there });
         short.push(`${label} ×${piece.quantity - there}`);
@@ -1569,305 +1563,30 @@ export class DatabaseStorage implements IStorage {
   }
 
   /**
-   * Swaps piece(s) on an invoice (any sales channel; who may and when is the route's job) for one or
-   * more other pieces (another size, colour or model — e.g. one ₪140 piece for
-   * two or three cheaper or dearer ones). Everything happens in one transaction:
-   * the returned piece(s) go back into stock, every new piece comes out of it
-   * (all refused when any is short), the invoice lines and totals are updated,
-   * and the swap is logged on the invoice. No separate exchange invoice is made.
-   *
-   * Pricing: another size/colour of the same model keeps the price it was sold
-   * at; another model takes its current price. With keepTotal the new pieces'
-   * prices are shared out so the invoice total does not change ("no difference").
-   *
-   * Throws Error codes the route turns into messages: SWAP_ORDER_NOT_FOUND,
-   * SWAP_NOT_DELIVERY, SWAP_ITEM_CHANGED, SWAP_BAD_QUANTITY, SWAP_ITEM_RETURNED,
-   * SWAP_SAME_ITEM, SWAP_NO_REPLACEMENT, SWAP_PRODUCT_NOT_FOUND, SWAP_COLOR_REQUIRED,
-   * SWAP_SIZE_REQUIRED and STOCK_ERROR:<available>|<piece>.
+   * Swaps one or more pieces of an invoice (any sales channel; who may and when is the route's job) for
+   * others, in one transaction: what comes back goes into stock, the new pieces come out of it (all
+   * refused when one is short), and the invoice's lines, its total and its list of swaps follow.
+   * No separate exchange invoice is made. The rules are in shared/posSwap.ts.
+   * Throws SWAP_ORDER_NOT_FOUND and the codes of planSwap().
    */
-  async swapPosOrderItem(
+  async swapPosOrderItems(
     orderId: number,
-    input: {
-      itemIndex: number;
-      expected: { productId: number; size?: string | null; color?: string | null };
-      quantity: number;
-      replacements: Array<{ productId: number; size?: string | null; color?: string | null; quantity?: number }>;
-      keepTotal?: boolean;
-      /** How the difference is paid or given back, when it isn't the way the invoice was paid. */
-      paidBy?: PaidBy;
-    },
+    input: { swaps: SwapRequest[]; paidBy?: PaidBy },
     actor: { id: number; name: string; role: string },
   ): Promise<PosOrder> {
-    const sameText = (a: unknown, b: unknown) => String(a || "") === String(b || "");
-    const sumInv = (inv: Record<string, number>) =>
-      Object.values(inv || {}).reduce((s: number, q: any) => s + (Number(q) || 0), 0);
-
     return await db.transaction(async (tx) => {
-      // Lock the invoice so two swaps (or a swap and a payment edit) can't overlap.
+      // Locked, so two swaps (or a swap and a payment edit) can't overlap.
       const [order] = await tx.select().from(posOrders).where(eq(posOrders.id, orderId)).for("update");
       if (!order) throw new Error("SWAP_ORDER_NOT_FOUND");
-      if (isPosCancelled(order)) throw new Error("SWAP_CANCELLED");
-      // Any invoice: delivery invoices from the invoice view, shop invoices from the exchange window.
-
-      const items: any[] = (Array.isArray(order.items) ? order.items : []).map((it: any) => ({ ...it }));
-      const line = items[input.itemIndex];
-      const oldProductId = Number(line?.productId ?? line?.product_id);
-      // The invoice may have been changed since the screen loaded it — never swap the wrong line.
-      if (
-        !line ||
-        oldProductId !== Number(input.expected.productId) ||
-        !sameText(line.size, input.expected.size) ||
-        !sameText(line.color, input.expected.color)
-      ) {
-        throw new Error("SWAP_ITEM_CHANGED");
-      }
-      const lineQty = Math.max(0, Number(line.quantity) || 0);
-      const qty = Number(input.quantity);
-      if (!Number.isInteger(qty) || qty < 1 || qty > lineQty) throw new Error("SWAP_BAD_QUANTITY");
-
-      // Pieces already handed back through a normal exchange or return are in the shop, not
-      // with the customer, so they cannot be swapped again from here.
-      const sameAsLine = (it: any) =>
-        Number(it?.productId ?? it?.product_id) === oldProductId &&
-        sameText(it?.size, line.size) &&
-        sameText(it?.color, line.color);
-      let alreadyBack = 0;
-      for (const ev of Array.isArray(order.exchangeHistory) ? order.exchangeHistory : []) {
-        for (const ri of Array.isArray((ev as any)?.returnedItems) ? (ev as any).returnedItems : []) {
-          if (sameAsLine(ri)) alreadyBack += Math.max(0, Number(ri.quantity) || 0);
-        }
-      }
-      for (const ev of Array.isArray(order.returnHistory) ? order.returnHistory : []) {
-        for (const ri of Array.isArray((ev as any)?.items) ? (ev as any).items : []) {
-          if (sameAsLine(ri)) alreadyBack += Math.max(0, Number(ri.quantity) || 0);
-        }
-      }
-      if (qty > Math.max(0, lineQty - alreadyBack)) throw new Error("SWAP_ITEM_RETURNED");
-
-      // The new pieces — the same piece asked twice becomes one entry with both quantities.
-      type Want = { productId: number; size: string; color: string; quantity: number };
-      const wants: Want[] = [];
-      for (const r of Array.isArray(input.replacements) ? input.replacements : []) {
-        const w: Want = {
-          productId: Number(r.productId),
-          size: r.size ? String(r.size) : "",
-          color: r.color ? String(r.color) : "",
-          quantity: Number(r.quantity ?? 1),
+      const ids = input.swaps.flatMap((s) => [s.expected, ...s.replacements]).map((piece) => Number(piece.productId));
+      let set: Record<string, unknown> = {};
+      await this.moveStock(tx, ids, (sheets, rows) => {
+        const product = (id: number) => {
+          const row = rows.get(id), sheet = sheets.get(id);
+          return row && sheet ? { name: row.name, barcode: (row as any).barcode, price: row.price, discountPrice: row.discountPrice, sheet } : undefined;
         };
-        if (!Number.isInteger(w.quantity) || w.quantity < 1) throw new Error("SWAP_BAD_QUANTITY");
-        if (w.productId === oldProductId && sameText(w.size, line.size) && sameText(w.color, line.color)) {
-          throw new Error("SWAP_SAME_ITEM");
-        }
-        const twin = wants.find((x) => x.productId === w.productId && x.size === w.size && x.color === w.color);
-        if (twin) twin.quantity += w.quantity;
-        else wants.push(w);
-      }
-      if (wants.length === 0) throw new Error("SWAP_NO_REPLACEMENT");
-
-      // Lock the products in id order (same order everywhere, so no deadlocks).
-      type Stock = { row: Product; colorVariants: any[]; sizeInventory: Record<string, number>; stockQuantity: number; touchedSizes: boolean };
-      const stock = new Map<number, Stock>();
-      const ids = Array.from(new Set([oldProductId, ...wants.map((w) => w.productId)])).sort((a, b) => a - b);
-      for (const pid of ids) {
-        if (!Number.isInteger(pid) || pid <= 0) continue;
-        const [row] = await tx.select().from(products).where(eq(products.id, pid)).for("update");
-        if (!row) continue;
-        stock.set(pid, {
-          row,
-          colorVariants: (((row as any).colorVariants || []) as any[]).map((cv) => ({ ...cv, sizeInventory: { ...(cv?.sizeInventory || {}) } })),
-          sizeInventory: { ...(((row as any).sizeInventory || {}) as Record<string, number>) },
-          stockQuantity: Number(row.stockQuantity) || 0,
-          touchedSizes: false,
-        });
-      }
-
-      // Every new piece must be a real colour/size of a product that still exists.
-      for (const w of wants) {
-        const target = stock.get(w.productId);
-        if (!target) throw new Error("SWAP_PRODUCT_NOT_FOUND");
-        if (target.colorVariants.length > 0) {
-          const cv = target.colorVariants.find((v) => v.name === w.color);
-          if (!cv) throw new Error("SWAP_COLOR_REQUIRED");
-          const sizes = new Set<string>([...(Array.isArray(cv.sizes) ? cv.sizes : []), ...Object.keys(cv.sizeInventory || {})]);
-          if (sizes.size > 0 && !sizes.has(w.size)) throw new Error("SWAP_SIZE_REQUIRED");
-        } else {
-          const sizes = new Set<string>([
-            ...(Array.isArray((target.row as any).sizes) ? ((target.row as any).sizes as string[]) : []),
-            ...Object.keys(target.sizeInventory),
-          ]);
-          if (sizes.size > 0 && !sizes.has(w.size)) throw new Error("SWAP_SIZE_REQUIRED");
-        }
-      }
-
-      // 1) The returned piece(s) come back into stock (skipped if the product was deleted since).
-      const source = stock.get(oldProductId);
-      if (source) {
-        const oldSize = line.size ? String(line.size) : "";
-        const oldColor = line.color ? String(line.color) : "";
-        if (source.colorVariants.length > 0 && oldColor) {
-          const cv = source.colorVariants.find((v) => v.name === oldColor);
-          if (cv && oldSize) cv.sizeInventory[oldSize] = Math.max(0, Number(cv.sizeInventory[oldSize]) || 0) + qty;
-        } else if (oldSize && source.sizeInventory[oldSize] !== undefined) {
-          source.sizeInventory[oldSize] = Math.max(0, Number(source.sizeInventory[oldSize]) || 0) + qty;
-          source.touchedSizes = true;
-        } else {
-          source.stockQuantity += qty;
-        }
-      }
-
-      // 2) Every new piece goes out of stock — the whole swap is refused when any is short.
-      for (const w of wants) {
-        const target = stock.get(w.productId)!;
-        const label = [target.row.name, w.size, w.color].filter(Boolean).join(" · ");
-        const short = (avail: number) => new Error(`STOCK_ERROR:${Math.max(0, avail)}|${label}`);
-        if (target.colorVariants.length > 0) {
-          const cv = target.colorVariants.find((v) => v.name === w.color)!;
-          if (w.size) {
-            const avail = Number(cv.sizeInventory[w.size]) || 0;
-            if (avail < w.quantity) throw short(avail);
-            cv.sizeInventory[w.size] = avail - w.quantity;
-          } else {
-            const avail = sumInv(cv.sizeInventory);
-            if (avail < w.quantity) throw short(avail);
-          }
-        } else if (w.size) {
-          const avail = Number(target.sizeInventory[w.size]) || 0;
-          if (avail < w.quantity) throw short(avail);
-          target.sizeInventory[w.size] = avail - w.quantity;
-          target.touchedSizes = true;
-        } else {
-          if (target.stockQuantity < w.quantity) throw short(target.stockQuantity);
-          target.stockQuantity -= w.quantity;
-        }
-      }
-
-      for (const [pid, st] of Array.from(stock.entries())) {
-        if (st.colorVariants.length > 0) {
-          const merged: Record<string, number> = {};
-          st.colorVariants.forEach((cv) => {
-            Object.entries(cv.sizeInventory || {}).forEach(([sz, q]) => {
-              merged[sz] = (merged[sz] || 0) + (Number(q) || 0);
-            });
-          });
-          // Always write the full picture (even at 0) so stale JSON can't resurrect a sold piece.
-          await tx.update(products)
-            .set({ colorVariants: st.colorVariants, sizeInventory: merged, stockQuantity: sumInv(merged) } as any)
-            .where(eq(products.id, pid));
-        } else if (st.touchedSizes) {
-          await tx.update(products)
-            .set({ sizeInventory: st.sizeInventory, stockQuantity: sumInv(st.sizeInventory) } as any)
-            .where(eq(products.id, pid));
-        } else {
-          await tx.update(products).set({ stockQuantity: Math.max(0, st.stockQuantity) }).where(eq(products.id, pid));
-        }
-      }
-
-      // 3) Prices, in agorot so nothing is lost to rounding. Another size/colour of the same
-      //    model keeps the price it was sold at; another model takes its own current price.
-      const oldPrice = parseFloat(line.price) || 0;
-      const oldUnitC = Math.round(oldPrice * 100);
-      const returnedC = oldUnitC * qty;
-      const unitC = wants.map((w) => {
-        if (w.productId === oldProductId) return oldUnitC;
-        const row = stock.get(w.productId)!.row;
-        return Math.round((parseFloat((row.discountPrice as string | null) || row.price) || 0) * 100);
+        set = planSwap(order, input.swaps, product, { at: new Date().toISOString(), paidBy: input.paidBy, ...actor }).set;
       });
-      if (input.keepTotal) {
-        // "No difference": share the returned value out over the new pieces in proportion
-        // to their prices, so the invoice total stays exactly as it was.
-        const baseC = wants.reduce((s, w, i) => s + unitC[i] * w.quantity, 0);
-        const pieces = wants.reduce((s, w) => s + w.quantity, 0);
-        for (let i = 0; i < wants.length; i++) {
-          unitC[i] = baseC > 0 ? Math.floor((unitC[i] * returnedC) / baseC) : Math.floor(returnedC / pieces);
-        }
-        let rest = returnedC - wants.reduce((s, w, i) => s + unitC[i] * w.quantity, 0);
-        // Hand the leftover agorot to the lines that can take them whole (single pieces first).
-        const order_ = wants.map((_, i) => i).sort((a, b) => wants[a].quantity - wants[b].quantity);
-        for (const i of order_) {
-          if (rest <= 0) break;
-          const add = Math.floor(rest / wants[i].quantity);
-          unitC[i] += add;
-          rest -= add * wants[i].quantity;
-        }
-      }
-      const newLines: any[] = wants.map((w, i) => {
-        const row = stock.get(w.productId)!.row;
-        return {
-          productId: w.productId,
-          name: row.name,
-          barcode: (row as any).barcode || null,
-          quantity: w.quantity,
-          price: (unitC[i] / 100).toFixed(2),
-          ...(w.size ? { size: w.size } : {}),
-          ...(w.color ? { color: w.color } : {}),
-        };
-      });
-      const newC = wants.reduce((s, w, i) => s + unitC[i] * w.quantity, 0);
-      const diff = (newC - returnedC) / 100;
-
-      // 4) The invoice lines: the returned piece(s) leave, the new ones take their place.
-      if (qty === lineQty) {
-        items.splice(input.itemIndex, 1, ...newLines);
-      } else {
-        items[input.itemIndex] = { ...line, quantity: lineQty - qty };
-        items.splice(input.itemIndex + 1, 0, ...newLines);
-      }
-      // A new piece the invoice already has at that same price is kept as one line.
-      for (const nl of newLines) {
-        const twin = items.findIndex(
-          (it) =>
-            it !== nl &&
-            !newLines.includes(it) &&
-            Number(it?.productId ?? it?.product_id) === nl.productId &&
-            sameText(it?.size, nl.size) &&
-            sameText(it?.color, nl.color) &&
-            Math.abs((parseFloat(it?.price) || 0) - parseFloat(nl.price)) < 0.005,
-        );
-        if (twin >= 0) {
-          items[twin] = { ...items[twin], quantity: (Number(items[twin].quantity) || 0) + nl.quantity };
-          items.splice(items.indexOf(nl), 1);
-        }
-      }
-
-      // 5) Totals move by the price difference only, so any discount on the invoice stays as it was.
-      //    (A delivery's money is with the courier: it moves the way the invoice is paid.)
-      const paidBy = isDeliverySale(order) || diff === 0 ? undefined : input.paidBy;
-      const set: Record<string, unknown> = { items, ...movedTotals(order, newC - returnedC, paidBy) };
-      if (order.subtotalAmount != null) {
-        set.subtotalAmount = Math.max(0, (parseFloat(order.subtotalAmount) || 0) + diff).toFixed(2);
-      }
-
-      const toItems = newLines.map((nl) => ({
-        productId: nl.productId,
-        name: nl.name,
-        size: nl.size || undefined,
-        color: nl.color || undefined,
-        price: nl.price,
-        quantity: nl.quantity,
-      }));
-      set.swapHistory = [
-        ...(Array.isArray(order.swapHistory) ? order.swapHistory : []),
-        {
-          swappedAt: new Date().toISOString(),
-          quantity: qty,
-          from: {
-            productId: oldProductId,
-            name: line.name ? String(line.name) : undefined,
-            size: line.size ? String(line.size) : undefined,
-            color: line.color ? String(line.color) : undefined,
-            price: oldPrice.toFixed(2),
-          },
-          // First new piece (kept for older screens) and the full list of new pieces.
-          to: toItems[0],
-          toItems,
-          priceDifference: diff.toFixed(2),
-          ...(paidBy ? { paidBy } : {}),
-          byUserId: actor.id,
-          byName: actor.name,
-          byRole: actor.role,
-        },
-      ];
-
       const [updated] = await tx.update(posOrders).set(set as any).where(eq(posOrders.id, orderId)).returning();
       return updated;
     });
@@ -1933,17 +1652,17 @@ export class DatabaseStorage implements IStorage {
   }
 
   /** Locks these products (in the same order everywhere), lets `change` move their stock, and writes it. */
-  private async moveStock(tx: any, productIds: number[], change: (sheets: Map<number, StockSheet>, names: Map<number, string>) => void): Promise<void> {
-    const sheets = new Map<number, StockSheet>(), names = new Map<number, string>();
+  private async moveStock(tx: any, productIds: number[], change: (sheets: Map<number, StockSheet>, rows: Map<number, Product>) => void): Promise<void> {
+    const sheets = new Map<number, StockSheet>(), rows = new Map<number, Product>();
     for (const id of Array.from(new Set(productIds)).sort((a, b) => a - b)) {
       if (!Number.isInteger(id) || id <= 0) continue;
       const [row] = await tx.select().from(products).where(eq(products.id, id)).for("update");
       if (!row) continue;
       sheets.set(id, stockSheet(row));
-      names.set(id, row.name);
+      rows.set(id, row);
     }
     const before = new Map(Array.from(sheets, ([id, sheet]) => [id, JSON.stringify(sheet)] as const));
-    change(sheets, names);
+    change(sheets, rows);
     for (const [id, sheet] of Array.from(sheets)) {
       if (JSON.stringify(sheet) !== before.get(id)) await tx.update(products).set(stockFields(sheet) as any).where(eq(products.id, id));
     }

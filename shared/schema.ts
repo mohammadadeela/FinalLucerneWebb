@@ -3,6 +3,7 @@ import { relations } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import type { PieceReturn } from "./posReturn";
+import type { SwapEvent } from "./posSwap";
 
 export const users = pgTable("users", {
   id: serial("id").primaryKey(),
@@ -362,21 +363,8 @@ export const posOrders = pgTable("pos_orders", {
   // another size, colour or model before or after the courier went out). The invoice lines
   // themselves are changed, so there is no separate exchange invoice. Kept apart from
   // exchangeHistory, whose returned items are taken off this invoice in the reports.
-  swapHistory: jsonb("swap_history").$type<Array<{
-    swappedAt: string;
-    quantity: number;
-    from: { productId: number; name?: string; size?: string; color?: string; price?: string };
-    // First new piece (older entries only have this one).
-    to: { productId: number; name?: string; size?: string; color?: string; price?: string };
-    // Every new piece — one piece can be swapped for two or three.
-    toItems?: Array<{ productId: number; name?: string; size?: string; color?: string; price?: string; quantity: number }>;
-    priceDifference: string;
-    /** How the difference was paid or given back, when the till was told. */
-    paidBy?: "cash" | "card";
-    byUserId?: number;
-    byName?: string;
-    byRole?: string;
-  }>>().default([]),
+  // What each one holds is in posSwap.ts.
+  swapHistory: jsonb("swap_history").$type<SwapEvent[]>().default([]),
   // Set when everything on the invoice came back (a delivery nobody took, or a sale returned whole).
   // It stays in the list, marked, and counts in no figure (rules: shared/posReturn.ts).
   cancelledAt: timestamp("cancelled_at"),

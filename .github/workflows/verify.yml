@@ -65,6 +65,10 @@ jobs:
         run: node_modules/.bin/tsx script/test-order-money.ts
       - name: What comes back to the till (stock, invoice, reports)
         run: node_modules/.bin/tsx script/test-pos-return.ts
+      - name: Pieces of an invoice swapped for others, one or several at once
+        run: node_modules/.bin/tsx script/test-pos-swap.ts
+      - name: Scanned codes
+        run: node_modules/.bin/tsx script/test-find-barcode.ts
       - name: A product's page saved while the shop goes on selling
         run: node_modules/.bin/tsx script/test-stock-edit.ts
       - name: The capital of every category and subcategory

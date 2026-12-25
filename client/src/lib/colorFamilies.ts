@@ -454,6 +454,13 @@ export function translateColorName(colorName: string, targetLang: "ar" | "en"): 
   return colorName;
 }
 
+/** A piece's colour as the till shows it: in Arabic the shop's own word stays, in English it is translated. */
+export function pieceColour(colorName: string | null | undefined, ar: boolean): string {
+  const name = String(colorName || "").trim();
+  if (!name || (ar && /[\u0600-\u06ff]/.test(name))) return name;
+  return translateColorName(name, ar ? "ar" : "en");
+}
+
 /** Whether a colour of a product is already this one of the palette, in either language. */
 export const isColorNamed = (name: string, member: ColorMember): boolean => {
   const key = normalizeKey(name);

@@ -31,6 +31,7 @@ import { detectIntent } from "./chatbot/intentDetector";
 import { extractEntities } from "./chatbot/entityExtractor";
 import { buildResponse, orderStatusReply } from "./chatbot/responses";
 import { shopFacts } from "./chatbot/knowledge";
+import type { SwapRequest } from "@shared/posSwap";
 import { askLucy, lucyWithoutAI, type LucyAnswer, type LucyRequest } from "./chatbot/assistant";
 import { shopData, warmLucy } from "./chatbot/data";
 import { protectForShopper } from "./mediaProtect";
@@ -4387,20 +4388,19 @@ export async function registerRoutes(
         size: z.string().max(60).nullable().optional(),
         color: z.string().max(120).nullable().optional(),
       });
-      // One piece (or several of the same line) for one or more new pieces.
       const piece = variant.extend({ quantity: z.number().int().min(1).max(50).optional() });
-      const body = z.object({
+      // One piece of the invoice, and the piece or pieces taken for it (none for one of several: two pairs for one dearer pair).
+      const swap = z.object({
         itemIndex: z.number().int().min(0),
         expected: variant,
         quantity: z.number().int().min(1),
-        replacements: z.array(piece).min(1).max(10).optional(),
-        keepTotal: z.boolean().optional(),
-        paidBy: z.enum(["cash", "card"]).optional(),
-        // Older screens sent one piece and "keepOldPrice".
-        replacement: variant.optional(),
-        keepOldPrice: z.boolean().optional(),
-        override: z.boolean().optional(),
-      }).parse(req.body);
+        replacements: z.array(piece).max(10).default([]),
+      });
+      const body = z.union([
+        z.object({ swaps: z.array(swap).min(1).max(40), paidBy: z.enum(["cash", "card"]).optional() }),
+        // A till that is still open on the page of before sends one swap by itself.
+        swap.extend({ paidBy: z.enum(["cash", "card"]).optional() }).transform(({ paidBy, ...one }) => ({ swaps: [one], paidBy })),
+      ]).parse(req.body);
 
       if (!isAdmin) {
         const order: any = await storage.getPosOrderById(id);
@@ -4415,22 +4415,7 @@ export async function registerRoutes(
           return res.status(409).json({ message: "exchange_window_expired" });
         }
       }
-      const replacements = body.replacements ?? (body.replacement ? [{ ...body.replacement, quantity: body.quantity }] : []);
-      if (replacements.length === 0) return res.status(400).json({ message: "swap_invalid_request" });
-
-      await storage.swapPosOrderItem(
-        id,
-        {
-          itemIndex: body.itemIndex,
-          expected: body.expected,
-          quantity: body.quantity,
-          replacements,
-          // The price difference is always charged or given back (no "no difference" option).
-          keepTotal: false,
-          paidBy: body.paidBy,
-        },
-        getPosSeller(req.user as any),
-      );
+      await storage.swapPosOrderItems(id, { swaps: body.swaps as SwapRequest[], paidBy: body.paidBy }, getPosSeller(req.user as any));
       // Same enriched shape the invoice list uses (transfer flag, inferred exchange history).
       const order = await storage.getPosOrderById(id);
       res.json(order);

@@ -148,8 +148,9 @@ export function daySummary(orders: any[], waiting: WaitingSale[] = [], now = new
     if (isPosCancelled(order)) continue;
     for (const swap of Array.isArray(order.swapHistory) ? order.swapHistory : []) {
       if (dayOf(swap?.swappedAt) !== day || !inScope(Number(swap.from?.productId) || 0)) continue;
-      const to = Array.isArray(swap.toItems) && swap.toItems.length ? swap.toItems : [swap.to];
-      sum.swapped.push({ number, from: pieceText(swap.from), to: to.map((it: any) => `${Number(it?.quantity) > 1 ? `${it.quantity}× ` : ""}${pieceText(it)}`).join(" + "), difference: parseFloat(swap.priceDifference) || 0 });
+      // Of several pieces swapped together, one may have nothing in its place.
+      const to = Array.isArray(swap.toItems) && swap.toItems.length ? swap.toItems : [swap.to].filter(Boolean);
+      sum.swapped.push({ number, from: `${Number(swap.quantity) > 1 ? `${swap.quantity}× ` : ""}${pieceText(swap.from)}`, to: to.map((it: any) => `${Number(it?.quantity) > 1 ? `${it.quantity}× ` : ""}${pieceText(it)}`).join(" + ") || "—", difference: parseFloat(swap.priceDifference) || 0 });
     }
   }
   const cash = sum.cashOnly.cash + sum.split.cash, card = sum.cardOnly.card + sum.split.card;

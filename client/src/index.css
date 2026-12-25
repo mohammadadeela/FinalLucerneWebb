@@ -543,3 +543,10 @@ html:not(.admin-theme) video:not([controls])::-webkit-media-controls-enclosure {
 .backdrop-runs-on {
   bottom: -12rem;
 }
+
+/* The till's camera: the line that goes over the barcode */
+.scan-line { animation: scan-line 2.2s ease-in-out infinite; }
+@keyframes scan-line {
+  0%, 100% { transform: translateY(-3.6rem); }
+  50% { transform: translateY(3.6rem); }
+}

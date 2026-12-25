@@ -65,6 +65,10 @@ import {
   Trash2,
   Keyboard,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  LayoutGrid,
+  Menu,
   Delete,
   Footprints,
   Layers,
@@ -90,11 +94,17 @@ import { applyPendingToProducts, enqueueSale, loadProductsSnapshot, newClientRef
 import ConnectionBanner from "@/components/ConnectionBanner";
 import OfflineSyncPanel from "@/components/pos/OfflineSyncPanel";
 import InvoiceSwapDialog from "@/components/pos/InvoiceSwapDialog";
+import { SwapTick, SwapTickAll, SwapTicked } from "@/components/pos/SwapTicks";
 import { DeliveryPickList, PieceReturnDialog, PieceReturnNote } from "@/components/pos/PieceReturn";
 import { MoneyDone, PayWindow, type Done, type Payment, type PayMethod } from "@/components/pos/PayWindow";
-import { pieceCount } from "@/lib/counted";
+import { pieceColour } from "@/lib/colorFamilies";
+import { counted, pieceCount } from "@/lib/counted";
+import { isMobileOS, isPhone } from "@/lib/device";
+import { findByBarcode } from "@/lib/findByBarcode";
+import { ScanButton } from "@/components/pos/BarcodeCamera";
 import { normalizeArabicDigits } from "@/lib/digits";
-import { hasExchangeInvoice, standingReturns } from "@shared/posReturn";
+import { hasExchangeInvoice, invoiceLines, standingReturns } from "@shared/posReturn";
+import { swapsTogether } from "@shared/posSwap";
 import {
   invoiceDiscount as getPosOrderDiscount, invoiceSubtotal as getPosOrderStoredSubtotal, invoiceTotal as getPosOrderTotal,
   isDeliverySale, isExchangeInvoice, isPosCancelled, posSale, type PosSale,
@@ -326,7 +336,7 @@ function ExchangeHistoryProductCard({
         </p>
         {(item.size || item.color) && (
           <p className="mt-0.5 truncate text-[8px] text-muted-foreground">
-            {[item.size, item.color].filter(Boolean).join(" · ")}
+            {[item.size, pieceColour(item.color, ar)].filter(Boolean).join(" · ")}
           </p>
         )}
       </div>
@@ -1764,10 +1774,10 @@ function PosInvoicesColumn({
                       <span
                         className="flex items-center gap-0.5 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300"
                         data-testid={`badge-swapped-${testIdPrefix}-${order.id}`}
-                        title={ar ? "تم تبديل قطعة داخل هذه الفاتورة" : "A piece was swapped on this invoice"}
+                        title={ar ? "تم تبديل قطع داخل هذه الفاتورة" : "Pieces were swapped on this invoice"}
                       >
                         <ArrowLeftRight className="w-2.5 h-2.5" />
-                        {ar ? "تم تبديل قطعة" : "Piece swapped"}
+                        {ar ? "فيها تبديل" : "Swapped"}
                       </span>
                     )}
                     {isTransferred && (
@@ -1907,6 +1917,7 @@ export default function POS() {
   const { toast } = useToast();
   const qc = useQueryClient();
   const ar = language === "ar";
+  const colourName = (name?: string | null) => pieceColour(name, ar);
   const { data: siteSettings } = useSiteSettings();
   const { data: currentUser } = useAuth();
   const isEmployee = currentUser?.role === "employee";
@@ -1965,10 +1976,17 @@ export default function POS() {
   const [completedOrder, setCompletedOrder] = useState<CompletedOrder | null>(
     null,
   );
-  const [autoPrint, setAutoPrint] = useState(true);
+  // A phone has no printer beside it, and its print window would open over every sale.
+  const [autoPrint, setAutoPrint] = useState(() => !isPhone());
 
-  /* On-screen touch keyboard */
+  /* On a phone the products fill the screen and the invoice opens over them; the rest of the buttons are one tap away */
+  const [mobileOS] = useState(isMobileOS);
+  const [phoneSide, setPhoneSide] = useState<"products" | "invoice">("products");
+  const [toolsOpen, setToolsOpen] = useState(false);
+
+  /* On-screen touch keyboard (a phone or a tablet brings its own) */
   const [oskEnabled, setOskEnabled] = useState(() => {
+    if (mobileOS) return false;
     try {
       const stored = localStorage.getItem("pos_osk_enabled");
       return stored === null ? true : stored === "1";
@@ -2027,11 +2045,23 @@ export default function POS() {
   /* Delivery invoices — swap a piece directly on the invoice (admin only).
      The dialog reads scanned barcodes itself, so the POS scanner capture
      below stands down while it is open (swapOpenRef). */
-  const [swapTarget, setSwapTarget] = useState<{ order: any; itemIndex: number; override?: boolean } | null>(null);
+  const [swapTarget, setSwapTarget] = useState<{ order: any; itemIndexes: number[]; override?: boolean } | null>(null);
+  // Pieces of an invoice ticked to be swapped together (the places of its lines). Another invoice, or a
+  // swap made on this one, starts with none.
+  const [ticks, setTicks] = useState<{ invoice: string; lines: number[] }>({ invoice: "", lines: [] });
+  const tickKey = (order: any) => `${order?.id}|${(order?.swapHistory ?? order?.swap_history ?? []).length}`;
+  const tickedOn = (order: any) => (order && ticks.invoice === tickKey(order) ? ticks.lines : []);
+  const setTicked = (order: any, lines: number[]) => setTicks({ invoice: tickKey(order), lines });
+  const tickPiece = (order: any, line: number) => setTicked(order, tickedOn(order).includes(line) ? tickedOn(order).filter((i) => i !== line) : [...tickedOn(order), line]);
   // How many swaps the invoice had when the exchange window opened it: the ones after are this visit's.
   const [exchangeSwapBase, setExchangeSwapBase] = useState(0);
+  const closeInvoice = () => {
+    setExpandedOrder(null);
+    setTicks({ invoice: "", lines: [] });
+  };
   const closeExchange = () => {
     setExchangeMode(false);
+    setTicks({ invoice: "", lines: [] });
     setExchangeOrder(null);
     setExchangeSearch("");
     setExchangeOverride(false);
@@ -2059,6 +2089,7 @@ export default function POS() {
 
   /* Refs */
   const barcodeRef = useRef<HTMLInputElement>(null);
+  const closeCamera = useRef<() => void>(() => {});
   const exchangeSearchRef = useRef<HTMLInputElement>(null);
   const returnSearchRef = useRef<HTMLInputElement>(null);
   // The invoice's number, for a return or an exchange: the search waiting to start, how the keys come in
@@ -2314,8 +2345,13 @@ export default function POS() {
   );
 
   // The pieces swapped on an invoice (shown on the invoice and in the exchange window).
+  /** The lines of a delivery's invoice that can be swapped from the invoice itself (by the admin). */
+  const swappableLines = (order: any): number[] =>
+    isAdmin && isDeliverySale(order) && !isPosCancelled(order) && Number.isInteger(Number(order?.id)) ? invoiceLines(order).filter((l) => l.out > 0).map((l) => l.index) : [];
+
   const renderSwapHistory = (history: any, margin: string, testId: string) => {
-    if (!Array.isArray(history) || history.length === 0) return null;
+    const groups = swapsTogether<any>(history);
+    if (groups.length === 0) return null;
     return (
       <div className={`${margin} rounded-xl border border-blue-200 bg-blue-50/50 dark:bg-blue-950/15 p-2.5`} data-testid={testId}>
         <div className="flex items-center justify-between gap-2 mb-2">
@@ -2325,25 +2361,19 @@ export default function POS() {
               {ar ? "تبديل داخل هذه الفاتورة" : "Swapped on this invoice"}
             </p>
           </div>
-          {history.length > 1 && (
+          {groups.length > 1 && (
             <span className="rounded-full bg-blue-100 dark:bg-blue-900/40 px-2 py-0.5 text-[9px] font-bold text-blue-800 dark:text-blue-100">
-              {history.length} {ar ? "عمليات" : "swaps"}
+              {ar ? counted(groups.length, "عملية", "عمليتين", "عمليات") : `${groups.length} swaps`}
             </span>
           )}
         </div>
         <div className="space-y-2">
-          {history.map((event: any, eventIndex: number) => {
-            const swapDiff = parseFloat(event?.priceDifference || 0) || 0;
-            const fromItem: ExchangeDisplayItem = getExchangeDisplayItem({ ...(event?.from || {}), quantity: event?.quantity });
-            // One piece can be swapped for several — older entries only carry "to".
-            const toItems: ExchangeDisplayItem[] = (
-              Array.isArray(event?.toItems) && event.toItems.length
-                ? event.toItems
-                : [{ ...(event?.to || {}), quantity: event?.quantity }]
-            ).map((it: any) => getExchangeDisplayItem(it));
+          {groups.map((events, groupIndex) => {
+            const event = events[0];
+            const swapDiff = events.reduce((sum, e) => sum + (parseFloat(e?.priceDifference || 0) || 0), 0);
             return (
-              <div key={eventIndex} className="rounded-xl border border-blue-200 bg-background p-2">
-                <div className="flex items-center justify-between gap-2 mb-2">
+              <div key={groupIndex} className="space-y-2 rounded-xl border border-blue-200 bg-background p-2">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-[9px] text-muted-foreground min-w-0 truncate">
                     {event?.swappedAt && (
                       <span className="ltr-num">{format(new Date(event.swappedAt), "yyyy-MM-dd · hh:mm a")}</span>
@@ -2366,17 +2396,24 @@ export default function POS() {
                     ) : ar ? "لا يوجد فرق في السعر" : "No price difference"}
                   </span>
                 </div>
-                <div className="grid grid-cols-[minmax(0,1fr)_24px_minmax(0,1fr)] gap-1.5 items-center">
-                  <ExchangeHistoryProductCard item={fromItem} tone="returned" ar={ar} />
-                  <div className="flex items-center justify-center text-blue-600 dark:text-blue-300">
-                    <ArrowLeftRight className="w-4 h-4" />
-                  </div>
-                  <div className="space-y-1.5 min-w-0">
-                    {toItems.map((toItem, toIndex) => (
-                      <ExchangeHistoryProductCard key={toIndex} item={toItem} tone="new" ar={ar} />
-                    ))}
-                  </div>
-                </div>
+                {events.map((e, eventIndex) => {
+                  // One piece can be swapped for several — older entries only carry "to" — or for none, when others paid for it.
+                  const toItems: ExchangeDisplayItem[] = (e?.toItems?.length ? e.toItems : e?.to ? [{ ...e.to, quantity: e?.quantity }] : []).map((it: any) => getExchangeDisplayItem(it));
+                  return (
+                    <div key={eventIndex} className="grid grid-cols-[minmax(0,1fr)_24px_minmax(0,1fr)] gap-1.5 items-center">
+                      <ExchangeHistoryProductCard item={getExchangeDisplayItem({ ...(e?.from || {}), quantity: e?.quantity })} tone="returned" ar={ar} />
+                      <div className="flex items-center justify-center text-blue-600 dark:text-blue-300">
+                        <ArrowLeftRight className="w-4 h-4" />
+                      </div>
+                      <div className="space-y-1.5 min-w-0">
+                        {toItems.map((toItem, toIndex) => (
+                          <ExchangeHistoryProductCard key={toIndex} item={toItem} tone="new" ar={ar} />
+                        ))}
+                        {toItems.length === 0 && <p className="px-2 text-[11px] font-semibold text-muted-foreground">{ar ? "بدون بديل" : "Nothing instead"}</p>}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             );
           })}
@@ -2870,7 +2907,7 @@ export default function POS() {
       // Best-effort real browser fullscreen — silently ignored if the
       // browser/embedding context blocks it (e.g. some iframes).
       if (next) {
-        document.documentElement.requestFullscreen?.().catch(() => {});
+        if (!mobileOS) document.documentElement.requestFullscreen?.().catch(() => {});
         moveCustomerDisplayToSecondScreen();
       } else if (document.fullscreenElement) {
         document.exitFullscreen?.().catch(() => {});
@@ -2884,7 +2921,8 @@ export default function POS() {
   // gesture, so if the immediate attempt is blocked we quietly retry on
   // the cashier's very first click/keypress anywhere on the page.
   useEffect(() => {
-    if (!posFullscreen) return;
+    // On a phone the page already fills the screen; the browser's own full screen would only be in the way.
+    if (!posFullscreen || mobileOS) return;
     const tryFullscreen = () => {
       if (!document.fullscreenElement) {
         document.documentElement.requestFullscreen?.().catch(() => {});
@@ -3136,6 +3174,7 @@ export default function POS() {
 
   /* ── Broadcast cart to customer screen (deferred so UI stays snappy) ── */
   // After a sale her screen shows the thanks and her change; the empty invoice behind it must not wipe that.
+  const cartPieces = cart.reduce((n, i) => n + i.quantity, 0);
   const justSold = useRef(false);
   useEffect(() => {
     if (cart.length > 0) justSold.current = false;
@@ -3517,21 +3556,8 @@ export default function POS() {
         return;
       }
       // Search cached products list by barcode — instant, no network round-trip.
-      // Checks the product's main barcode first, then falls back to each
-      // color's own barcode, so scanning a color-specific tag opens that
-      // exact color on POS instead of defaulting to the first one.
-      let matchedColor: string | undefined;
-      const found = products.find((p) => {
-        if (((p as any).barcode ?? "").toLowerCase() === code) return true;
-        const cv = ((p as any).colorVariants as ColorVariant[] | undefined)?.find(
-          (c) => (c.barcode ?? "").toLowerCase() === code,
-        );
-        if (cv) {
-          matchedColor = cv.name;
-          return true;
-        }
-        return false;
-      });
+      // A color's own barcode opens that exact color instead of the first one.
+      const found = findByBarcode(products, rawCode);
       // Typed by hand (not scanned): no barcode matched, so try it as the product number
       // ("245", "#245", "رقم المنتج 245"). A barcode always wins over a product number.
       const typedId = !found && allowProductNumber ? typedProductNumber(rawCode) : null;
@@ -3544,7 +3570,7 @@ export default function POS() {
         });
         return;
       }
-      openPicker((found || byNumber)!, matchedColor);
+      openPicker((found?.product || byNumber)!, found?.color);
     },
     [products, productsPending, productsFailed, ar, toast, openPicker],
   );
@@ -3554,6 +3580,14 @@ export default function POS() {
     waitingCode.current = null;
     processBarcode(waiting.code, waiting.byNumber);
   }, [products, processBarcode]);
+
+  /** What the phone's camera read: the piece's sizes open over it. */
+  const cameraCode = (code: string) => {
+    if (products.length === 0 && (productsPending || productsFailed)) return "wait" as const;
+    const hit = findByBarcode(products, code);
+    if (hit) openPicker(hit.product, hit.color);
+    return !!hit;
+  };
 
   const handleBarcodeEnter = useCallback(
     (e: React.KeyboardEvent) => {
@@ -4087,6 +4121,7 @@ ${noteHtml}
         sellerRole: getPosOrderSellerRole(order) || currentUser?.role || undefined,
       };
       setCompletedOrder(finished);
+      setPhoneSide("products");
       /* Broadcast completion to customer screen */
       try {
         const completedPayload = {
@@ -4345,6 +4380,8 @@ ${noteHtml}
         toast({ title: ar ? `الفاتورة #${order.id} رجعت` : `Invoice #${order.id} came back`, description: ar ? "كل قطعها رجعت للمحل، فما في إشي يتبدّل منها." : "All its pieces came back to the shop, so there is nothing to exchange.", variant: "destructive" });
         return;
       }
+      // The invoice was asked for (not found while she still types its number): the keyboard makes way for its pieces.
+      if (!quiet) exchangeSearchRef.current?.blur();
       setExchangeOrder(order);
       setExchangeSwapBase(Array.isArray(order.swapHistory ?? order.swap_history) ? (order.swapHistory ?? order.swap_history).length : 0);
       setExchangeOverride(false);
@@ -4685,6 +4722,19 @@ ${noteHtml}
     [returnMode, posOrders],
   );
 
+  /* The buttons of a phone's sheet (from tablets up they are in a row over the till). */
+  const plainTool = "border-border bg-card text-foreground";
+  const phoneTools = [
+    { label: posFullscreen ? (ar ? "قائمة الإدارة" : "Admin menu") : ar ? "ملء الشاشة" : "Fullscreen", icon: posFullscreen ? Menu : Maximize2, onClick: toggleFullscreen, look: plainTool, stays: false, testId: "button-phone-menu" },
+    ...(!isEmployee
+      ? [{ label: ar ? "مرتجعات" : "Returns", icon: Undo2, onClick: () => setReturnMode(true), look: "border-orange-200 bg-orange-50 text-orange-700 dark:border-orange-800 dark:bg-orange-950/20", stays: false, testId: "button-return-mode-phone" }]
+      : []),
+    { label: autoPrint ? (ar ? "طباعة تلقائية ✓" : "Auto-print ✓") : ar ? "طباعة يدوية" : "Manual print", icon: Printer, onClick: () => setAutoPrint((v) => !v), look: autoPrint ? "border-foreground bg-foreground text-background" : plainTool, stays: true, testId: "button-auto-print-phone" },
+    ...(reportsPageEnabled
+      ? [{ label: activeTab === "dashboard" ? (ar ? "نقطة البيع" : "POS") : ar ? "الإحصائيات" : "Dashboard", icon: activeTab === "dashboard" ? ShoppingCart : BarChart3, onClick: () => setActiveTab((t) => (t === "pos" ? "dashboard" : "pos")), look: plainTool, stays: false, testId: "button-toggle-dashboard-phone" }]
+      : []),
+  ];
+
   return (
     <AdminLayout fullscreen={posFullscreen}>
       {customerScreenBlocked && !isEmployee && (
@@ -4705,8 +4755,66 @@ ${noteHtml}
           </span>
         </div>
       )}
+      {/* ── Header on a phone: the exchange at hand, the rest one tap away ── */}
+      <div className="mb-3 flex items-center gap-2 border-b border-border pb-3 md:hidden" data-testid="pos-header-phone">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-foreground text-background shadow-sm">
+          <Receipt className="h-[18px] w-[18px]" />
+        </span>
+        <span className="me-auto min-w-0 truncate font-display text-lg font-bold leading-tight">{ar ? "نقطة البيع" : "Point of Sale"}</span>
+        <button
+          type="button"
+          onClick={() => setExchangeMode(true)}
+          className="flex h-11 shrink-0 items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 text-[13px] font-semibold text-blue-700 dark:border-blue-800 dark:bg-blue-950/20 dark:text-blue-300"
+          data-testid="button-exchange-mode-phone"
+        >
+          <ArrowLeftRight className="h-4 w-4" />
+          {ar ? "تبديل" : "Exchange"}
+        </button>
+        <button
+          type="button"
+          onClick={() => setToolsOpen(true)}
+          aria-haspopup="dialog"
+          aria-expanded={toolsOpen}
+          aria-label={ar ? "باقي الأزرار" : "More"}
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-border bg-card text-foreground"
+          data-testid="button-pos-tools"
+        >
+          <LayoutGrid className="h-5 w-5" />
+        </button>
+      </div>
+      {toolsOpen && (
+        <div className="fixed inset-0 z-50 flex items-end bg-black/50 md:hidden" onClick={() => setToolsOpen(false)}>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={ar ? "أزرار نقطة البيع" : "Till buttons"}
+            className="w-full rounded-t-3xl bg-background p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+            data-testid="sheet-pos-tools"
+          >
+            <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-border" />
+            <div className={`grid gap-2.5 ${isEmployee ? "grid-cols-2" : "grid-cols-4"}`}>
+              {phoneTools.map((tool) => (
+                <button
+                  key={tool.testId}
+                  type="button"
+                  onClick={() => {
+                    tool.onClick();
+                    if (!tool.stays) setToolsOpen(false);
+                  }}
+                  className={`flex h-[5.25rem] flex-col items-center justify-center gap-2 rounded-2xl border px-1 text-center text-[12.5px] font-semibold leading-tight ${tool.look}`}
+                  data-testid={tool.testId}
+                >
+                  <tool.icon className="h-5 w-5" />
+                  {tool.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
       {/* ── Header ─────────────────────────────────────────────────── */}
-      <div className="flex items-center justify-between mb-5 flex-wrap gap-3 pb-4 border-b border-border">
+      <div className="hidden md:flex items-center justify-between mb-5 flex-wrap gap-3 pb-4 border-b border-border">
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 rounded-xl bg-foreground text-background flex items-center justify-center shadow-sm">
             <Receipt className="w-4.5 h-4.5" />
@@ -5303,13 +5411,43 @@ ${noteHtml}
 
       {/* ── POS TAB ────────────────────────────────────────────────── */}
       {activeTab === "pos" && (
-        <div className="flex gap-4 h-[calc(100vh-160px)] min-h-[600px]">
+        <div className={`flex min-h-[26rem] gap-4 ${posFullscreen ? "h-[calc(100dvh-6.75rem)] sm:h-[calc(100dvh-7.75rem)]" : "h-[calc(100dvh-10.5rem)]"} md:h-[calc(100vh-160px)] md:min-h-[600px]`}>
           {/* ── LEFT: Products ──────────────────────────────────────── */}
           <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
             {/* Search + Barcode */}
             <div className="flex gap-2 mb-3">
-              {/* Barcode input */}
-              <div className="flex items-stretch rounded-xl border-2 border-border bg-muted/30 overflow-hidden focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20 focus-within:bg-background transition-all shadow-sm w-48 flex-shrink-0">
+              {/* A phone or a tablet scans with its camera */}
+              {mobileOS && (
+                <ScanButton
+                  ar={ar}
+                  title={ar ? "وجّه الكاميرا على الباركود" : "Point the camera at the barcode"}
+                  onCode={cameraCode}
+                  keepOpen
+                  under
+                  paused={!!pickerProduct}
+                  closeRef={closeCamera}
+                  footer={cart.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        closeCamera.current();
+                        setPhoneSide("invoice");
+                      }}
+                      className="flex h-14 w-full items-center gap-3 rounded-2xl bg-white px-4 text-black shadow-lg active:scale-[0.99]"
+                      data-testid="button-camera-invoice"
+                    >
+                      <span className="flex h-7 min-w-7 items-center justify-center rounded-full bg-black px-2 text-sm font-bold text-white">{cartPieces}</span>
+                      <span className="text-[15px] font-bold">{ar ? "الفاتورة والدفع" : "Invoice & pay"}</span>
+                      <span className="ms-auto text-lg font-bold"><span className="ltr-num">₪{cartTotal.toFixed(2)}</span></span>
+                      {ar ? <ChevronLeft className="h-5 w-5 shrink-0" /> : <ChevronRight className="h-5 w-5 shrink-0" />}
+                    </button>
+                  )}
+                  className="order-last flex w-14 shrink-0 items-center justify-center rounded-xl bg-foreground text-background shadow-sm transition-transform active:scale-[0.96] disabled:opacity-60"
+                  testId="button-scan-camera"
+                />
+              )}
+              {/* Barcode input (on a phone the one search field finds barcodes too) */}
+              <div className="hidden md:flex items-stretch rounded-xl border-2 border-border bg-muted/30 overflow-hidden focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20 focus-within:bg-background transition-all shadow-sm w-48 flex-shrink-0">
                 <span className="flex items-center ps-3.5 text-muted-foreground">
                   <Barcode className="w-5 h-5" />
                 </span>
@@ -5324,14 +5462,15 @@ ${noteHtml}
                 />
               </div>
               {/* Text search */}
-              <div className="flex items-stretch rounded-xl border-2 border-border bg-muted/30 overflow-hidden focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20 focus-within:bg-background transition-all shadow-sm flex-1">
+              <div className="flex items-stretch rounded-xl border-2 border-border bg-muted/30 overflow-hidden focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20 focus-within:bg-background transition-all shadow-sm min-w-0 flex-1">
                 <span className="flex items-center ps-3.5 text-muted-foreground">
                   <Search className="w-5 h-5" />
                 </span>
                 <input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder={ar ? "ابحث بالاسم أو رقم المنتج..." : "Search by name or product no..."}
+                  placeholder={mobileOS ? (ar ? "الاسم، رقم المنتج أو الباركود..." : "Name, product no. or barcode...") : ar ? "ابحث بالاسم أو رقم المنتج..." : "Search by name or product no..."}
+                  enterKeyHint="search"
                   className="bg-transparent px-2 py-3.5 text-base outline-none w-full placeholder:text-muted-foreground/60"
                   data-testid="input-search-pos"
                 />
@@ -5352,7 +5491,7 @@ ${noteHtml}
                 it never has to fight the row's own horizontal scrolling for
                 position — it just always shows up in the same easy spot. */}
             <div
-              className="flex gap-2 mb-3 overflow-x-auto pb-1"
+              className="flex gap-2 mb-3 overflow-x-auto pb-1 pt-0.5 md:pt-0"
               style={{ scrollbarWidth: "none" }}
             >
               <button
@@ -5535,17 +5674,41 @@ ${noteHtml}
                 </div>
               )}
             </div>
+
+            {/* Phones: the running invoice, always at the bottom; a tap opens it */}
+            {cart.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setPhoneSide("invoice")}
+                className="mb-[env(safe-area-inset-bottom)] mt-2.5 flex h-14 shrink-0 items-center gap-3 rounded-2xl bg-foreground px-4 text-background shadow-lg active:scale-[0.99] md:hidden"
+                data-testid="button-pos-side-invoice"
+              >
+                <span className="flex h-7 min-w-7 items-center justify-center rounded-full bg-background px-2 text-sm font-bold text-foreground">{cartPieces}</span>
+                <span className="text-[15px] font-bold">{ar ? "الفاتورة والدفع" : "Invoice & pay"}</span>
+                <span className="ms-auto text-lg font-bold"><span className="ltr-num">₪{cartTotal.toFixed(2)}</span></span>
+                {ar ? <ChevronLeft className="h-5 w-5 shrink-0" /> : <ChevronRight className="h-5 w-5 shrink-0" />}
+              </button>
+            )}
           </div>
 
-          {/* ── RIGHT: Cart ─────────────────────────────────────────── */}
+          {/* ── RIGHT: Cart (on a phone it opens over the products) ──────── */}
           <div
-            className="w-80 xl:w-96 flex flex-col rounded-2xl border border-border bg-card shadow-sm overflow-hidden"
+            className={`flex-col overflow-hidden border-border bg-card md:static md:z-auto md:flex md:w-80 md:rounded-2xl md:border md:shadow-sm xl:w-96 ${phoneSide === "invoice" ? "fixed inset-0 z-40 flex pb-[env(safe-area-inset-bottom)] md:pb-0" : "hidden"}`}
             data-testid="pos-cart-panel"
           >
             {/* Cart header */}
-            <div className="flex items-center justify-between px-4 py-3.5 border-b border-border bg-black text-white">
-              <div className="flex items-center gap-2.5">
-                <div className="w-7 h-7 rounded-lg bg-white text-black flex items-center justify-center flex-shrink-0">
+            <div className="flex items-center justify-between gap-2 border-b border-border bg-black px-3 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))] text-white md:px-4 md:py-3.5">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setPhoneSide("products")}
+                  className="flex h-10 items-center gap-1 rounded-xl bg-white/15 pe-3.5 ps-2 text-[13px] font-semibold md:hidden"
+                  data-testid="button-pos-side-products"
+                >
+                  {ar ? <ChevronRight className="h-5 w-5" /> : <ChevronLeft className="h-5 w-5" />}
+                  {ar ? "المنتجات" : "Products"}
+                </button>
+                <div className="hidden w-7 h-7 rounded-lg bg-white text-black md:flex items-center justify-center flex-shrink-0">
                   <ShoppingCart className="w-3.5 h-3.5" />
                 </div>
                 <span className="font-bold text-sm text-white">
@@ -5767,7 +5930,7 @@ ${noteHtml}
                                           style={{ backgroundColor: currentCv.colorCode }}
                                         />
                                       )}
-                                      <span>{item.color}</span>
+                                      <span>{colourName(item.color)}</span>
                                       {canChangeColor && (
                                         <ChevronDown className="w-3 h-3" />
                                       )}
@@ -5797,7 +5960,7 @@ ${noteHtml}
                                         className="w-3.5 h-3.5 rounded-full border border-border shadow-sm flex-shrink-0"
                                         style={{ backgroundColor: cv.colorCode }}
                                       />
-                                      {cv.name}
+                                      {colourName(cv.name)}
                                     </button>
                                   ))}
                                 </div>
@@ -6127,7 +6290,7 @@ ${noteHtml}
                           className="w-4 h-4 rounded-full border border-white/30 shadow-sm flex-shrink-0"
                           style={{ backgroundColor: cv.colorCode }}
                         />
-                        {cv.name}
+                        {colourName(cv.name)}
                       </button>
                     ))}
                   </div>
@@ -6343,7 +6506,7 @@ ${noteHtml}
       {expandedOrder && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-          onClick={() => setExpandedOrder(null)}
+          onClick={closeInvoice}
         >
           <div
             className="flex max-h-[94dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-2xl"
@@ -6679,7 +6842,7 @@ ${noteHtml}
                 )}
               </div>
               <button
-                onClick={() => setExpandedOrder(null)}
+                onClick={closeInvoice}
                 className="absolute top-4 end-5 w-8 h-8 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
                 aria-label={ar ? "إغلاق تفاصيل الفاتورة" : "Close invoice details"}
               >
@@ -6792,7 +6955,13 @@ ${noteHtml}
                 </p>
               ) : (
                 <div className="divide-y divide-border">
+                  {swappableLines(expandedOrder).length > 1 && (
+                    <div className="px-4 py-2.5">
+                      <SwapTickAll all={swappableLines(expandedOrder)} ticked={tickedOn(expandedOrder)} ar={ar} onChange={(lines) => setTicked(expandedOrder, lines)} />
+                    </div>
+                  )}
                   {(expandedOrder.items || []).map((item: any, i: number) => {
+                    const swappable = swappableLines(expandedOrder), canTick = swappable.length > 1 && swappable.includes(i), ticked = tickedOn(expandedOrder).includes(i);
                     const isExchangeDetail = isExchangeOrder(expandedOrder.note);
                     const itemProductId = Number(item.productId ?? item.product_id ?? 0);
                     const matchedProduct = products.find(
@@ -6816,8 +6985,12 @@ ${noteHtml}
                     return (
                       <div
                         key={i}
-                        className="flex items-center gap-3 px-4 py-3 hover:bg-muted/20 transition-colors"
+                        className={`flex items-center gap-3 px-4 py-3 transition-colors ${ticked ? "bg-blue-50 dark:bg-blue-950/25" : "hover:bg-muted/20"} ${canTick ? "cursor-pointer" : ""}`}
+                        onClick={canTick ? () => tickPiece(expandedOrder, i) : undefined}
                       >
+                        {canTick && (
+                          <SwapTick ticked={ticked} label={`${ar ? "تبديل مع غيرها:" : "Swap with others:"} ${itemName(item.name, item.productId)} ${item.size || ""}`} onChange={() => tickPiece(expandedOrder, i)} testId={`tick-swap-item-${i}`} />
+                        )}
                         <div className="relative flex-shrink-0">
                           <div className="w-14 h-16 rounded-lg overflow-hidden bg-muted border border-border">
                             {imgSrc ? (
@@ -6853,7 +7026,7 @@ ${noteHtml}
                               )}
                               {item.color && (
                                 <span className="text-[10px] text-muted-foreground">
-                                  {item.color}
+                                  {colourName(item.color)}
                                 </span>
                               )}
                             </div>
@@ -6867,13 +7040,13 @@ ${noteHtml}
                           <p className="text-base font-bold ltr-num">
                             ₪{(parseFloat(item.price || 0) * (item.quantity || 1)).toFixed(2)}
                           </p>
-                          {isAdmin &&
-                            isDeliverySale(expandedOrder) &&
-                            !isPosCancelled(expandedOrder) &&
-                            Number.isInteger(Number(expandedOrder.id)) && (
+                          {swappable.includes(i) && tickedOn(expandedOrder).length === 0 && (
                               <button
                                 type="button"
-                                onClick={() => setSwapTarget({ order: expandedOrder, itemIndex: i })}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setSwapTarget({ order: expandedOrder, itemIndexes: [i] });
+                                }}
                                 className="mt-1.5 inline-flex h-8 items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 text-xs font-bold text-blue-700 transition-colors hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-200 dark:hover:bg-blue-950"
                                 title={ar ? "تبديل هذه القطعة بمقاس أو لون أو موديل آخر" : "Swap this piece for another size, colour or model"}
                                 data-testid={`button-swap-item-${i}`}
@@ -6891,6 +7064,14 @@ ${noteHtml}
               {renderSwapHistory(expandedOrder.swapHistory, "m-4 mt-3", "invoice-swap-history-detail")}
             </div>
             <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-border bg-muted/20 px-5 py-4">
+              {tickedOn(expandedOrder).length > 0 && (
+                <SwapTicked
+                  count={tickedOn(expandedOrder).length}
+                  ar={ar}
+                  onSwap={() => setSwapTarget({ order: expandedOrder, itemIndexes: tickedOn(expandedOrder) })}
+                  onClear={() => setTicked(expandedOrder, [])}
+                />
+              )}
               <div>
                 {getPosOrderDiscount(expandedOrder) > 0 && !isPosCancelled(expandedOrder) && (
                   <div className="flex items-center gap-3 text-sm text-muted-foreground mb-1">
@@ -6943,7 +7124,8 @@ ${noteHtml}
                   </button>
                 )}
               </div>
-              {isAdmin && isDeliverySale(expandedOrder) && !isPosCancelled(expandedOrder) && !hasExchangeInvoice(expandedOrder) && (
+              {/* Out of the way while pieces are ticked for a swap: the two big buttons would sit one under the other. */}
+              {isAdmin && isDeliverySale(expandedOrder) && !isPosCancelled(expandedOrder) && !hasExchangeInvoice(expandedOrder) && tickedOn(expandedOrder).length === 0 && (
                 <button
                   type="button"
                   onClick={() => setPieceReturn(expandedOrder)}
@@ -6962,9 +7144,9 @@ ${noteHtml}
       {/* ── Delivery invoice: swap a piece on the invoice itself ──────── */}
       {swapTarget && (
         <InvoiceSwapDialog
-          key={`${swapTarget.order.id}-${swapTarget.itemIndex}`}
+          key={`${swapTarget.order.id}-${swapTarget.itemIndexes.join("-")}`}
           order={swapTarget.order}
-          itemIndex={swapTarget.itemIndex}
+          itemIndexes={swapTarget.itemIndexes}
           products={products as unknown as Product[]}
           ar={ar}
           keyboardOpen={!!oskTarget}
@@ -6985,7 +7167,7 @@ ${noteHtml}
               ...money,
               onPrint: () => reprintOrder(changed),
               // The exchange window closes with it, unless she has another piece to swap.
-              more: fromExchange && updated.items.reduce((n: number, it: any) => n + (Number(it.quantity) || 1), 0) > 1 ? { label: ar ? "قطعة ثانية" : "Another", onClick: () => {} } : undefined,
+              more: fromExchange && swapTarget.itemIndexes.length === 1 && updated.items.reduce((n: number, it: any) => n + (Number(it.quantity) || 1), 0) > 1 ? { label: ar ? "قطعة ثانية" : "Another", onClick: () => {} } : undefined,
               after: fromExchange ? closeExchange : undefined,
             });
           }}
@@ -7064,6 +7246,19 @@ ${noteHtml}
                   autoComplete="off"
                   data-testid="input-exchange-search"
                 />
+                {mobileOS && (
+                  <ScanButton
+                    ar={ar}
+                    title={ar ? "وجّه الكاميرا على باركود الفاتورة" : "Point the camera at the invoice's barcode"}
+                    onCode={(code) => {
+                      setExchangeSearch(code);
+                      void searchExchange(code);
+                      return true;
+                    }}
+                    className="flex w-12 shrink-0 items-center justify-center rounded-lg border border-border text-foreground transition-colors hover:bg-muted disabled:opacity-60"
+                    testId="button-scan-exchange"
+                  />
+                )}
                 <button
                   onClick={() => void searchExchange()}
                   className="px-4 py-2 bg-foreground text-background hover:bg-foreground/90 font-medium text-sm transition-colors rounded"
@@ -7090,6 +7285,8 @@ ${noteHtml}
                         String(oldItem.color || "") === String(item.color || "");
                       return sameVariant ? sum + Math.max(0, Number(oldItem.quantity) || 0) : sum;
                     }, 0), 0);
+                // The pieces that can be swapped: still with the customer, and of a kind the shop exchanges.
+                const tickable = (exchangeOrder.items || []).flatMap((item: any, i: number) => ((Number(item.quantity) || 0) > exchangedQtyForItem(item) && !(getItemCategoryId(item) === DRESSES_CATEGORY_ID && !exchangeOverride && !dressOverrideItems.has(i)) ? [i] : []));
 
                 return (
                   <>
@@ -7273,7 +7470,8 @@ ${noteHtml}
 
                     {/* Items list — only show when not blocked by expired warning */}
                     {!exchangeBlocked && (
-                      <div className="space-y-3 max-h-64 overflow-y-auto">
+                      <div className="space-y-2.5">
+                        {tickable.length > 1 && <SwapTickAll all={tickable} ticked={tickedOn(exchangeOrder)} ar={ar} onChange={(lines) => setTicked(exchangeOrder, lines)} />}
                         {/* Global dress-override warning banner */}
                         {dressOverrideItems.size > 0 && (
                           <div className="flex items-start gap-2 bg-red-50 dark:bg-red-950/30 border-2 border-red-400 dark:border-red-600 rounded-xl p-4" data-testid="dress-override-banner">
@@ -7308,6 +7506,7 @@ ${noteHtml}
                           const dressUnlocked = exchangeOverride || (isDress && dressOverrideItems.has(i));
                           const dressBlocked = isDress && !dressUnlocked;
                           const previouslyFullyExchanged = alreadyExchanged > 0 && maxEligibleQty <= 0;
+                          const canTick = tickable.length > 1 && tickable.includes(i), ticked = tickedOn(exchangeOrder).includes(i);
                           return (
                             <div
                               key={i}
@@ -7318,10 +7517,16 @@ ${noteHtml}
                                     ? dressUnlocked
                                       ? "border-red-400 bg-red-50/80 dark:bg-red-950/30 ring-2 ring-red-400/40"
                                       : "border-red-200 bg-red-50 dark:bg-red-950/20"
-                                    : "border-border"
-                              }`}
+                                    : ticked
+                                      ? "border-blue-500 bg-blue-50 dark:border-blue-600 dark:bg-blue-950/25"
+                                      : "border-border"
+                              } ${canTick ? "cursor-pointer" : ""}`}
+                              onClick={canTick ? () => tickPiece(exchangeOrder, i) : undefined}
                               data-testid={`exchange-item-${i}`}
                             >
+                              {canTick && (
+                                <SwapTick ticked={ticked} label={`${ar ? "تبديل مع غيرها:" : "Swap with others:"} ${itemName(item.name, item.productId)} ${item.size || ""}`} onChange={() => tickPiece(exchangeOrder, i)} testId={`tick-exchange-item-${i}`} />
+                              )}
                               <img
                                 src={productInfo ? getProductImage(productInfo, item.color) : "/placeholder-product.svg"}
                                 alt={itemName(item.name || productInfo?.name || "", item.productId)}
@@ -7331,8 +7536,8 @@ ${noteHtml}
                                 }}
                               />
                               <div className="flex-1 min-w-0">
-                                <p className="text-sm font-medium truncate flex items-center gap-1.5 flex-wrap">
-                                  {itemName(item.name, item.productId)}
+                                <p className="text-sm font-medium leading-snug flex items-center gap-x-1.5 gap-y-1 flex-wrap">
+                                  <span className="line-clamp-2 min-w-0">{itemName(item.name, item.productId)}</span>
                                   {isDress && (
                                     <span className="inline-flex items-center gap-1 text-[10px] bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 px-1.5 py-0.5 rounded font-semibold border border-red-200 dark:border-red-700">
                                       <Ban className="w-2.5 h-2.5" />
@@ -7346,10 +7551,13 @@ ${noteHtml}
                                     </span>
                                   )}
                                 </p>
-                                <p className="text-xs text-muted-foreground mt-0.5">
-                                  {[item.size, item.color].filter(Boolean).join(" · ")}
-                                  {[item.size, item.color].filter(Boolean).length > 0 ? " · " : ""}
-                                  {ar ? `في الفاتورة ${item.quantity} قطعة` : `${item.quantity} pcs on invoice`}
+                                <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                                  <span>{[item.size, colourName(item.color)].filter(Boolean).join(" · ")}</span>
+                                  {(Number(item.quantity) || 1) > 1 && (
+                                    <span className="whitespace-nowrap font-semibold text-foreground">
+                                      {ar ? `في الفاتورة ${pieceCount(Number(item.quantity), true)}` : `${pieceCount(Number(item.quantity), false)} on the invoice`}
+                                    </span>
+                                  )}
                                 </p>
                                 {alreadyExchanged > 0 && !exchangeOverride && (
                                   <p className={`text-[11px] font-semibold mt-1 ${maxEligibleQty > 0 ? "text-amber-700 dark:text-amber-300" : "text-red-600 dark:text-red-400"}`}>
@@ -7391,10 +7599,13 @@ ${noteHtml}
                                     {ar ? "غير قابل للتبديل" : "Not exchangeable"}
                                   </span>
                                 )
-                              ) : (
+                              ) : tickedOn(exchangeOrder).length > 0 ? null : (
                                 <button
                                   type="button"
-                                  onClick={() => setSwapTarget({ order: exchangeOrder, itemIndex: i, override: exchangeOverride })}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setSwapTarget({ order: exchangeOrder, itemIndexes: [i], override: exchangeOverride });
+                                  }}
                                   className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-4 text-sm font-bold text-blue-700 transition-colors hover:bg-blue-100 active:scale-95 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-200 dark:hover:bg-blue-950"
                                   title={ar ? "تبديل هذه القطعة بمقاس أو لون أو موديل آخر" : "Swap this piece for another size, colour or model"}
                                   data-testid={`button-exchange-swap-${i}`}
@@ -7421,7 +7632,14 @@ ${noteHtml}
             {/* Footer: once a piece was swapped, print the changed invoice and close. */}
             {exchangeOrder && !((isExchangeExpired(exchangeOrder) || isExchangeOrder(exchangeOrder.note)) && !exchangeOverride) && (
               <div className="shrink-0 border-t border-border bg-background/95 backdrop-blur px-5 py-3 shadow-[0_-8px_20px_rgba(0,0,0,0.06)] z-30" data-testid="exchange-sticky-footer">
-                {(exchangeOrder.swapHistory ?? exchangeOrder.swap_history ?? []).length > exchangeSwapBase ? (
+                {tickedOn(exchangeOrder).length > 0 ? (
+                  <SwapTicked
+                    count={tickedOn(exchangeOrder).length}
+                    ar={ar}
+                    onSwap={() => setSwapTarget({ order: exchangeOrder, itemIndexes: tickedOn(exchangeOrder), override: exchangeOverride })}
+                    onClear={() => setTicked(exchangeOrder, [])}
+                  />
+                ) : (exchangeOrder.swapHistory ?? exchangeOrder.swap_history ?? []).length > exchangeSwapBase ? (
                   <div className="flex gap-2">
                     <button
                       onClick={() => reprintOrder(exchangeOrder)}
@@ -7500,6 +7718,19 @@ ${noteHtml}
                   autoComplete="off"
                   data-testid="input-return-search"
                 />
+                {mobileOS && (
+                  <ScanButton
+                    ar={ar}
+                    title={ar ? "وجّه الكاميرا على باركود الفاتورة" : "Point the camera at the invoice's barcode"}
+                    onCode={(code) => {
+                      setReturnSearch(code);
+                      void searchReturn(code);
+                      return true;
+                    }}
+                    className="flex w-12 shrink-0 items-center justify-center rounded-lg border border-border text-foreground transition-colors hover:bg-muted disabled:opacity-60"
+                    testId="button-scan-return"
+                  />
+                )}
                 <button
                   onClick={() => void searchReturn()}
                   className="px-4 py-2 bg-foreground text-background hover:bg-foreground/90 font-medium text-sm transition-colors rounded"
