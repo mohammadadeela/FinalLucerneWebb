@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { userFriendlyErrorMessage as say } from "../client/src/lib/user-errors";
 
 const session = say("401: Unauthorized", "ar"), many = say("429: Too many requests", "ar"), generic = say("", "ar");
-assert.match(session, /تسجيل الدخول/); assert.match(many, /محاولات كثيرة/); assert.equal(say("HTTP 401", "ar"), session); assert.equal(say("429", "ar"), many);
+assert.match(session, /تسجيل الدخول/); assert.equal(say("too_many_requests", "ar"), many); assert.match(many, /محاولات كثيرة/); assert.equal(say("HTTP 401", "ar"), session); assert.equal(say("429", "ar"), many);
 
 // The same digits inside a sentence are a price, a code or an invoice's number.
 for (const text of ["ما في فاتورة رقمها 401", "ما في منتج بهاد الرقم: 2000000401429", "المبلغ ₪429.00 أكثر من الباقي"]) assert.equal(say(text, "ar"), text);

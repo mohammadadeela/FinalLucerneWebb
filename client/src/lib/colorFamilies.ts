@@ -335,6 +335,31 @@ for (const aliases of [false, true]) {
   }
 }
 
+/* More ways shops write a colour. They name a product's colour and put it under the right filter, and that is
+   all: they are not in the lists above, so the search and the chat still read "جينز" as jeans and "قهوة" as coffee. */
+const ALSO_WRITTEN: [ar: string, en: string, family: string, hex: string][] = [
+  ["سيلفر", "Silver", "silver", "#C0C0C0"],
+  ["شمباني", "Champagne", "neutral", "#F7E7CE"],
+  ["لحمي", "Nude", "neutral", "#E3BC9A"],
+  ["حليبي", "Milk White", "neutral", "#FBF7EC"],
+  ["زهر", "Pink", "pink", "#FFC0CB"],
+  ["بيبي بينك", "Baby Pink", "pink", "#F4C2C2"],
+  ["عنبي", "Grape", "purple", "#5B2A54"],
+  ["بيبي بلو", "Baby Blue", "blue", "#89CFF0"],
+  ["جينز", "Denim", "blue", "#4F6D8F"],
+  ["دنيم", "Denim", "blue", "#4F6D8F"],
+  ["تفاحي", "Apple Green", "green", "#8DB600"],
+  ["جلد نمر", "Leopard Print", "brown", "#C19A6B"],
+  ["شوكولاتة", "Chocolate", "brown", "#7B3F00"],
+  ["قهوة", "Coffee", "brown", "#6F4E37"],
+  ["كابتشينو", "Cappuccino", "brown", "#A87E5D"],
+  ["تان", "Tan", "brown", "#C68E5B"],
+];
+for (const [nameAr, nameEn, familyKey, hex] of ALSO_WRITTEN) {
+  const family = COLOR_FAMILIES.find((f) => f.key === familyKey)!;
+  if (!ALL_NAMES.has(normalizeKey(nameAr))) ALL_NAMES.set(normalizeKey(nameAr), { family, member: { nameEn, nameAr, hex, aliasOnly: true } });
+}
+
 /* The colours a name says, word by word: "بني غامق" is brown, "أسود وأبيض" black and white, "ذهبي وردي"
    (rose gold) gold and not pink. Whole words only: "لبني" (baby blue) is not "بني", "multicolored" not red. */
 const PHRASES = new Map<string, string>();
@@ -384,12 +409,48 @@ export function setCustomColorNames(map: Record<string, { ar?: string; en?: stri
   for (const [name, value] of Object.entries(map || {})) CUSTOM_COLOR_NAMES[String(name).trim().toLowerCase()] = value || {};
 }
 
+/* Words that say how a colour looks, not which one it is; a stuff ("Leather") goes after the colour. */
+const LOOKS = new Map<string, { en: string; after?: boolean }>(
+  Object.entries({
+    "فاتح": "Light", "غامق": "Dark", "داكن": "Dark", "مطفي": "Matte", "مط": "Matte", "لامع": "Shiny", "لماع": "Shiny", "لميع": "Patent",
+    "محروق": "Burnt", "معدني": "Metallic", "ميتاليك": "Metallic", "عسكري": "Army", "باستيل": "Pastel", "شفاف": "Clear", "ملون": "Multicolor",
+    "متعدد الالوان": "Multicolor", "مشكل": "Mixed", "مشجر": "Floral", "مورد": "Floral", "منقط": "Dotted", "مخطط": "Striped", "كاروهات": "Checked", "ساده": "Plain",
+    "جلد افعي": "Snake Print", "ثعباني": "Snake Print", "كروكو": "Croco",
+    "جلد": ">Leather", "شمواه": ">Suede", "شامواه": ">Suede", "مخمل": ">Velvet", "مخملي": ">Velvet", "ساتان": ">Satin", "قماش": ">Fabric", "جليتر": ">Glitter", "خيش": ">Jute",
+  }).map(([ar, en]) => [normalizeKey(ar), en.startsWith(">") ? { en: en.slice(1), after: true } : { en }] as const),
+);
+const NAMED = new Map<string, string>();
+ALL_NAMES.forEach(({ member }, name) => { if (!NAMED.has(wordsOf(name).join(" "))) NAMED.set(wordsOf(name).join(" "), member.nameEn); });
+
+/** "أسود لميع" → "Patent Black", "أبيض وأسود" → "White & Black"; null when one of its words is not known. */
+function englishByWords(name: string): string | null {
+  const words = wordsOf(name);
+  const before: string[] = [], colours: string[] = [], after: string[] = [];
+  for (let i = 0; i < words.length; ) {
+    let taken = 0;
+    for (let size = Math.min(LONGEST, words.length - i); size > 0 && !taken; size--) {
+      const rest = words.slice(i + 1, i + size);
+      for (const first of formsOf(words[i])) {
+        const phrase = [first, ...rest].join(" "), colour = NAMED.get(phrase), look = LOOKS.get(phrase);
+        if (!colour && !look) continue;
+        (colour ? colours : look!.after ? after : before).push(colour ?? look!.en);
+        taken = size;
+        break;
+      }
+    }
+    if (!taken) return null;
+    i += taken;
+  }
+  return [...before, colours.join(" & "), ...after].filter(Boolean).join(" ") || null;
+}
+
 export function translateColorName(colorName: string, targetLang: "ar" | "en"): string {
   const custom = CUSTOM_COLOR_NAMES[String(colorName || "").trim().toLowerCase()]?.[targetLang];
   if (custom) return custom;
   const key = normalizeKey(colorName);
   const exact = ALL_NAMES.get(key);
   if (exact) return targetLang === "ar" ? exact.member.nameAr : exact.member.nameEn;
+  if (targetLang === "en" && /[\u0600-\u06ff]/.test(key)) return englishByWords(colorName) ?? colorName;
   return colorName;
 }
 

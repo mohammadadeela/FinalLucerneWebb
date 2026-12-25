@@ -202,7 +202,7 @@ export async function dismissSale(clientRef: string) {
 /** Plain-text copy of a sale so nothing is ever lost if it has to be entered by hand. */
 export function describeSale(s: QueuedSale): string {
   const items = (s.payload?.items || []).map((i: any) => `- ${i.name || i.productId} ×${i.quantity}${i.size ? ` (${i.size})` : ""}${i.color ? ` [${i.color}]` : ""} @ ₪${i.price}`).join("\n");
-  return `${s.offlineNumber}\n${new Date(s.soldAt).toLocaleString()}\n${items}\nTotal: ₪${s.total.toFixed(2)} (${s.payload?.paymentMethod})${s.lastError ? `\nProblem: ${s.lastError}` : ""}`;
+  return `${s.offlineNumber}\n${new Date(s.soldAt).toLocaleString("en-GB")}\n${items}\nTotal: ₪${s.total.toFixed(2)} (${s.payload?.paymentMethod})${s.lastError ? `\nProblem: ${s.lastError}` : ""}`;
 }
 
 /* ── Showing stock that already accounts for unsent sales ──────────────── */

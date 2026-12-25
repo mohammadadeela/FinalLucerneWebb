@@ -24,7 +24,7 @@ export function shippingZones(settings: Settings): Zone[] {
   const parse = (raw: unknown): Zone[] => {
     try {
       const list = JSON.parse(String(raw || ""));
-      return Array.isArray(list) ? list.filter((z) => z && z.id && Number.isFinite(Number(z.price))).map((z) => ({ id: String(z.id), nameAr: String(z.nameAr || z.id), nameEn: String(z.nameEn || z.id), price: Number(z.price) })) : [];
+      return Array.isArray(list) ? list.filter((z) => z && z.id && Number.isFinite(Number(z.price))).map((z) => ({ id: String(z.id), nameAr: String(z.nameAr || z.id), nameEn: String(z.nameEn || z.id), price: Math.max(0, Number(z.price)) })) : [];
     } catch {
       return [];
     }
@@ -152,6 +152,50 @@ export function buildKnowledge(settings: Settings, categories: any[], subcategor
   }
 
   return out.join("\n");
+}
+
+/** The shop's own facts in a few lines, for the ready answers given when the language model isn't there. */
+export interface ShopFacts { delivery: string; visit: string; returns: string; payment: string }
+
+export function shopFacts(settings: Settings, lang: Lang): ShopFacts {
+  const ar = lang === "ar";
+  const get = (key: string): string => clean(settings[key] ?? defaultSettings[key] ?? "");
+  const both = (base: string): string => get(`${base}_${lang}`) || get(`${base}_${ar ? "en" : "ar"}`);
+  const on = (key: string): boolean => (settings[key] ?? defaultSettings[key]) !== "false";
+  const money = (n: number) => `${ar ? "" : "₪"}${Number.isInteger(n) ? n : n.toFixed(2)}${ar ? " شيكل" : ""}`;
+  const zoneName = (z: Zone) => (ar ? z.nameAr : z.nameEn);
+
+  const zones = shippingZones(settings);
+  const offers = readCartOfferSettings(settings as Record<string, string>);
+  const free = offers.deliveryOn ? zones.filter((z) => z.price > 0 && !isInteriorZone(z.id)).map(zoneName) : [];
+  const delivery = [
+    zones.map((z) => `• ${zoneName(z)}: ${z.price > 0 ? money(z.price) : ar ? "مجاني" : "free"}`).join("\n"),
+    // How long it takes, in the shop's words.
+    both("shipping_details").split("\n").filter((line) => /\d.*(يوم|أيام|days?)/i.test(line)).join("\n"),
+    free.length
+      ? ar
+        ? `التوصيل مجاني إلى ${free.join(" و")} لما توصل قيمة القطع ${money(offers.deliveryOver)}.`
+        : `Delivery is free to ${free.join(" and ")} when the pieces reach ${money(offers.deliveryOver)}.`
+      : "",
+  ];
+
+  const days = exchangeWindowDays(settings.exchange_window_days ?? defaultSettings.exchange_window_days);
+  const returns = [
+    both("returns_details"),
+    on("exchanges_enabled")
+      ? ar
+        ? `التبديل خلال ${exchangeWindowLabel(days, "ar")} من استلام المنتج، من «طلباتي».`
+        : `Exchanges are within ${exchangeWindowLabel(days, "en")} of receiving the product, from "My Orders".`
+      : "",
+  ];
+
+  const card = on("card_payment_enabled");
+  return {
+    delivery: delivery.filter(Boolean).join("\n\n"),
+    visit: [both("location_address") || both("contact_address"), both("location_hours") || both("contact_hours")].filter(Boolean).join("\n"),
+    returns: returns.filter(Boolean).join("\n\n"),
+    payment: ar ? `الدفع عند الاستلام${card ? "، أو بالبطاقة عبر الموقع عند إتمام الطلب" : ""}.` : `Cash on delivery${card ? ", or by card online at checkout" : ""}.`,
+  };
 }
 
 /** The shop's WhatsApp number, digits only ("" when none is set). */

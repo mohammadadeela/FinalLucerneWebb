@@ -1,4 +1,5 @@
 import { salePriceOf, sellingPrice } from "@shared/pricing";
+import { productInSizes, sizesOf } from "@/lib/sizeFilter";
 import { useState, useMemo, useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useReturnState } from "@/lib/navigationMemory";
@@ -88,16 +89,7 @@ export default function SalesPage() {
   const colorGroups = useMemo(() => colorGroupsOf(saleProducts), [saleProducts]);
 
   // Size options from sale products
-  const allSizes = useMemo(() => {
-    const set = new Set<string>();
-    saleProducts.forEach((p) => {
-      const cv = (p as any).colorVariants as ColorVariant[] | undefined;
-      if (cv && cv.length > 0)
-        cv.forEach((v) => (v.sizes || []).forEach((s: string) => set.add(s)));
-      else (p.sizes || []).forEach((s) => set.add(s));
-    });
-    return Array.from(set);
-  }, [saleProducts]);
+  const allSizes = useMemo(() => sizesOf(saleProducts), [saleProducts]);
 
   // Brand options from sale products
   const allBrands = useMemo(() => {
@@ -147,16 +139,7 @@ export default function SalesPage() {
       result = result.filter((p) => p.categoryId === selectedCategory);
     if (searchFilter) result = result.filter(searchFilter);
     if (filters.colors.length > 0) result = result.filter((p) => productInColors(p, filters.colors));
-    if (filters.sizes.length > 0) {
-      result = result.filter((p) => {
-        const cv = (p as any).colorVariants as ColorVariant[] | undefined;
-        const szs: string[] =
-          cv && cv.length > 0
-            ? cv.flatMap((v) => v.sizes || [])
-            : p.sizes || [];
-        return szs.some((s) => filters.sizes.includes(s));
-      });
-    }
+    if (filters.sizes.length > 0) result = result.filter((p) => productInSizes(p, filters.sizes, filters.colors));
     if (filters.brands.length > 0)
       result = result.filter((p) => filters.brands.includes(p.brand || ""));
     const price = sellingPrice;

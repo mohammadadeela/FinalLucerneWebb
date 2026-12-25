@@ -174,6 +174,7 @@ function ClickIcon({
   onClick,
   tag: Tag = "button",
   testId,
+  label,
 }: {
   children: React.ReactNode;
   animation?: AnimationType;
@@ -181,6 +182,7 @@ function ClickIcon({
   onClick?: () => void;
   tag?: "button" | "span" | "div";
   testId?: string;
+  label?: string;
 }) {
   const [anim, setAnim] = useState<string>("none");
 
@@ -197,6 +199,7 @@ function ClickIcon({
       className={className}
       onClick={handleClick}
       data-testid={testId}
+      aria-label={label}
       style={{
         display: "inline-flex",
         alignItems: "center",
@@ -898,6 +901,7 @@ export function Navbar() {
                 onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
                 className={`${iconBtn} bg-transparent border-none outline-none`}
                 testId="button-mobile-menu"
+                label={mobileMenuOpen ? (isAr ? "إغلاق القائمة" : "Close menu") : isAr ? "القائمة" : "Menu"}
               >
                 {mobileMenuOpen ? <X className="w-6 h-6" strokeWidth={1.6} /> : <Menu className="w-6 h-6" strokeWidth={1.6} />}
               </ClickIcon>
@@ -906,6 +910,7 @@ export function Navbar() {
                 onClick={() => setSearchOpen(true)}
                 className={`${iconBtn} bg-transparent border-none outline-none`}
                 testId="button-search-open-mobile"
+                label={isAr ? "بحث" : "Search"}
               >
                 <Search className="w-[22px] h-[22px]" strokeWidth={1.6} />
               </ClickIcon>
@@ -1387,16 +1392,19 @@ export function Navbar() {
                   data-testid="input-search"
                   dir={isAr ? "rtl" : "ltr"}
                   autoComplete="off"
+                  enterKeyHint="search"
                   onKeyDown={(e) => {
-                    if (e.key === "Enter" && searchQuery.trim())
-                      saveToHistory(searchQuery);
+                    if (e.key !== "Enter" || !searchQuery.trim()) return;
+                    saveToHistory(searchQuery);
+                    // The results are already there: on a phone, let the keyboard go so she sees them.
+                    if (window.matchMedia("(pointer: coarse)").matches) e.currentTarget.blur();
                   }}
                 />
                 {searchQuery && (
                   <button
                     onClick={() => setSearchQuery("")}
                     className="text-muted-foreground hover:text-foreground transition-colors p-1"
-                    aria-label="Clear"
+                    aria-label={isAr ? "مسح" : "Clear"}
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -1404,6 +1412,7 @@ export function Navbar() {
                 <button
                   onClick={() => setSearchOpen(false)}
                   className="ms-1 p-1.5 rounded-md hover:bg-muted transition-colors"
+                  aria-label={isAr ? "إغلاق البحث" : "Close search"}
                   data-testid="button-search-close"
                 >
                   <X className="w-5 h-5" />
@@ -1453,7 +1462,7 @@ export function Navbar() {
                                 <button
                                   onClick={() => deleteHistoryItem(item)}
                                   className="p-0.5 rounded-full hover:bg-border transition-colors text-muted-foreground hover:text-foreground"
-                                  aria-label="Remove"
+                                  aria-label={isAr ? "حذف" : "Remove"}
                                 >
                                   <X className="w-3 h-3" />
                                 </button>
@@ -1578,7 +1587,7 @@ export function Navbar() {
                                 )}
                                 {hasDiscount && (
                                   <span className="absolute top-2 start-2 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-md" style={{backgroundColor:"#9B1C1C"}}>
-                                    -{discountPct}%
+                                    <span className="ltr-num">-{discountPct}%</span>
                                   </span>
                                 )}
                               </div>

@@ -76,7 +76,8 @@ export interface ShippingZone {
 export function getShippingZones(settings: Record<string, string> | undefined): ShippingZone[] {
   const raw = settings?.shipping_zones ?? defaultSettings.shipping_zones;
   try {
-    return JSON.parse(raw);
+    // A price below zero (typed by mistake) would take money off the order.
+    return (JSON.parse(raw) as ShippingZone[]).map((zone) => ({ ...zone, price: Math.max(0, Number(zone.price) || 0) }));
   } catch {
     return JSON.parse(defaultSettings.shipping_zones);
   }

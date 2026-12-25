@@ -31,9 +31,15 @@ function norm(text: string): string {
     .trim();
 }
 
-function hasAny(text: string, words: string[]): boolean {
-  const n = norm(text);
-  return words.some((w) => n.includes(norm(w)));
+/**
+ * A signal word inside a message. Latin words match whole ("hi" is not in "shipping"), with a
+ * plural or verb ending; Arabic ones from the start of a word, after و، ب، ال or a verb's أ، ن، ت، ي, with any ending.
+ */
+function pattern(signal: string): RegExp {
+  const word = norm(signal).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/ +/g, "\\s+");
+  return /[a-z]/.test(word)
+    ? new RegExp(`(?<![\\p{L}\\p{N}])${word}(?:s|es|ing|ed)?(?![\\p{L}\\p{N}])`, "u")
+    : new RegExp(`(?<![\\p{L}\\p{N}])[وف]?[بلك]?(?:ال|ل|[انتي])?${word}`, "u");
 }
 
 /* ─── Intents are checked in ORDER — specific before broad ──────────────── */
@@ -65,32 +71,32 @@ const SIGNALS: [Intent, string[]][] = [
 
   /* 5 ── exchange */
   ["exchange_policy", [
-    "استبدال","تبديل","ابدال","ابدل","بدل","غير المقاس","مقاس ثاني","لون ثاني","ابغى ابدل","كيف ابدل",
+    "استبدال","تبديل","ابدال","ابدل","بدل","غير المقاس","تغيير المقاس","مقاس ثاني","لون ثاني","ابغى ابدل","كيف ابدل",
     "exchange","swap","change size","change color","different size","replace item","how to exchange",
   ]],
 
   /* 6 ── return / refund */
   ["return_policy", [
-    "ارجاع","إرجاع","رجع","استرجاع","ارد","اعيد","مش عاجبني","استرداد","رد الفلوس",
+    "ارجاع","ترجيع","رجع","استرجاع","ارد القطعه","ارد المنتج","ارد الطلب","بدي ارد","اعيد القطعه","اعيد المنتج","مش عاجبني","استرداد","رد الفلوس",
     "return","refund","send back","give back","not happy","reject","money back",
   ]],
 
-  /* 7 ── delivery */
-  ["delivery_policy", [
-    "سياسة التوصيل","كم التوصيل","سعر الشحن","كم يوم التوصيل","وقت التوصيل","مناطق التوصيل","هل توصلون","توصيل مجاني",
-    "delivery policy","shipping cost","how long delivery","delivery areas","do you ship","free shipping","shipping fee","shipping time",
+  /* 7 ── payment (before delivery: "cash on delivery") */
+  ["payment_methods", [
+    "الدفع","ادفع","دفع اون لاين","فيزا","كاش","بطاقه","طريقة السداد",
+    "payment","pay","visa","mastercard","cash","credit card","debit card",
   ]],
 
-  /* 8 ── size guide */
+  /* 8 ── delivery */
+  ["delivery_policy", [
+    "توصيل","شحن","توصلون","توصلوا","بتوصلو","توصلولي","توصلو",
+    "delivery","deliver","shipping","ship",
+  ]],
+
+  /* 9 ── size guide */
   ["size_help", [
     "دليل المقاسات","جدول المقاسات","كيف اختار المقاس","المقاس الصح","ما هو مقاسي","مقاسات المتجر",
     "size guide","size chart","what size","how to choose size","measurements","sizing","fit guide",
-  ]],
-
-  /* 9 ── payment */
-  ["payment_methods", [
-    "طرق الدفع","طريقة الدفع","كيف ادفع","وسائل الدفع","هل فيكم فيزا","هل فيكم كاش","دفع اون لاين","طريقة السداد",
-    "payment methods","how to pay","payment options","do you accept visa","cash on delivery","online payment","credit card","pay on delivery",
   ]],
 
   /* 10 ── discount code — before product_navigation (catches "بدي كود") */
@@ -120,8 +126,8 @@ const SIGNALS: [Intent, string[]][] = [
 
   /* 14 ── store location */
   ["location", [
-    "موقعكم","وين محلكم","عنوان المتجر","كيف اوصل","فتح الفرع","ساعات العمل","اوقات الدوام","الفرع",
-    "where are you","your location","store address","find store","directions","opening hours","visit you","store hours","physical store",
+    "موقعكم","محلكم","وين المحل","وين المتجر","مكانكم","عنوان","لوكيشن","كيف اوصل","ساعات العمل","ساعات الدوام","الدوام","دوامكم","فاتحين","الفرع","فروعكم",
+    "where are you","where is the shop","where is the store","located","location","address","directions","opening hour","visit you","store hour","open today","physical store",
   ]],
 
   /* 15 ── FAQ */
@@ -164,14 +170,19 @@ const PRODUCT_WORDS = [
   "abaya","jacket","suit","cardigan","clothes","outfit","item","style",
 ];
 
+const PATTERNS = SIGNALS.map(([intent, words]) => [intent, words.map(pattern)] as const);
+const PRODUCT_PATTERNS = PRODUCT_WORDS.map(pattern);
+
 export function detectIntent(message: string, lastIntent?: Intent): Intent {
   const m = norm(message);
+  const has = (patterns: RegExp[]) => patterns.some((p) => p.test(m));
 
-  for (const [intent, words] of SIGNALS) {
-    if (hasAny(m, words)) return intent;
+  // A greeting counts only when nothing is asked with it ("hi, how much is delivery?").
+  for (const [intent, patterns] of PATTERNS) {
+    if (intent !== "greeting" && has(patterns)) return intent;
   }
-
-  if (hasAny(m, PRODUCT_WORDS)) return "product_navigation";
+  if (has(PRODUCT_PATTERNS)) return "product_navigation";
+  if (has(PATTERNS.find(([intent]) => intent === "greeting")![1])) return "greeting";
 
   if (lastIntent === "product_navigation") return "product_navigation";
 

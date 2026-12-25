@@ -1,4 +1,5 @@
 import { salePriceOf, sellingPrice } from "@shared/pricing";
+import { productInSizes, sizesOf } from "@/lib/sizeFilter";
 import { useSiteSettings } from "@/hooks/use-site-settings";
 import { useState, useMemo, useEffect, useRef, type ElementType } from "react";
 import { SlidersHorizontal, ImageIcon } from "lucide-react";
@@ -108,20 +109,7 @@ export default function CategoryPage({ title, subtitle, categoryIds, heroImage, 
 
   const colorGroups = useMemo(() => colorGroupsOf(categoryProducts), [categoryProducts]);
 
-  const allSizes = useMemo(() => {
-    const set = new Set<string>();
-    categoryProducts.forEach((p) => {
-      const cv = (p as any).colorVariants as ColorVariant[] | undefined;
-      // Only sizes that are in stock: a size nobody can buy is not worth a filter button.
-      const add = (sizes: string[] | undefined, inventory: Record<string, number> | undefined) =>
-        (sizes?.length ? sizes : Object.keys(inventory || {})).forEach((s: string) => {
-          if (!inventory || inventory[s] === undefined || Number(inventory[s]) > 0) set.add(s);
-        });
-      if (cv && cv.length > 0) cv.forEach((v: any) => add(v.sizes, v.sizeInventory));
-      else add(p.sizes as string[], (p as any).sizeInventory);
-    });
-    return Array.from(set);
-  }, [categoryProducts]);
+  const allSizes = useMemo(() => sizesOf(categoryProducts), [categoryProducts]);
 
   const allBrands = useMemo(() => {
     const set = new Set<string>();
@@ -158,13 +146,7 @@ export default function CategoryPage({ title, subtitle, categoryIds, heroImage, 
     });
     if (searchFilter) result = result.filter(searchFilter);
     if (filters.colors.length > 0) result = result.filter((p) => productInColors(p, filters.colors));
-    if (filters.sizes.length > 0) {
-      result = result.filter((p) => {
-        const cv = (p as any).colorVariants as ColorVariant[] | undefined;
-        const szs: string[] = cv && cv.length > 0 ? cv.flatMap((v) => v.sizes || []) : (p.sizes || []);
-        return szs.some((s) => filters.sizes.includes(s));
-      });
-    }
+    if (filters.sizes.length > 0) result = result.filter((p) => productInSizes(p, filters.sizes, filters.colors));
     if (filters.brands.length > 0) result = result.filter((p) => filters.brands.includes(p.brand || ""));
     result = result.filter((p) => {
       const price = sellingPrice(p);

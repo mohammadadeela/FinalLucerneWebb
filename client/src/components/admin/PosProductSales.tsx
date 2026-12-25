@@ -6,6 +6,7 @@ import { ar as arLocale, enUS } from "date-fns/locale";
 import { ArrowLeftRight, ChevronDown, ChevronLeft, ChevronRight, Globe, Loader2, PackageOpen, ReceiptText, RotateCcw, Store, Truck, Undo2, X } from "lucide-react";
 import type { ColorVariant, Product } from "@shared/schema";
 import { sortSizes } from "@/lib/utils";
+import { withSign } from "@/lib/withSign";
 
 /**
  * The sales button on the POS product window (admins only, beside the cost lock).
@@ -75,7 +76,7 @@ interface SalesAnswer {
   };
 }
 
-const money = (n: number) => `₪${(Math.round(n * 100) / 100).toLocaleString("en-US", { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
+const money = (n: number) => withSign(n, (v) => `₪${(Math.round(v * 100) / 100).toLocaleString("en-US", { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 })}`);
 
 const PAGE = 60;
 

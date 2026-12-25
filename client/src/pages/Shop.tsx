@@ -1,4 +1,5 @@
 import { salePriceOf, sellingPrice } from "@shared/pricing";
+import { productInSizes, sizesOf } from "@/lib/sizeFilter";
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { SlidersHorizontal, ShoppingBag } from "lucide-react";
 import { Navbar } from "@/components/layout/Navbar";
@@ -66,16 +67,7 @@ export default function Shop() {
 
   const colorGroups = useMemo(() => colorGroupsOf(products ?? []), [products]);
 
-  const allSizes = useMemo(() => {
-    if (!products) return [];
-    const set = new Set<string>();
-    products.forEach((p) => {
-      const cv = (p as any).colorVariants as ColorVariant[] | undefined;
-      if (cv && cv.length > 0) cv.forEach((v) => (v.sizes || []).forEach((s: string) => set.add(s)));
-      else (p.sizes || []).forEach((s) => set.add(s));
-    });
-    return Array.from(set);
-  }, [products]);
+  const allSizes = useMemo(() => sizesOf(products ?? []), [products]);
 
   const allBrands = useMemo(() => {
     if (!products) return [];
@@ -111,11 +103,7 @@ export default function Shop() {
       if (selectedCategory && p.categoryId !== selectedCategory) return false;
       if (searchFilter && !searchFilter(p)) return false;
       if (!productInColors(p, filters.colors)) return false;
-      if (filters.sizes.length > 0) {
-        const cv = (p as any).colorVariants as ColorVariant[] | undefined;
-        const szs: string[] = cv && cv.length > 0 ? cv.flatMap((v) => v.sizes || []) : (p.sizes || []);
-        if (!szs.some((s) => filters.sizes.includes(s))) return false;
-      }
+      if (!productInSizes(p, filters.sizes, filters.colors)) return false;
       if (filters.brands.length > 0 && !filters.brands.includes(p.brand || "")) return false;
       const price = sellingPrice(p);
       if (price < filters.priceRange[0] || price > filters.priceRange[1]) return false;

@@ -109,7 +109,7 @@ function OrderTags({ order }: { order: { deliveryMethod?: string; pickupCode?: s
       )}
       {isGuest && (
         <span className="inline-flex items-center rounded-full bg-slate-100 text-slate-700 px-2 py-0.5 text-[10px] font-semibold" data-testid="tag-guest">
-          {tx("ضيف · Guest", "Guest")}
+          {tx("بدون حساب", "Guest")}
         </span>
       )}
     </div>

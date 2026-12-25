@@ -12,6 +12,7 @@ import { queryClient, apiRequest } from "@/lib/queryClient";
 import { Plus, Trash2, Pencil, X, Check, Copy, ToggleLeft, ToggleRight, Search, ChevronDown, TicketPercent, Mail, Send, Loader2, Crown, Users, UserCheck, MessageSquare } from "lucide-react";
 import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import type { DiscountCode } from "@shared/schema";
 
 type AdminUserMinimal = {
@@ -284,19 +285,22 @@ export default function DiscountCodes() {
 
   const [bulkLoading, setBulkLoading] = useState(false);
 
-  const handleBulkDelete = async () => {
-    if (selectedIds.size === 0) return;
+  // What is about to be deleted, once she says yes: one code, or the ticked ones.
+  const [askDelete, setAskDelete] = useState<DiscountCode[] | null>(null);
+
+  const handleBulkDelete = async (ids: number[]) => {
+    if (ids.length === 0) return;
     setBulkLoading(true);
     try {
-      for (const id of selectedIds) {
+      for (const id of ids) {
         await apiRequest("DELETE", `/api/admin/discount-codes/${id}`);
       }
-      queryClient.invalidateQueries({ queryKey: ["/api/admin/discount-codes"] });
-      toast({ title: ar ? `تم حذف ${selectedIds.size} كود` : `Deleted ${selectedIds.size} code(s)` });
+      toast({ title: ar ? `تم حذف ${ids.length} كود` : `Deleted ${ids.length} code(s)` });
       setSelectedIds(new Set());
     } catch {
-      toast({ title: ar ? "فشل الحذف" : "Delete failed", variant: "destructive" });
+      toast({ title: ar ? "فشل الحذف" : "Delete failed", description: ar ? "جرّب كمان مرة." : "Please try again.", variant: "destructive" });
     }
+    queryClient.invalidateQueries({ queryKey: ["/api/admin/discount-codes"] });
     setBulkLoading(false);
   };
 
@@ -504,7 +508,7 @@ export default function DiscountCodes() {
             <Button size="sm" variant="outline" className="rounded-none text-orange-700 border-orange-300 hover:bg-orange-50 dark:hover:bg-orange-950/30 h-8 text-xs" onClick={() => handleBulkToggle(false)} disabled={bulkLoading} data-testid="button-bulk-deactivate">
               <ToggleLeft className="w-3.5 h-3.5 me-1" />{ar ? "تعطيل" : "Deactivate"}
             </Button>
-            <Button size="sm" variant="destructive" className="dark-red-zone rounded-none h-8 text-xs" onClick={handleBulkDelete} disabled={bulkLoading} data-testid="button-bulk-delete-codes">
+            <Button size="sm" variant="destructive" className="dark-red-zone rounded-none h-8 text-xs" onClick={() => setAskDelete(codes.filter((c) => selectedIds.has(c.id)))} disabled={bulkLoading} data-testid="button-bulk-delete-codes">
               <Trash2 className="w-3.5 h-3.5 me-1" />{ar ? "حذف المحدد" : "Delete Selected"}
             </Button>
           </div>
@@ -756,7 +760,7 @@ export default function DiscountCodes() {
             <thead>
               <tr className="border-b border-border text-muted-foreground">
                 <th className="py-3 px-2 w-10">
-                  <input type="checkbox" checked={allSelected} onChange={toggleSelectAll} className="w-4 h-4 cursor-pointer" data-testid="checkbox-select-all-codes" />
+                  <input type="checkbox" aria-label={ar ? "اختيار الكل" : "Select all"} checked={allSelected} onChange={toggleSelectAll} className="w-4 h-4 cursor-pointer" data-testid="checkbox-select-all-codes" />
                 </th>
                 <th className="text-start py-3 px-2 font-medium">{ar ? "الكود" : "Code"}</th>
                 <th className="text-start py-3 px-2 font-medium">{ar ? "الخصم" : "Discount"}</th>
@@ -784,12 +788,12 @@ export default function DiscountCodes() {
                 return (
                   <tr key={d.id} className={`border-b border-border/50 hover:bg-muted/50 ${isSelected ? "bg-muted/30" : ""}`} data-testid={`row-discount-${d.id}`}>
                     <td className="py-3 px-2">
-                      <input type="checkbox" checked={isSelected} onChange={() => toggleSelect(d.id)} className="w-4 h-4 cursor-pointer" data-testid={`checkbox-select-code-${d.id}`} />
+                      <input type="checkbox" aria-label={ar ? `اختيار ${d.code}` : `Select ${d.code}`} checked={isSelected} onChange={() => toggleSelect(d.id)} className="w-4 h-4 cursor-pointer" data-testid={`checkbox-select-code-${d.id}`} />
                     </td>
                     <td className="py-3 px-2">
                       <div className="flex items-center gap-2">
                         <code className="bg-muted px-2 py-0.5 text-xs font-mono font-bold tracking-widest">{d.code}</code>
-                        <button onClick={() => copyCode(d.code)} className="text-muted-foreground hover:text-foreground" data-testid={`button-copy-${d.id}`}>
+                        <button onClick={() => copyCode(d.code)} aria-label={ar ? "نسخ الكود" : "Copy code"} className="text-muted-foreground hover:text-foreground" data-testid={`button-copy-${d.id}`}>
                           <Copy className="w-3.5 h-3.5" />
                         </button>
                       </div>
@@ -834,8 +838,8 @@ export default function DiscountCodes() {
                     </td>
                     <td className="py-3 px-2">
                       <div className="flex items-center gap-1">
-                        <button onClick={() => startEdit(d)} className="p-1.5 hover:bg-muted rounded" data-testid={`button-edit-${d.id}`}><Pencil className="w-3.5 h-3.5" /></button>
-                        <button onClick={() => deleteMutation.mutate(d.id)} className="p-1.5 hover:bg-muted rounded text-destructive" data-testid={`button-delete-${d.id}`}><Trash2 className="w-3.5 h-3.5" /></button>
+                        <button onClick={() => startEdit(d)} aria-label={ar ? "تعديل" : "Edit"} title={ar ? "تعديل" : "Edit"} className="p-1.5 hover:bg-muted rounded" data-testid={`button-edit-${d.id}`}><Pencil className="w-3.5 h-3.5" /></button>
+                        <button onClick={() => setAskDelete([d])} aria-label={ar ? "حذف" : "Delete"} title={ar ? "حذف" : "Delete"} className="p-1.5 hover:bg-muted rounded text-destructive" data-testid={`button-delete-${d.id}`}><Trash2 className="w-3.5 h-3.5" /></button>
                         <button
                           onClick={() => openEmailDialog(d)}
                           className="p-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 rounded text-blue-600 dark:text-blue-400"
@@ -1146,6 +1150,35 @@ export default function DiscountCodes() {
           </div>
         </DialogContent>
       </Dialog>
+
+      <AlertDialog open={!!askDelete} onOpenChange={(open) => !open && setAskDelete(null)}>
+        <AlertDialogContent data-testid="dialog-delete-codes">
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {(askDelete?.length ?? 0) > 1
+                ? (ar ? `تحذف ${askDelete!.length} أكواد؟` : `Delete ${askDelete!.length} codes?`)
+                : (ar ? "تحذف الكود " : "Delete the code ")}
+              {askDelete?.length === 1 && <bdi className="font-mono">{askDelete[0].code}</bdi>}
+              {askDelete?.length === 1 && (ar ? "؟" : "?")}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {ar
+                ? "الزبونات اللي معهم الكود ما بيقدروا يستعملوه بعدها. إذا بدك توقفه بس، عدّله وشيل «مفعّل»."
+                : "Customers who have it can't use it any more. To pause it instead, edit it and untick “Active”."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel data-testid="button-keep-codes">{ar ? "إلغاء" : "Cancel"}</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-red-600 text-white hover:bg-red-700"
+              onClick={() => { if (askDelete?.length === 1 && !selectedIds.has(askDelete[0].id)) deleteMutation.mutate(askDelete[0].id); else void handleBulkDelete((askDelete || []).map((c) => c.id)); }}
+              data-testid="button-confirm-delete-codes"
+            >
+              {ar ? "حذف" : "Delete"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </AdminLayout>
   );
 }

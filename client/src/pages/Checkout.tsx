@@ -1505,7 +1505,7 @@ export default function Checkout() {
                     <div className="flex justify-between items-center text-green-600 dark:text-green-400">
                       <span className="flex items-center gap-1.5">
                         <Tag className="w-3.5 h-3.5" />
-                        <span className="font-medium">{appliedDiscount.code} (-{appliedDiscount.discountPercent}%)</span>
+                        <span className="ltr-num font-medium">{appliedDiscount.code} (-{appliedDiscount.discountPercent}%)</span>
                       </span>
                       <div className="flex items-center gap-2">
                         <span className="font-medium ltr-num">-₪{discountAmount.toFixed(2)}</span>

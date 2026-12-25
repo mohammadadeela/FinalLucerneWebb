@@ -9,7 +9,7 @@
  * that starts with one of the private prefixes (admin_, staff_, internal_, pos_ ...).
  */
 
-const PRIVATE_PREFIX = /^(pos|admin|staff|employee|internal|private|backup|cost|supplier|smtp)_/i;
+const PRIVATE_PREFIX = /^(pos|admin|staff|employee|internal|private|backup|cost|supplier|smtp|ollama)_/i;
 const SECRET_WORD = /(^|_)(secret|token|password|passwd|pwd|api_?key|apikey|private_?key|credential|credentials|webhook|auth)(_|$)/i;
 
 export function isPublicSettingKey(key: string): boolean {

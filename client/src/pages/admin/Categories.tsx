@@ -24,6 +24,15 @@ interface ConfirmState {
   onConfirm: () => void;
 }
 
+const slugOf = (text: string) => text.toLowerCase().trim().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "").replace(/-+/g, "-").replace(/^-|-$/g, "");
+
+/** The page's address: what was typed, else from the name, else (an Arabic name) one of its own. The link it already has is left as it is. */
+const linkOf = (typed: string, name: string, kind: string, current?: string | null) => {
+  if (current && typed === current) return current;
+  const fromName = slugOf(name);
+  return slugOf(typed) || (/[a-z]/.test(fromName) ? fromName : `${kind}-${Date.now().toString(36)}`);
+};
+
 export default function AdminCategories() {
   const { data: categories, isLoading: catLoading } = useCategories();
   const { data: subcategoriesData, isLoading: subLoading } = useQuery<Subcategory[]>({
@@ -61,7 +70,7 @@ export default function AdminCategories() {
     e.preventDefault();
     if (!editingCat) return;
     try {
-      const slug = editCatForm.slug || editCatForm.name.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "");
+      const slug = linkOf(editCatForm.slug, editCatForm.name, "category", editingCat.slug);
       await updateCat.mutateAsync({ id: editingCat.id, name: editCatForm.name, nameAr: editCatForm.nameAr || null, slug, sizeGuide: editCatForm.sizeGuide });
       toast({ title: isAr ? "تم تحديث الفئة" : "Category updated" });
       setEditCatDialogOpen(false);
@@ -205,7 +214,7 @@ export default function AdminCategories() {
   const handleSubmitSub = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const slug = subForm.slug || subForm.name.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "");
+      const slug = linkOf(subForm.slug, subForm.name, "type", editingSub?.slug);
       const payload = { ...subForm, slug, nameAr: subForm.nameAr || null, image: subForm.image || null };
       if (editingSub) {
         await updateSub.mutateAsync({ id: editingSub.id, ...payload });
@@ -223,7 +232,7 @@ export default function AdminCategories() {
   const handleSubmitCat = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const slug = catForm.slug || catForm.name.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "");
+      const slug = linkOf(catForm.slug, catForm.name, "category");
       await createCat.mutateAsync({ name: catForm.name, nameAr: catForm.nameAr || null, slug, image: catForm.image || null });
       toast({ title: isAr ? "تم إضافة الفئة" : "Category added" });
       setCatDialogOpen(false);
@@ -563,11 +572,11 @@ export default function AdminCategories() {
           <form onSubmit={handleSubmitEditCat} className="space-y-4 mt-4">
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label className="text-sm font-medium text-end block">{isAr ? "الاسم بالعربية *" : "Arabic Name *"}</Label>
+                <Label className="block text-sm font-medium">{isAr ? "الاسم بالعربية *" : "Arabic Name *"}</Label>
                 <Input required value={editCatForm.nameAr} onChange={e => setEditCatForm({ ...editCatForm, nameAr: e.target.value })} dir="rtl" placeholder="مثال: فساتين" data-testid="input-edit-cat-name-ar" />
               </div>
               <div className="space-y-1.5">
-                <Label className="text-sm font-medium">{isAr ? "الاسم بالإنجليزية *" : "English Name *"}</Label>
+                <Label className="block text-sm font-medium">{isAr ? "الاسم بالإنجليزية *" : "English Name *"}</Label>
                 <Input required value={editCatForm.name} onChange={e => setEditCatForm({ ...editCatForm, name: e.target.value })} dir="ltr" placeholder="e.g. Dresses" data-testid="input-edit-cat-name" />
               </div>
             </div>
@@ -609,11 +618,11 @@ export default function AdminCategories() {
           <form onSubmit={handleSubmitCat} className="space-y-4 mt-4">
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label className="text-sm font-medium text-end block">{isAr ? "الاسم بالعربية *" : "Arabic Name *"}</Label>
+                <Label className="block text-sm font-medium">{isAr ? "الاسم بالعربية *" : "Arabic Name *"}</Label>
                 <Input required value={catForm.nameAr} onChange={e => setCatForm({ ...catForm, nameAr: e.target.value })} dir="rtl" placeholder="مثال: فساتين" data-testid="input-cat-name-ar" />
               </div>
               <div className="space-y-1.5">
-                <Label className="text-sm font-medium">{isAr ? "الاسم بالإنجليزية *" : "English Name *"}</Label>
+                <Label className="block text-sm font-medium">{isAr ? "الاسم بالإنجليزية *" : "English Name *"}</Label>
                 <Input required value={catForm.name} onChange={e => setCatForm({ ...catForm, name: e.target.value })} dir="ltr" placeholder="e.g. Dresses" data-testid="input-cat-name" />
               </div>
             </div>

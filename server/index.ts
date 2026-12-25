@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { TRUSTED_PROXIES } from "./clientIp";
 import { startAutoViews } from "./autoViews";
 import express, { type Request, Response, NextFunction } from "express";
 import cors from "cors";
@@ -51,7 +52,7 @@ app.get("/api/health", (_req, res) => {
 });
 
 // Trust proxy so secure cookies / IPs work behind Replit's / Hostinger's edge proxy
-app.set("trust proxy", true);
+app.set("trust proxy", TRUSTED_PROXIES);
 
 // Security headers (XSS, clickjacking, MIME-sniff, referrer policy, etc.).
 // CSP is disabled because the frontend uses Vite/React with inline styles and
@@ -129,9 +130,12 @@ app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
 // shoppers but blocks runaway clients.
 const apiLimiter = rateLimit({
   windowMs: 60 * 1000,
-  max: 300,
+  // Phones on mobile data share one address between hundreds of people, and a page asks a dozen things:
+  // this only stops a flood. What can be guessed or spent (sign-in, codes, orders, the chat) has its own limits.
+  max: 1500,
   standardHeaders: true,
   legacyHeaders: false,
+  message: { message: "too_many_requests" },
   // Skip Stripe webhook — Stripe IPs send bursts and have their own signature
   // auth. `req.path` inside a mounted middleware is relative to the mount
   // point ("/api"), so the literal path here is "/stripe/webhook".

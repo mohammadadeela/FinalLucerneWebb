@@ -33,11 +33,13 @@ type ItemSelection = {
 // ── Per-item size/color picker ─────────────────────────────────────────────
 function ItemSizePicker({
   productId,
+  boughtColor,
   selection,
   onChange,
   ar,
 }: {
   productId: number;
+  boughtColor?: string | null;
   selection: ItemSelection;
   onChange: (s: ItemSelection) => void;
   ar: boolean;
@@ -78,6 +80,14 @@ function ItemSizePicker({
     }
     return ((product.colors ?? []) as string[]).filter(Boolean);
   }, [product]);
+
+  // Most often she wants the same colour in another size: it is picked for her, and so is the only colour there is.
+  useEffect(() => {
+    if (selection.color || availableColors.length === 0) return;
+    const likely = availableColors.find((c) => c === boughtColor) ?? (availableColors.length === 1 ? availableColors[0] : undefined);
+    if (likely) onChange({ ...selection, color: likely, size: "", valid: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [availableColors]);
 
   const noSizes = !isLoading && availableSizes.length === 0;
   const sizeValid = !!selection.size && availableSizes.includes(selection.size);
@@ -382,6 +392,7 @@ export function ExchangeRequestDialog({
                       <div className="px-3 pb-3">
                         <ItemSizePicker
                           productId={item.productId}
+                          boughtColor={item.color}
                           selection={selections[item.id]!}
                           onChange={(sel) => updateSelection(item.id, sel)}
                           ar={ar}

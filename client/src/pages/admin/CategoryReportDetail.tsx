@@ -12,6 +12,7 @@ import {
   Warehouse, Package, Trophy, Layers, TrendingUp, CheckCircle2, AlertTriangle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { withSign } from "@/lib/withSign";
 
 const WEBSITE_COLOR = "#7C6EFA";
 const POS_COLOR = "#F06292";
@@ -117,7 +118,7 @@ export default function CategoryReportDetail() {
     enabled: !!categoryId,
   });
 
-  const fmt = (n: number) => `₪${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const fmt = (n: number) => withSign(n, (v) => `₪${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 
   if (isLoading) {
     return (
@@ -301,11 +302,11 @@ export default function CategoryReportDetail() {
         <div className="grid grid-cols-2 gap-4 mt-4 pt-4 border-t border-border text-sm">
           <div>
             <span className="text-muted-foreground">{isAr ? "إجمالي الكاش: " : "Total Cash: "}</span>
-            <span className="font-semibold text-teal-600 dark:text-teal-400">{fmt(combinedCash)}</span>
+            <span className="ltr-num font-semibold text-teal-600 dark:text-teal-400">{fmt(combinedCash)}</span>
           </div>
           <div>
             <span className="text-muted-foreground">{isAr ? "إجمالي البطاقة: " : "Total Card: "}</span>
-            <span className="font-semibold text-sky-600 dark:text-sky-400">{fmt(combinedCard)}</span>
+            <span className="ltr-num font-semibold text-sky-600 dark:text-sky-400">{fmt(combinedCard)}</span>
           </div>
         </div>
       </div>

@@ -4,6 +4,7 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { X } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { currentUiLanguage } from "@/lib/user-errors"
 
 const ToastProvider = ToastPrimitives.Provider
 
@@ -81,6 +82,7 @@ const ToastClose = React.forwardRef<
       className
     )}
     toast-close=""
+    aria-label={currentUiLanguage() === "ar" ? "إغلاق" : "Close"}
     {...props}
   >
     <X className="h-4 w-4" />

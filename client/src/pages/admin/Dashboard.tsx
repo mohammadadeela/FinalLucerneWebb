@@ -48,6 +48,7 @@ import { AdminLayout } from "@/components/layout/AdminLayout";
 import { useLanguage } from "@/i18n";
 import { actionCount, invoiceCount, pieceCount } from "@/lib/counted";
 import { Input } from "@/components/ui/input";
+import { withSign } from "@/lib/withSign";
 
 /* ── Types ───────────────────────────────────────────────────────────── */
 interface AuditRow {
@@ -135,7 +136,7 @@ const TONE: Record<string, string> = {
   purple: "bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300",
   slate: "bg-muted text-muted-foreground",
 };
-const money = (n: number) => `₪${n.toFixed(2)}`;
+const money = (n: number) => withSign(n, (v) => `₪${v.toFixed(2)}`);
 
 // A POS "sale" whose note marks it as an exchange invoice is shown as an
 // exchange; a /return with mode=exchange too. Everything else keeps its key.
@@ -496,6 +497,15 @@ function Kpi({ label, value, sub, icon: Icon, tone, onClick }: { label: string; 
   );
 }
 
+/** What the log keeps as a code, in words. */
+const IN_WORDS: Record<string, [string, string]> = {
+  pending: ["بالانتظار", "Pending"], readyforpickup: ["جاهز للاستلام", "Ready for pickup"], ontheway: ["بالطريق", "On the way"], delivered: ["تم التسليم", "Delivered"], cancelled: ["ملغي", "Cancelled"],
+  admin: ["أدمن", "Admin"], employee: ["موظف", "Employee"], customer: ["زبونة", "Customer"],
+  too_many_attempts: ["محاولات كثيرة", "Too many tries"], locked: ["الدخول موقّف شوي", "Locked for a while"], account_blocked: ["الحساب محظور", "Account blocked"], google_account: ["حساب Google", "Google account"],
+  wrong_credentials: ["كلمة سر غلط", "Wrong password"], invalid_password: ["كلمة سر غلط", "Wrong password"], invalid_credentials: ["كلمة سر غلط", "Wrong password"], email_not_found: ["إيميل غير مسجل", "Unknown email"], "not found": ["مش موجود", "Not found"],
+};
+const inWords = (code: unknown, ar: boolean) => IN_WORDS[String(code).toLowerCase()]?.[ar ? 0 : 1] ?? String(code);
+
 function DetailChips({ r, action, ar }: { r: AuditRow; action: string; ar: boolean }) {
   const d = r.details || {};
   const chips: { text: string; tone?: string }[] = [];
@@ -510,10 +520,10 @@ function DetailChips({ r, action, ar }: { r: AuditRow; action: string; ar: boole
     if (d.whole != null) chip(d.whole ? (ar ? "كلها" : "all of it") : ar ? "جزء منها" : "a part", "red");
     if (d.items) chip(pieceCount(d.items, ar));
     if (d.total != null) chip(money(Number(d.total)));
-  } else if (action === "order.status" && d.status) chip(String(d.status), "blue");
-  else if (action === "user.update") { if (d.role) chip(`${ar ? "الدور" : "role"}: ${d.role}`, "amber"); if (d.isBlocked != null) chip(d.isBlocked ? (ar ? "حظر" : "blocked") : (ar ? "إلغاء حظر" : "unblocked"), d.isBlocked ? "red" : "green"); }
+  } else if (action === "order.status" && d.status) chip(inWords(d.status, ar), "blue");
+  else if (action === "user.update") { if (d.role) chip(`${ar ? "الدور" : "role"}: ${inWords(d.role, ar)}`, "amber"); if (d.isBlocked != null) chip(d.isBlocked ? (ar ? "حظر" : "blocked") : (ar ? "إلغاء حظر" : "unblocked"), d.isBlocked ? "red" : "green"); }
   else if (action.startsWith("product.")) { if (d.price != null) chip(`${ar ? "سعر" : "price"} ${money(Number(d.price))}`); if (Number(d.discountPrice) > 0) chip(`${ar ? "بعد الخصم" : "sale"} ${money(Number(d.discountPrice))}`, "amber"); if (d.count) chip(`${d.count} ${ar ? "منتج" : "products"}`); }
-  else if (action === "auth.login_failed" && d.reason) chip(String(d.reason), "red");
+  else if (action === "auth.login_failed" && d.reason) chip(inWords(d.reason, ar), "red");
   else if (d.count) chip(`${d.count}`);
   if (chips.length === 0) return null;
   return (

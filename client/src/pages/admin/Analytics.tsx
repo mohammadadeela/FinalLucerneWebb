@@ -16,6 +16,7 @@ import { useCategories } from "@/hooks/use-categories";
 import { capitalRule, useCapital, type Capital } from "@/hooks/use-capital";
 import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
+import { withSign } from "@/lib/withSign";
 
 // Admin tabs are often left open all day. 30s polling on heavy aggregate
 // queries was a primary contributor to VPS CPU exhaustion. Slow to 2 minutes
@@ -156,7 +157,7 @@ export default function Analytics() {
     ? new Date(dataUpdatedAt).toLocaleTimeString(isAr ? "ar" : "en", { hour: "2-digit", minute: "2-digit", second: "2-digit" })
     : null;
 
-  const fmt = (n: number) => `₪${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const fmt = (n: number) => withSign(n, (v) => `₪${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 
   const monthlyData = data ? buildMonthlyTimeline(data.websiteMonthly, data.posMonthly, language, selectedMonth) : [];
   const profitByCategory = new Map((data?.categoryProfit ?? []).map((r) => [r.category, r.profit]));
@@ -206,7 +207,7 @@ export default function Analytics() {
 
   // Region name lookup from shipping zones settings
   const shippingZones = getShippingZones(siteSettings);
-  const zoneNameMap: Record<string, string> = {};
+  const zoneNameMap: Record<string, string> = { pickup: isAr ? "استلام من المتجر" : "Store pickup" };
   shippingZones.forEach(z => {
     zoneNameMap[z.id] = isAr ? (z.nameAr || z.nameEn) : z.nameEn;
   });
@@ -890,12 +891,12 @@ function InventoryTab({ stock, loading, isAr, fmt }: { stock?: Capital; loading:
   }
   const { total } = stock;
   const summaryInv = [
-    { label: isAr ? "إجمالي المنتجات" : "Total Products",           value: total.productCount.toLocaleString(), icon: Package,      color: "text-violet-600", bg: "bg-violet-50 dark:bg-violet-950/30" },
-    { label: isAr ? "إجمالي الوحدات في المخزن" : "Total Stock Units", value: total.totalUnits.toLocaleString(),   icon: Warehouse,    color: "text-sky-600",    bg: "bg-sky-50 dark:bg-sky-950/30" },
+    { label: isAr ? "إجمالي المنتجات" : "Total Products",           value: total.productCount.toLocaleString("en-US"), icon: Package,      color: "text-violet-600", bg: "bg-violet-50 dark:bg-violet-950/30" },
+    { label: isAr ? "إجمالي الوحدات في المخزن" : "Total Stock Units", value: total.totalUnits.toLocaleString("en-US"),   icon: Warehouse,    color: "text-sky-600",    bg: "bg-sky-50 dark:bg-sky-950/30" },
     { label: isAr ? "قيمة المخزون (سعر البيع)" : "Inventory Value",   value: fmt(total.sellingValue),             icon: ShoppingBag,  color: "text-emerald-600",bg: "bg-emerald-50 dark:bg-emerald-950/30" },
     { label: isAr ? "رأس المال بالمخزن" : "Capital in Stock",         value: fmt(total.capital),                  icon: Banknote,     color: "text-amber-600",  bg: "bg-amber-50 dark:bg-amber-950/30" },
-    { label: isAr ? "منتجات متوفرة" : "In-Stock Products",            value: total.inStockCount.toLocaleString(), icon: CheckCircle2, color: "text-teal-600",   bg: "bg-teal-50 dark:bg-teal-950/30" },
-    { label: isAr ? "منتجات نفذت" : "Out-of-Stock Products",          value: total.outOfStockCount.toLocaleString(), icon: AlertTriangle,color: "text-rose-600",   bg: "bg-rose-50 dark:bg-rose-950/30" },
+    { label: isAr ? "منتجات متوفرة" : "In-Stock Products",            value: total.inStockCount.toLocaleString("en-US"), icon: CheckCircle2, color: "text-teal-600",   bg: "bg-teal-50 dark:bg-teal-950/30" },
+    { label: isAr ? "منتجات نفذت" : "Out-of-Stock Products",          value: total.outOfStockCount.toLocaleString("en-US"), icon: AlertTriangle,color: "text-rose-600",   bg: "bg-rose-50 dark:bg-rose-950/30" },
   ];
   // A category, and under it its subcategories.
   const rows = stock.categories.flatMap((c) => [{ row: c as Capital["categories"][number]["inside"][number], under: 0 }, ...c.inside.map((row) => ({ row, under: c.id }))]);
@@ -960,7 +961,7 @@ function InventoryTab({ stock, loading, isAr, fmt }: { stock?: Capital; loading:
                       ? <span className="text-rose-600 dark:text-rose-400 font-medium">{row.outOfStockCount}</span>
                       : <span className="text-muted-foreground">0</span>}
                   </td>
-                  <td className={`${cell} text-sky-600 dark:text-sky-400`}>{row.totalUnits.toLocaleString()}</td>
+                  <td className={`${cell} text-sky-600 dark:text-sky-400`}>{row.totalUnits.toLocaleString("en-US")}</td>
                   <td className={`${cell} text-muted-foreground`}>{fmt(row.avgPrice)}</td>
                   <td className={`${cell} text-emerald-600 dark:text-emerald-400 font-medium`}>{fmt(row.sellingValue)}</td>
                   <td className={`${cell} text-amber-600 dark:text-amber-400 font-semibold`}>{fmt(row.capital)}</td>
@@ -971,7 +972,7 @@ function InventoryTab({ stock, loading, isAr, fmt }: { stock?: Capital; loading:
                 <td className={cell}>{total.productCount}</td>
                 <td className={`${cell} text-teal-600 dark:text-teal-400`}>{total.inStockCount}</td>
                 <td className={`${cell} text-rose-600 dark:text-rose-400`}>{total.outOfStockCount}</td>
-                <td className={`${cell} text-sky-600 dark:text-sky-400`}>{total.totalUnits.toLocaleString()}</td>
+                <td className={`${cell} text-sky-600 dark:text-sky-400`}>{total.totalUnits.toLocaleString("en-US")}</td>
                 <td className={`${cell} text-muted-foreground`}>{fmt(total.avgPrice)}</td>
                 <td className={`${cell} text-emerald-600 dark:text-emerald-400`}>{fmt(total.sellingValue)}</td>
                 <td className={`${cell} text-amber-600 dark:text-amber-400`} data-testid="value-stock-capital">{fmt(total.capital)}</td>

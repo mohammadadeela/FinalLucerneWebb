@@ -2392,7 +2392,7 @@ function ShippingZonesCard({ values, onChange }: { values: Record<string, string
                     type="number"
                     min={0}
                     value={zone.price}
-                    onChange={(e) => updateZone(idx, "price", Number(e.target.value))}
+                    onChange={(e) => updateZone(idx, "price", Math.max(0, Number(e.target.value) || 0))}
                     className="text-sm"
                     data-testid={`input-zone-price-${idx}`}
                   />
@@ -3045,6 +3045,15 @@ function sectionMatches(q: string, labelAr: string, labelEn: string) {
   return labelAr.includes(query) || labelEn.toLowerCase().includes(query);
 }
 
+/** A delivery area with no name would be an empty choice at checkout. */
+const namelessZone = (raw: unknown): boolean => {
+  try {
+    return (JSON.parse(String(raw || "[]")) as { nameAr?: string; nameEn?: string }[]).some((z) => !z.nameAr?.trim() && !z.nameEn?.trim());
+  } catch {
+    return false;
+  }
+};
+
 function SiteContentSummary({ values }: { values: Record<string, string> }) {
   useLanguage(); // re-render when the admin language changes
   const on = QUICK_TOGGLES.filter((t) => isToggleOn(t, values)).length;
@@ -3113,6 +3122,7 @@ export default function SiteContent() {
 
   const saveMutation = useMutation({
     mutationFn: async () => {
+      if (namelessZone((local as any).shipping_zones)) throw new Error("zone_name");
       await apiRequest("POST", "/api/site-settings/bulk", local);
     },
     onSuccess: () => {
@@ -3120,8 +3130,12 @@ export default function SiteContent() {
       setLocal({});
       toast({ title: tx("تم الحفظ بنجاح ✓", "Saved ✓") });
     },
-    onError: () => {
-      toast({ title: tx("فشل الحفظ", "Save failed"), variant: "destructive" });
+    onError: (err: Error) => {
+      toast({
+        title: tx("فشل الحفظ", "Save failed"),
+        description: err.message === "zone_name" ? tx("اكتب اسم كل منطقة توصيل قبل الحفظ.", "Give every delivery area a name before saving.") : tx("جرّب كمان مرة بعد شوي.", "Please try again in a moment."),
+        variant: "destructive",
+      });
     },
   });
 

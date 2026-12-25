@@ -2726,6 +2726,7 @@ className="underline hover:text-foreground"
 onClick={() => setQuantity(Math.max(1, quantity - 1))}
 disabled={!canAdd}
 className="w-12 h-14 flex items-center justify-center hover:bg-secondary transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+aria-label={language === "ar" ? "نقّصي الكمية" : "Fewer"}
 data-testid="button-qty-minus"
 >
 <Minus className="w-3.5 h-3.5" />
@@ -2742,6 +2743,7 @@ setQuantity(Math.min(remainingStock, quantity + 1))
 }
 disabled={!canAdd || quantity >= remainingStock}
 className="w-12 h-14 flex items-center justify-center hover:bg-secondary transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+aria-label={language === "ar" ? "زيدي الكمية" : "More"}
 data-testid="button-qty-plus"
 >
 <Plus className="w-3.5 h-3.5" />

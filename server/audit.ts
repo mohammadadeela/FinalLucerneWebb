@@ -332,8 +332,7 @@ export function auditMiddleware(req: Request, res: Response, next: NextFunction)
 }
 
 function clientIp(req: Request): string | null {
-  const fwd = req.headers["x-forwarded-for"];
-  const raw = (Array.isArray(fwd) ? fwd[0] : fwd || "").split(",")[0].trim() || req.ip || null;
+  const raw = req.ip || null;
   return raw ? raw.replace(/^::ffff:/, "") : null;
 }
 

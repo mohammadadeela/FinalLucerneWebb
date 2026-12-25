@@ -83,4 +83,11 @@ assert.equal(swatchesOf({ name: "أبيض", colorCode: "#f7f7f8", colorTags: ["b
 }
 assert.ok(isColorNamed("اسود", COLOR_FAMILIES[0].members[0]) && isColorNamed("black", COLOR_FAMILIES[0].members[0]) && !isColorNamed("", COLOR_FAMILIES[0].members[0]));
 
+/* ── In English: the name itself, or word by word ── */
+for (const [ar, en] of [["جملي", "Camel"], ["بني غامق", "Dark Brown"], ["أسود لميع", "Patent Black"], ["أبيض وأسود", "White & Black"], ["وردي مطفي", "Matte Pink"], ["بني محروق", "Burnt Brown"], ["أسود شمواه", "Black Suede"],
+  ["باستيل", "Pastel"], ["متعدد الألوان", "Multicolor"], ["جلد نمر", "Leopard Print"], ["جلد أفعى", "Snake Print"], ["أخضر عسكري", "Army Green"], ["لحمي", "Nude"], ["بيبي بلو", "Baby Blue"], ["كروكو بني", "Croco Brown"],
+  ["لون غريب", "لون غريب"], ["", ""], ["Rose Gold", "Rose Gold"], ["Something", "Something"]]) assert.equal(translateColorName(ar, "en"), en, ar);
+assert.equal(translateColorName("أسود لميع", "ar"), "أسود لميع");
+for (const [name, family] of [["شمباني", "neutral"], ["قهوة", "brown"], ["جينز", "blue"], ["عنبي", "purple"], ["عنابي", "red"], ["تفاحي", "green"], ["سيلفر", "silver"], ["زهر", "pink"]]) assert.equal(getColorFamily(name)?.key, family, name);
+
 console.log("colour families: all checks passed");

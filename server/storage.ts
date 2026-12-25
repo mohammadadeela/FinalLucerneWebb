@@ -396,7 +396,7 @@ export interface IStorage {
   getWishlist(userId: number): Promise<Wishlist[]>;
   getWishlistWithProducts(userId: number): Promise<(Wishlist & { product: Product | null })[]>;
   addToWishlist(userId: number, productId: number, color?: string | null): Promise<Wishlist>;
-  removeFromWishlist(id: number): Promise<boolean>;
+  removeFromWishlist(id: number, userId: number): Promise<boolean>;
   isInWishlist(userId: number, productId: number): Promise<boolean>;
 
   // Cart
@@ -1283,8 +1283,8 @@ export class DatabaseStorage implements IStorage {
     return item;
   }
 
-  async removeFromWishlist(id: number): Promise<boolean> {
-    const [deleted] = await db.delete(wishlist).where(eq(wishlist.id, id)).returning();
+  async removeFromWishlist(id: number, userId: number): Promise<boolean> {
+    const [deleted] = await db.delete(wishlist).where(and(eq(wishlist.id, id), eq(wishlist.userId, userId))).returning();
     return !!deleted;
   }
 

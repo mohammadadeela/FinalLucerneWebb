@@ -323,7 +323,7 @@ export default function DatabaseAdmin() {
                       ? "bg-background/20 text-background/80"
                       : "bg-muted text-muted-foreground"
                   }`}>
-                    {t.count.toLocaleString()}
+                    {t.count.toLocaleString("en-US")}
                   </span>
                 </button>
               ))
@@ -345,7 +345,7 @@ export default function DatabaseAdmin() {
               <div className="flex items-center gap-3 px-4 py-3 border-b border-border bg-muted/20 flex-wrap gap-y-2">
                 <span className="font-mono font-bold text-sm">{selectedTable}</span>
                 <span className="text-xs text-muted-foreground">
-                  {tableData ? `${tableData.total.toLocaleString()} ${ar ? "صف" : "rows"}` : ""}
+                  {tableData ? `${tableData.total.toLocaleString("en-US")} ${ar ? "صف" : "rows"}` : ""}
                 </span>
 
                 {/* Tabs */}
@@ -613,8 +613,8 @@ export default function DatabaseAdmin() {
                     <div className="flex items-center justify-between px-4 py-2.5 border-t border-border bg-muted/20">
                       <span className="text-xs text-muted-foreground">
                         {ar
-                          ? `الصفحة ${page} من ${totalPages} · إجمالي ${tableData.total.toLocaleString()} صف`
-                          : `Page ${page} of ${totalPages} · ${tableData.total.toLocaleString()} total rows`}
+                          ? `الصفحة ${page} من ${totalPages} · إجمالي ${tableData.total.toLocaleString("en-US")} صف`
+                          : `Page ${page} of ${totalPages} · ${tableData.total.toLocaleString("en-US")} total rows`}
                       </span>
                       <div className="flex items-center gap-1">
                         <button

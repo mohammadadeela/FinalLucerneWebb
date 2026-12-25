@@ -104,6 +104,7 @@ import { registerPosServiceWorker } from "@/lib/pos-sw";
 import { describePrintFailure } from "@/lib/print-errors";
 import { useSiteSettings, getShippingZones } from "@/hooks/use-site-settings";
 import { normalizeText } from "@/lib/smartSearch";
+import { withSign } from "@/lib/withSign";
 
 /* ── POS product image with blur-up placeholder (same pattern as home page) */
 const PosProductImage = memo(function PosProductImage({
@@ -4862,7 +4863,7 @@ ${noteHtml}
                 {ar
                   ? `فاتورة (${h.cart.length})`
                   : `Cart (${h.cart.length})`} ·{" "}
-                {h.time.toLocaleTimeString([], {
+                {h.time.toLocaleTimeString("en-GB", {
                   hour: "2-digit",
                   minute: "2-digit",
                 })}
@@ -4945,7 +4946,7 @@ ${noteHtml}
               },
               {
                 label: ar ? "ربح اليوم" : "Today's Profit",
-                value: posProfit ? `₪${posProfit.today.toFixed(2)}` : "…",
+                value: posProfit ? withSign(posProfit.today, (v) => `₪${v.toFixed(2)}`) : "…",
                 icon: <TrendingUp className="w-5 h-5" />,
                 bg: "bg-emerald-50 dark:bg-emerald-950/30",
                 border: "border-emerald-300 dark:border-emerald-700",

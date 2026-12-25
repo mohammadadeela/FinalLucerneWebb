@@ -25,11 +25,12 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Input } from "@/components/ui/input";
 import { posMethod, posSale } from "@shared/posMath";
 import { standingReturns } from "@shared/posReturn";
+import { withSign } from "@/lib/withSign";
 
 /* The invoices this employee rang up, each with what it is worth now: what came back is not sold, whoever
    took it in, and it comes off the invoice it was sold on (the rules are in shared/posMath.ts, as in the
    till's page and the reports). */
-const money = (n: number) => `₪${n.toFixed(2)}`;
+const money = (n: number) => withSign(n, (v) => `₪${v.toFixed(2)}`);
 type Piece = { productId: number; name?: string; size?: string; color?: string; barcode?: string | null; quantity: number; price: number; back?: boolean };
 type Row = {
   order: any;

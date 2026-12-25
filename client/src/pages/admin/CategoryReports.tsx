@@ -6,8 +6,9 @@ import { Button } from "@/components/ui/button";
 import { capitalRule, useCapital, type CapitalRow } from "@/hooks/use-capital";
 import { useLanguage } from "@/i18n";
 import { counted, pieceCount } from "@/lib/counted";
+import { withSign } from "@/lib/withSign";
 
-const money = (n: number) => `₪${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const money = (n: number) => withSign(n, (v) => `₪${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 
 /** The capital of every category and of its subcategories. A press on a category opens its full report. */
 export default function CategoryReports() {

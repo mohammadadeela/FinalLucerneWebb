@@ -377,7 +377,7 @@ export default function Profile() {
                       <div className="grid grid-cols-2 gap-3 mb-5">
                         <div>
                           <p className="text-[10px] uppercase tracking-widest text-white/70 mb-1 flex items-center gap-1.5"><Coins className="w-3.5 h-3.5 text-amber-200" />{ar ? "نقاطك" : "Points"}</p>
-                          <p className="text-3xl font-bold" data-testid="text-loyalty-points">{points.toLocaleString()}</p>
+                          <p className="text-3xl font-bold" data-testid="text-loyalty-points">{points.toLocaleString("en-US")}</p>
                         </div>
                         <div className="text-end">
                           <p className="text-[10px] uppercase tracking-widest text-white/70 mb-1 flex items-center justify-end gap-1.5"><Wallet className="w-3.5 h-3.5 text-amber-200" />{ar ? "رصيدك" : "Credit"}</p>
@@ -387,7 +387,7 @@ export default function Profile() {
 
                       {/* Progress bar */}
                       <div className="mb-2 flex items-center justify-between text-[11px] text-white/80">
-                        <span className="ltr-num">{remaining > 0 ? `${points} / ${POINTS_TO_CONVERT}` : points.toLocaleString()}</span>
+                        <span className="ltr-num">{remaining > 0 ? `${points} / ${POINTS_TO_CONVERT}` : points.toLocaleString("en-US")}</span>
                         <span data-testid="text-loyalty-next">
                           {remaining > 0
                             ? ar ? <>بقي {remaining} نقطة لتحصلي على <span className="ltr-num">₪{POINTS_TO_CONVERT / POINTS_PER_SHEKEL}</span></> : `${remaining} more points for ₪${POINTS_TO_CONVERT / POINTS_PER_SHEKEL}`
@@ -583,8 +583,8 @@ export default function Profile() {
                   <div className="flex gap-2 overflow-x-auto pb-0.5 scrollbar-hide" data-testid="filter-status-tabs">
                     {[
                       { key: "All",       labelAr: "الكل",         labelEn: "All",        dot: "",              activeBg: "bg-foreground text-background",                              inactiveHover: "hover:bg-muted" },
-                      { key: "Pending",   labelAr: "قيد الانتظار", labelEn: "Pending",    dot: "bg-amber-400",  activeBg: "bg-amber-500 text-white",                                    inactiveHover: "hover:bg-amber-50 hover:text-amber-700 dark:hover:bg-amber-900/20 dark:hover:text-amber-400" },
-                      { key: "OnTheWay",  labelAr: "في الطريق",    labelEn: "On The Way", dot: "bg-blue-500",   activeBg: "bg-blue-600 text-white",                                     inactiveHover: "hover:bg-blue-50 hover:text-blue-700 dark:hover:bg-blue-900/20 dark:hover:text-blue-400" },
+                      { key: "Pending",   labelAr: "بالانتظار", labelEn: "Pending",    dot: "bg-amber-400",  activeBg: "bg-amber-500 text-white",                                    inactiveHover: "hover:bg-amber-50 hover:text-amber-700 dark:hover:bg-amber-900/20 dark:hover:text-amber-400" },
+                      { key: "OnTheWay",  labelAr: "بالطريق إلك",    labelEn: "On The Way", dot: "bg-blue-500",   activeBg: "bg-blue-600 text-white",                                     inactiveHover: "hover:bg-blue-50 hover:text-blue-700 dark:hover:bg-blue-900/20 dark:hover:text-blue-400" },
                       { key: "Delivered", labelAr: "تم التسليم",   labelEn: "Delivered",  dot: "bg-emerald-500",activeBg: "bg-emerald-600 text-white",                                   inactiveHover: "hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-emerald-900/20 dark:hover:text-emerald-400" },
                       { key: "Cancelled", labelAr: "ملغي",          labelEn: "Cancelled",  dot: "bg-rose-400",   activeBg: "bg-rose-600 text-white",                                     inactiveHover: "hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-900/20 dark:hover:text-rose-400" },
                     ].map(tab => {
@@ -651,7 +651,7 @@ export default function Profile() {
                     <div key={order.id} className="rounded-[1.5rem] border border-border/70 bg-gradient-to-br from-card via-card to-secondary/30 p-4 sm:p-5 shadow-sm hover:border-primary/50 hover:shadow-md transition-all" data-testid={`card-order-${order.id}`}>
                       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                         <div className="space-y-3">
-                          <div className="inline-flex items-center rounded-full border border-border/60 bg-background px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+                          <div className="inline-flex items-center gap-1 rounded-full border border-border/60 bg-background px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
                             {t.profile.orderNumber} <span className="ltr-num">#{order.id.toString().padStart(6, '0')}</span>
                           </div>
                           <div className="space-y-1">
@@ -1148,7 +1148,7 @@ export default function Profile() {
                   <div className="relative mt-4 grid grid-cols-2 gap-3 text-white">
                     <div>
                       <p className="text-[10px] uppercase tracking-widest text-white/75 mb-0.5 flex items-center gap-1.5"><Coins className="w-3.5 h-3.5 text-amber-200" />{ar ? "نقاطك المتاحة" : "Available points"}</p>
-                      <p className="text-2xl font-bold leading-tight">{points.toLocaleString()}</p>
+                      <p className="text-2xl font-bold leading-tight">{points.toLocaleString("en-US")}</p>
                     </div>
                     <div className="text-end">
                       <p className="text-[10px] uppercase tracking-widest text-white/75 mb-0.5 flex items-center justify-end gap-1.5"><Wallet className="w-3.5 h-3.5 text-amber-200" />{ar ? "حدّ التحويل" : "Max credit"}</p>
@@ -1270,7 +1270,7 @@ export default function Profile() {
                     >
                       {convertMutation.isPending
                         ? (ar ? "جارٍ التحويل..." : "Converting...")
-                        : (ar ? `تأكيد · +₪${willGetCredit || 0}` : `Confirm · +₪${willGetCredit || 0}`)}
+                        : (ar ? `تأكيد · \u2066+₪${willGetCredit || 0}\u2069` : `Confirm · +₪${willGetCredit || 0}`)}
                     </Button>
                   </div>
                 </div>

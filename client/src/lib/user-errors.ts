@@ -142,6 +142,58 @@ const ERROR_MESSAGES: Record<string, { ar: string; en: string }> = {
     ar: "تعذّر إتمام عملية الدفع. لم يتم تأكيد الطلب، يرجى المحاولة مرة أخرى.",
     en: "We couldn't complete the payment. The order was not confirmed; please try again.",
   },
+  slug_taken: {
+    ar: "في فئة ثانية بنفس الرابط. غيّر الرابط (slug).",
+    en: "Another category already uses this link. Change the slug.",
+  },
+  "code already exists": {
+    ar: "هذا الكود موجود من قبل. اختر كوداً آخر.",
+    en: "This code already exists. Please choose another one.",
+  },
+  "code and discount percent are required": {
+    ar: "اكتب الكود ونسبة الخصم.",
+    en: "Enter the code and the discount percent.",
+  },
+  "discount percent must be between 1 and 100": {
+    ar: "نسبة الخصم لازم تكون بين 1 و 100.",
+    en: "The discount must be between 1 and 100 percent.",
+  },
+  "discount percent must be between 1 and 99": {
+    ar: "نسبة الخصم لازم تكون بين 1 و 99.",
+    en: "The discount must be between 1 and 99 percent.",
+  },
+  "discount price must be lower than price": {
+    ar: "سعر الخصم لازم يكون أقل من السعر الأصلي.",
+    en: "The sale price must be lower than the price.",
+  },
+  "product price must be greater than 0": {
+    ar: "السعر لازم يكون أكبر من صفر.",
+    en: "The price must be greater than 0.",
+  },
+  "product not found": {
+    ar: "هذا المنتج غير موجود. ربما تم حذفه.",
+    en: "This product isn't here. It may have been deleted.",
+  },
+  "order not found": {
+    ar: "هذا الطلب غير موجود. ربما تم حذفه.",
+    en: "This order isn't here. It may have been deleted.",
+  },
+  "invoice not found": {
+    ar: "هذه الفاتورة غير موجودة. ربما تم حذفها.",
+    en: "This invoice isn't here. It may have been deleted.",
+  },
+  "file too large. max 25mb per image": {
+    ar: "الصورة كبيرة. الحد الأقصى 25 ميجابايت لكل صورة.",
+    en: "The photo is too large. At most 25 MB each.",
+  },
+  "file too large. max 500mb per video": {
+    ar: "الفيديو كبير. الحد الأقصى 500 ميجابايت.",
+    en: "The video is too large. At most 500 MB.",
+  },
+  "image upload failed. please try again": {
+    ar: "تعذّر رفع الصورة. يرجى المحاولة مرة أخرى.",
+    en: "The photo couldn't be uploaded. Please try again.",
+  },
   "api route not found": {
     ar: "هذه الخدمة غير متاحة حالياً. يرجى تحديث الصفحة والمحاولة مرة أخرى.",
     en: "This service is currently unavailable. Refresh the page and try again.",
@@ -188,7 +240,7 @@ function mapKnownMessage(message: string, language: UiLanguage): string | undefi
 
   // A status is the whole message; the same digits inside one are a price, a code or an invoice's number.
   const status = normalized.match(/^(?:http|error|status)?[\s:]*(\d{3})$/)?.[1];
-  if (status === "429" || /too many|rate.?limit/.test(normalized)) return ERROR_MESSAGES.too_many_attempts[language];
+  if (status === "429" || /too[ _]many|rate.?limit/.test(normalized)) return ERROR_MESSAGES.too_many_attempts[language];
   if (/network|failed to fetch|load failed|offline/.test(normalized)) return NETWORK_ERROR[language];
   if (status === "401" || /unauthori[sz]ed|not authenticated/.test(normalized)) return ERROR_MESSAGES.unauthorized[language];
   if (/invalid.*(?:code|otp)|expired.*(?:code|otp)/.test(normalized)) return ERROR_MESSAGES.invalid_code[language];

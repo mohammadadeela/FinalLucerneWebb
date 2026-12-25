@@ -2,6 +2,7 @@ import type { Intent } from "./intentDetector";
 import type { ChatEntities } from "./entityExtractor";
 import { buildProductUrl } from "./urlBuilder";
 import { DEFAULT_EXCHANGE_WINDOW_DAYS, exchangeWindowLabel } from "@shared/exchangePolicy";
+import type { ShopFacts } from "./knowledge";
 
 export interface ChatButton { label: string; url: string; }
 export interface ChatResponse { reply: string; buttons?: ChatButton[]; }
@@ -117,6 +118,8 @@ export function buildResponse(
   knownCategorySlugs?: Set<string>,
   /** The exchange period set on the dashboard, in days. */
   exchangeDays: number = DEFAULT_EXCHANGE_WINDOW_DAYS,
+  /** Delivery prices, address, returns and payment, as the shop set them. */
+  facts?: ShopFacts,
 ): ChatResponse {
   const ar = lang === "ar";
 
@@ -150,8 +153,8 @@ export function buildResponse(
     case "order_tracking":
       return {
         reply: ar
-          ? "بكل سرور 🚚 يمكنكِ تتبع طلباتك من صفحة حسابك الشخصي.\n\nأو أرسلي لي رقم الطلب وسأساعدك فوراً!"
-          : "Of course 🚚 You can track your orders from your account page.\n\nOr send me your order number and I'll help right away!",
+          ? "بكل سرور! 🚚 يمكنكِ تتبع طلباتك من صفحة حسابك الشخصي.\n\nأو أرسلي لي رقم الطلب وسأساعدك فوراً!"
+          : "Of course! 🚚 You can track your orders from your account page.\n\nOr send me your order number and I'll help right away!",
         buttons: [
           { label: ar ? "طلباتي 📦" : "My Orders 📦", url: "/profile" },
           { label: ar ? "تواصلي معنا 💬" : "Contact Us 💬", url: `https://wa.me/${whatsapp}` },
@@ -162,8 +165,8 @@ export function buildResponse(
     case "delivery_policy":
       return {
         reply: ar
-          ? "التوصيل متاح لجميع المناطق 🚚\n\nيمكنكِ الاطلاع على تفاصيل الشحن والأوقات التقريبية من هنا:"
-          : "We deliver to all areas 🚚\n\nView full shipping details and estimated delivery times here:",
+          ? facts?.delivery ? `أسعار التوصيل 🚚\n\n${facts.delivery}` : "التوصيل متاح لجميع المناطق 🚚\n\nيمكنكِ الاطلاع على تفاصيل الشحن والأوقات التقريبية من هنا:"
+          : facts?.delivery ? `Delivery prices 🚚\n\n${facts.delivery}` : "We deliver to all areas 🚚\n\nView full shipping details and estimated delivery times here:",
         buttons: [
           { label: ar ? "سياسة الشحن والتوصيل 🚚" : "Shipping & Delivery 🚚", url: "/shipping-returns" },
           { label: ar ? "تواصلي معنا 💬" : "Contact Us 💬", url: `https://wa.me/${whatsapp}` },
@@ -186,8 +189,8 @@ export function buildResponse(
     case "return_policy":
       return {
         reply: ar
-          ? "لمعرفة سياسة الإرجاع الكاملة وشروطها يمكنكِ الاطلاع على صفحة الشحن والإرجاع:"
-          : "For our full return and refund policy, please see our shipping & returns page:",
+          ? facts?.returns || "لمعرفة سياسة الإرجاع الكاملة وشروطها يمكنكِ الاطلاع على صفحة الشحن والإرجاع:"
+          : facts?.returns || "For our full return and refund policy, please see our shipping & returns page:",
         buttons: [
           { label: ar ? "سياسة الإرجاع 🔄" : "Return Policy 🔄", url: "/shipping-returns" },
           { label: ar ? "تواصلي معنا 💬" : "Contact Us 💬", url: `https://wa.me/${whatsapp}` },
@@ -210,8 +213,8 @@ export function buildResponse(
     case "payment_methods":
       return {
         reply: ar
-          ? "نقبل عدة طرق للدفع 💳\n\n• الدفع الإلكتروني (بطاقات ائتمانية / مدين)\n• الدفع عند الاستلام (في مناطق محددة)\n\nيمكنكِ إدخال طريقة الدفع عند إتمام الطلب:"
-          : "We accept multiple payment methods 💳\n\n• Online payment (credit / debit cards)\n• Cash on delivery (selected areas)\n\nChoose your payment method at checkout:",
+          ? facts?.payment || "الدفع عند الاستلام، وطرق الدفع كلها بتظهر عند إتمام الطلب."
+          : facts?.payment || "Cash on delivery; every way to pay is shown at checkout.",
         buttons: [
           { label: ar ? "إتمام الطلب 💳" : "Go to Checkout 💳", url: "/cart" },
           { label: ar ? "تواصلي معنا 💬" : "Contact Us 💬", url: `https://wa.me/${whatsapp}` },
@@ -270,8 +273,8 @@ export function buildResponse(
     case "location":
       return {
         reply: ar
-          ? "يسعدنا زيارتك! 📍\n\nيمكنكِ الاطلاع على عنوان المتجر وساعات العمل وخريطة الموقع من هنا:"
-          : "We'd love to see you! 📍\n\nFind our store address, opening hours, and location map here:",
+          ? facts?.visit ? `بتشرفينا! 📍\n\n${facts.visit}\n\nوالخريطة من هنا:` : "يسعدنا زيارتك! 📍\n\nيمكنكِ الاطلاع على عنوان المتجر وساعات العمل وخريطة الموقع من هنا:"
+          : facts?.visit ? `We'd love to see you! 📍\n\n${facts.visit}\n\nThe map is here:` : "We'd love to see you! 📍\n\nFind our store address, opening hours, and location map here:",
         buttons: [
           { label: ar ? "موقعنا 📍" : "Our Location 📍", url: "/our-location" },
           { label: ar ? "تواصلي معنا 💬" : "Contact Us 💬", url: `https://wa.me/${whatsapp}` },

@@ -3,6 +3,7 @@ import App from "./App";
 import "./index.css";
 import { useLanguage } from "./i18n";
 import { protectMedia } from "./lib/protectMedia";
+import { pageLoadFailed } from "./lib/pageLoad";
 
 const lang = useLanguage.getState().language;
 const dir = lang === "ar" ? "rtl" : "ltr";
@@ -14,7 +15,7 @@ document.documentElement.lang = lang;
 // load a chunk that no longer exists on the server, Vite fires this event.
 // Reloading fetches the latest index.html and the correct new chunks.
 window.addEventListener("vite:preloadError", () => {
-  window.location.reload();
+  pageLoadFailed();
 });
 
 // Every request to the server passes through here, to tell it which side is asking:

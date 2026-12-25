@@ -372,7 +372,7 @@ export default function ChatBot() {
           data-floating="chat"
           {...fab.handlers}
           style={{ left: 24, bottom: igVisible ? 96 : 24, width: FAB, height: FAB, touchAction: "none" }}
-          className={`fixed z-[60] select-none transition-opacity duration-200 ${cartOpen ? "opacity-0 pointer-events-none" : ""}`}
+          className={`fixed z-[49] select-none transition-opacity duration-200 ${cartOpen ? "opacity-0 pointer-events-none" : ""}`}
           aria-hidden={cartOpen || undefined}
         >
           <button
@@ -451,9 +451,9 @@ export default function ChatBot() {
                               </div>
                               <div className="p-2">
                                 <p className="truncate text-[13px] font-medium">{p.name}</p>
-                                <p className="mt-0.5 text-[13px]">
-                                  <span className="font-semibold">{price(p.salePrice ?? p.price)}</span>
-                                  {p.salePrice != null && <span className="ms-1.5 text-xs text-muted-foreground line-through">{price(p.price)}</span>}
+                                <p className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 text-[13px]">
+                                  <span className="ltr-num font-semibold">{price(p.salePrice ?? p.price)}</span>
+                                  {p.salePrice != null && <span className="ltr-num text-xs text-muted-foreground line-through">{price(p.price)}</span>}
                                 </p>
                               </div>
                             </button>

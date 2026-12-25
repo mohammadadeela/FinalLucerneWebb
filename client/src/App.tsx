@@ -25,7 +25,9 @@ import { useSessionWatcher } from "@/hooks/use-auth";
 import { usePreloadProductImages } from "@/hooks/use-products";
 import NotFound from "@/pages/not-found";
 import { SiInstagram } from "react-icons/si";
-import { X } from "lucide-react";
+import { WifiOff, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { isPageLoadError, pageLoadFailed, type PageLoad } from "@/lib/pageLoad";
 import ChatBot from "@/components/ui/ChatBot";
 import DismissTarget, { useFloatingWidgets, closeInstagramForSession } from "@/components/ui/DismissTarget";
 import { useCartDrawer } from "@/store/use-cart-drawer";
@@ -67,29 +69,44 @@ import ShoesPage from "@/pages/ShoesPage";
 import ClothesPage from "@/pages/ClothesPage";
 import SalesPage from "@/pages/SalesPage";
 
-function isChunkError(error: Error) {
+function OfflinePage() {
+  const ar = document.documentElement.lang !== "en";
   return (
-    error.name === "ChunkLoadError" ||
-    /Failed to fetch dynamically imported module/i.test(error.message) ||
-    /Importing a module script failed/i.test(error.message) ||
-    /Loading chunk \d+ failed/i.test(error.message)
+    <div className="flex min-h-[100dvh] flex-col items-center justify-center gap-3 bg-background px-6 text-center" role="alert" data-testid="page-offline">
+      <WifiOff className="h-10 w-10 text-muted-foreground" strokeWidth={1.4} aria-hidden="true" />
+      <h1 className="text-xl font-semibold">{ar ? "ما في اتصال بالإنترنت" : "No internet connection"}</h1>
+      <p className="max-w-xs text-sm leading-relaxed text-muted-foreground">
+        {ar ? "أول ما يرجع النت بتفتح الصفحة لحالها، وسلتك محفوظة." : "The page opens by itself once you're back online, and your cart is saved."}
+      </p>
+      <Button variant="outline" className="mt-2" onClick={() => window.location.reload()} data-testid="button-page-retry">
+        {ar ? "حاولي مرة أخرى" : "Try again"}
+      </Button>
+    </div>
   );
 }
 
 class ErrorBoundary extends Component<
   { children: ReactNode },
-  { error: Error | null }
+  { error: Error | null; page: PageLoad | null }
 > {
-  state = { error: null };
+  state: { error: Error | null; page: PageLoad | null } = { error: null, page: null };
   static getDerivedStateFromError(error: Error) {
-    // Stale deployment: chunk hashes changed — silently reload to get fresh bundle
-    if (isChunkError(error)) {
-      window.location.reload();
-      return { error: null };
-    }
-    return { error };
+    // A page's file is gone (a new version went up) or there is no connection: lib/pageLoad.ts.
+    return { error, page: isPageLoadError(error) ? pageLoadFailed() : null };
+  }
+  // Going back from a page that couldn't open shows the page before it.
+  back = () => {
+    if (this.state.page === "offline") this.setState({ error: null, page: null });
+  };
+  componentDidMount() {
+    window.addEventListener("popstate", this.back);
+  }
+  componentWillUnmount() {
+    window.removeEventListener("popstate", this.back);
   }
   render() {
+    if (this.state.page === "reloading") return <div className="min-h-screen bg-background" />;
+    if (this.state.page === "offline") return <OfflinePage />;
     if (this.state.error) {
       return (
         <div

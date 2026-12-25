@@ -268,6 +268,35 @@ function PhoneLoginNotification({
   );
 }
 
+/** Shows or hides a password. Pressing it leaves the cursor where it was, so a phone's keyboard stays open. */
+function EyeButton({ shown, onToggle, testId }: { shown: boolean; onToggle: () => void; testId: string }) {
+  const { language } = useLanguage();
+  const ar = language === "ar";
+  const toggle = (e: React.MouseEvent<HTMLButtonElement>) => {
+    const field = e.currentTarget.parentElement?.querySelector("input");
+    const at = field && document.activeElement === field ? [field.selectionStart, field.selectionEnd] : null;
+    onToggle();
+    if (!field || !at) return;
+    requestAnimationFrame(() => {
+      if (document.activeElement !== field) field.focus({ preventScroll: true });
+      try { field.setSelectionRange(at[0], at[1]); } catch { /* not every keyboard lets it */ }
+    });
+  };
+  return (
+    <button
+      type="button"
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={toggle}
+      aria-label={shown ? (ar ? "إخفاء كلمة المرور" : "Hide password") : ar ? "إظهار كلمة المرور" : "Show password"}
+      aria-pressed={shown}
+      className="absolute end-1 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground"
+      data-testid={testId}
+    >
+      {shown ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+    </button>
+  );
+}
+
 export default function Auth() {
   const [step, setStep] = useState<Step>("auth");
   const { data: user } = useAuth();
@@ -1346,14 +1375,7 @@ export default function Auth() {
                       required
                       data-testid="input-password"
                     />
-                    <button
-                      type="button"
-                      onClick={() => setShowLoginPassword(v => !v)}
-                      className="absolute end-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
-                      data-testid="button-toggle-login-password"
-                    >
-                      {showLoginPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
+                    <EyeButton shown={showLoginPassword} onToggle={() => setShowLoginPassword(v => !v)} testId="button-toggle-login-password" />
                   </div>
                 </div>
 
@@ -1609,14 +1631,7 @@ export default function Auth() {
                       required
                       data-testid="input-signup-password"
                     />
-                    <button
-                      type="button"
-                      onClick={() => setShowSignupPassword(v => !v)}
-                      className="absolute end-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
-                      data-testid="button-toggle-signup-password"
-                    >
-                      {showSignupPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
+                    <EyeButton shown={showSignupPassword} onToggle={() => setShowSignupPassword(v => !v)} testId="button-toggle-signup-password" />
                   </div>
                   {signupPassword.length > 0 && (() => {
                     const { checks, passed } = getPasswordStrength(signupPassword);
@@ -1660,14 +1675,7 @@ export default function Auth() {
                       required
                       data-testid="input-signup-confirm-password"
                     />
-                    <button
-                      type="button"
-                      onClick={() => setShowSignupConfirmPassword(v => !v)}
-                      className="absolute end-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
-                      data-testid="button-toggle-signup-confirm-password"
-                    >
-                      {showSignupConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
+                    <EyeButton shown={showSignupConfirmPassword} onToggle={() => setShowSignupConfirmPassword(v => !v)} testId="button-toggle-signup-confirm-password" />
                   </div>
                 </div>
                 <Button
@@ -1841,14 +1849,7 @@ export default function Auth() {
                       required
                       data-testid="input-new-password"
                     />
-                    <button
-                      type="button"
-                      onClick={() => setShowNewPassword(v => !v)}
-                      className="absolute end-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
-                      data-testid="button-toggle-new-password"
-                    >
-                      {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
+                    <EyeButton shown={showNewPassword} onToggle={() => setShowNewPassword(v => !v)} testId="button-toggle-new-password" />
                   </div>
                 </div>
                 <div className="space-y-2">
@@ -1863,14 +1864,7 @@ export default function Auth() {
                       required
                       data-testid="input-confirm-password"
                     />
-                    <button
-                      type="button"
-                      onClick={() => setShowConfirmPassword(v => !v)}
-                      className="absolute end-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
-                      data-testid="button-toggle-confirm-password"
-                    >
-                      {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
+                    <EyeButton shown={showConfirmPassword} onToggle={() => setShowConfirmPassword(v => !v)} testId="button-toggle-confirm-password" />
                   </div>
                 </div>
                 <Button

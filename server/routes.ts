@@ -1,6 +1,7 @@
 import type { Express, Request, Response } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
+import { isDuplicate } from "./dbErrors";
 import { hideCost, mayChangeCost, registerProductCostRoutes, savedCostUsd } from "./productCost";
 import { parseCostUsd, priceAfterPercent, sellingPrice } from "@shared/pricing";
 import { normalizeAiNames } from "@shared/productNames";
@@ -29,6 +30,7 @@ import { optimizeImage, optimizeVideo } from "./mediaOptimizer";
 import { detectIntent } from "./chatbot/intentDetector";
 import { extractEntities } from "./chatbot/entityExtractor";
 import { buildResponse, orderStatusReply } from "./chatbot/responses";
+import { shopFacts } from "./chatbot/knowledge";
 import { askLucy, lucyWithoutAI, type LucyAnswer, type LucyRequest } from "./chatbot/assistant";
 import { shopData, warmLucy } from "./chatbot/data";
 import { protectForShopper } from "./mediaProtect";
@@ -1223,14 +1225,20 @@ export async function registerRoutes(
       let isNewUser = false;
       if (!user) {
         const typedName = typeof req.body?.displayName === "string" ? req.body.displayName.trim().slice(0, 120) : "";
-        user = await storage.createUser({
-          email,
-          password: randomUUID(),
-          fullName: typedName || identity.name || email.split("@")[0],
-          role: "customer",
-          isVerified: true,
-        });
-        isNewUser = true;
+        try {
+          user = await storage.createUser({
+            email,
+            password: randomUUID(),
+            fullName: typedName || identity.name || email.split("@")[0],
+            role: "customer",
+            isVerified: true,
+          });
+          isNewUser = true;
+        } catch (err) {
+          // Two taps at once: the first one made the account.
+          if (!isDuplicate(err)) throw err;
+          user = (await storage.getUserByEmail(email))!;
+        }
       } else if (user.isBlocked) {
         return res.status(403).json({ message: "account_blocked" });
       } else if (!user.isVerified) {
@@ -3177,6 +3185,7 @@ export async function registerRoutes(
       const created = await storage.createCategory({ name, nameAr: nameAr || null, slug, image: image || null, showOnHome: showOnHome ?? false });
       res.status(201).json(created);
     } catch (err: any) {
+      if (isDuplicate(err)) return res.status(409).json({ message: "slug_taken" });
       res.status(400).json({ message: err.message || "Create failed" });
     }
   });
@@ -3190,6 +3199,7 @@ export async function registerRoutes(
       if (!updated) return res.status(404).json({ message: "Not found" });
       res.json(updated);
     } catch (err) {
+      if (isDuplicate(err)) return res.status(409).json({ message: "slug_taken" });
       res.status(400).json({ message: "Update failed" });
     }
   });
@@ -3714,7 +3724,7 @@ export async function registerRoutes(
 
   app.delete(api.wishlist.remove.path, async (req, res) => {
     if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
-    const success = await storage.removeFromWishlist(Number(req.params.id));
+    const success = await storage.removeFromWishlist(Number(req.params.id), (req.user as any).id);
     if (!success) return res.status(404).json({ message: "Not found" });
     res.status(204).send();
   });
@@ -3857,13 +3867,13 @@ export async function registerRoutes(
     if (!req.isAuthenticated() || (req.user as any).role !== "admin") return res.status(401).json({ message: "Unauthorized" });
     try {
       const { code, discountPercent, maxUses, maxUsesPerUser, expiresAt, isActive, categoryIds, subcategoryIds, categoryExcludeIds, subcategoryExcludeIds } = req.body;
-      if (!code || !discountPercent) return res.status(400).json({ message: "Code and discount percent are required" });
-      if (Number(discountPercent) < 1 || Number(discountPercent) > 100) return res.status(400).json({ message: "Discount percent must be between 1 and 100" });
+      if (!String(code ?? "").trim() || !discountPercent) return res.status(400).json({ message: "Code and discount percent are required" });
+      if (!(Number(discountPercent) >= 1 && Number(discountPercent) <= 100)) return res.status(400).json({ message: "Discount percent must be between 1 and 100" });
       if (maxUses && Number(maxUses) < 1) return res.status(400).json({ message: "Max uses must be at least 1" });
       if (maxUsesPerUser && Number(maxUsesPerUser) < 1) return res.status(400).json({ message: "Max uses per user must be at least 1" });
       const created = await storage.createDiscountCode({
-        code: code.toUpperCase().trim(),
-        discountPercent: Number(discountPercent),
+        code: String(code).toUpperCase().trim(),
+        discountPercent: Math.round(Number(discountPercent)),
         maxUses: maxUses ? Number(maxUses) : null,
         maxUsesPerUser: maxUsesPerUser ? Number(maxUsesPerUser) : null,
         expiresAt: expiresAt ? new Date(expiresAt) : null,
@@ -3875,7 +3885,7 @@ export async function registerRoutes(
       });
       res.json(created);
     } catch (err: any) {
-      if (err.code === "23505") return res.status(400).json({ message: "Code already exists" });
+      if (isDuplicate(err)) return res.status(400).json({ message: "Code already exists" });
       res.status(400).json({ message: err.message || "Failed to create discount code" });
     }
   });
@@ -3885,12 +3895,13 @@ export async function registerRoutes(
     try {
       const id = Number(req.params.id);
       const { code, discountPercent, maxUses, maxUsesPerUser, expiresAt, isActive, categoryIds, subcategoryIds, categoryExcludeIds, subcategoryExcludeIds } = req.body;
-      if (discountPercent !== undefined && (Number(discountPercent) < 1 || Number(discountPercent) > 100)) return res.status(400).json({ message: "Discount percent must be between 1 and 100" });
+      if (code !== undefined && !String(code ?? "").trim()) return res.status(400).json({ message: "Code and discount percent are required" });
+      if (discountPercent !== undefined && !(Number(discountPercent) >= 1 && Number(discountPercent) <= 100)) return res.status(400).json({ message: "Discount percent must be between 1 and 100" });
       if (maxUses !== undefined && maxUses !== null && Number(maxUses) < 1) return res.status(400).json({ message: "Max uses must be at least 1" });
       if (maxUsesPerUser !== undefined && maxUsesPerUser !== null && Number(maxUsesPerUser) < 1) return res.status(400).json({ message: "Max uses per user must be at least 1" });
       const updates: any = {};
-      if (code !== undefined) updates.code = code.toUpperCase().trim();
-      if (discountPercent !== undefined) updates.discountPercent = Number(discountPercent);
+      if (code !== undefined) updates.code = String(code).toUpperCase().trim();
+      if (discountPercent !== undefined) updates.discountPercent = Math.round(Number(discountPercent));
       if (maxUses !== undefined) updates.maxUses = maxUses ? Number(maxUses) : null;
       if (maxUsesPerUser !== undefined) updates.maxUsesPerUser = maxUsesPerUser ? Number(maxUsesPerUser) : null;
       if (expiresAt !== undefined) updates.expiresAt = expiresAt ? new Date(expiresAt) : null;
@@ -3903,7 +3914,7 @@ export async function registerRoutes(
       if (!updated) return res.status(404).json({ message: "Not found" });
       res.json(updated);
     } catch (err: any) {
-      if (err.code === "23505") return res.status(400).json({ message: "Code already exists" });
+      if (isDuplicate(err)) return res.status(400).json({ message: "Code already exists" });
       res.status(400).json({ message: err.message || "Failed to update" });
     }
   });
@@ -4655,10 +4666,8 @@ export async function registerRoutes(
       } catch (e: any) {
         // Two uploads of the same sale racing: the unique index rejects the loser, which then
         // simply returns the winner's invoice (the loser's stock changes were rolled back).
-        // The database driver wraps the real Postgres error one level down (e.cause), so look at both.
-        const pgCode = e?.code ?? e?.cause?.code;
         const pgText = `${e?.message || ""} ${e?.cause?.message || ""}`;
-        if (clientRef && (pgCode === "23505" || /ux_pos_orders_client_ref/.test(pgText))) {
+        if (clientRef && (isDuplicate(e) || /ux_pos_orders_client_ref/.test(pgText))) {
           const existing = await storage.getPosOrderByClientRef(clientRef);
           if (existing) return res.json({ ...existing, duplicate: true });
         }
@@ -5534,7 +5543,7 @@ export async function registerRoutes(
         const payload = { products: [], actions: [], suggestions: [], buttons: [], ...answer };
         if (!answer.ai) {
           // The keyword replies were written with emojis; the chat window is plain, like Lucy's own answers.
-          const plainText = (text: string) => text.replace(/[\p{Extended_Pictographic}\uFE0F\u200D\u20E3]/gu, "").replace(/[ \t]{2,}/g, " ").replace(/ +\n/g, "\n").trim();
+          const plainText = (text: string) => text.replace(/(\d)\uFE0F?\u20E3/gu, "$1.").replace(/[\p{Extended_Pictographic}\uFE0F\u200D\u20E3]/gu, "").replace(/[ \t]{2,}/g, " ").replace(/ +\n/g, "\n").trim();
           payload.reply = plainText(payload.reply);
           payload.buttons = payload.buttons.map((b) => ({ ...b, label: plainText(b.label) }));
         }
@@ -5622,7 +5631,10 @@ export async function registerRoutes(
       }
 
       const exchangeDays = exchangeWindowDays(await storage.getSiteSetting("exchange_window_days"));
-      const { reply, buttons } = buildResponse(intent, safeLang, entities, whatsapp, knownCategorySlugs, exchangeDays);
+      const { reply, buttons } = buildResponse(
+        intent, safeLang, entities, whatsapp, knownCategorySlugs, exchangeDays,
+        shopFacts(Object.fromEntries(settings.map((row: any) => [row.key, row.value])), safeLang),
+      );
 
       return deliver({
         reply,

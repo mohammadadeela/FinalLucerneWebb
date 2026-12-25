@@ -51,8 +51,14 @@ jobs:
         run: node_modules/.bin/tsx script/test-lucy.ts
       - name: Who may sign in with Google, Facebook or an SMS (signed tokens only)
         run: node_modules/.bin/tsx script/test-firebase-token.ts
+      - name: Whose request it is (an address in a header can be typed by anyone)
+        run: node_modules/.bin/tsx script/test-client-ip.ts
+      - name: The size filter (only what can be bought)
+        run: node_modules/.bin/tsx script/test-size-filter.ts
       - name: What a person reads when something goes wrong
         run: node_modules/.bin/tsx script/test-user-errors.ts
+      - name: What a question means to the chat's ready answers
+        run: node_modules/.bin/tsx script/test-chat-intents.ts
       - name: Prices (cost, sale price, percent)
         run: node_modules/.bin/tsx script/test-pricing.ts
       - name: What a website order comes to (placed, changed, cancelled)

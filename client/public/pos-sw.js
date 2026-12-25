@@ -39,6 +39,12 @@ self.addEventListener("install", (event) => {
         const assets = await caches.open(ASSETS);
         await Promise.all(urls.map((u) => assets.add(u).catch(() => {})));
       }
+      // The page asked for these before this worker was there to keep them, so they are asked for once more.
+      const api = await caches.open(API);
+      await Promise.all([...API_PATHS].map(async (path) => {
+        const answer = await fetch(path, { headers: { "X-Lucerne-Area": "admin" } });
+        if (answer.ok) await api.put(path, answer);
+      }).map((job) => job.catch(() => {})));
     } catch (_) { /* offline during install: the first online visit will fill the cache */ }
   })());
 });
@@ -77,14 +83,16 @@ async function posPage(url) {
     if (res.ok && (res.headers.get("content-type") || "").includes("text/html")) await cache.put("/admin/pos", res.clone());
     return res;
   } catch (_) {
-    const saved = await cache.match("/admin/pos");
+    const saved = await cache.match("/admin/pos", { ignoreVary: true });
     return saved || new Response(OFFLINE_PAGE, { status: 503, headers: { "Content-Type": "text/html; charset=utf-8" } });
   }
 }
 
 async function assetFirst(req) {
   const cache = await caches.open(ASSETS);
-  const hit = await cache.match(req);
+  // The name holds the content's hash, so the copy is right whatever headers it was saved with (the
+  // server sends "Vary: Origin", and a copy saved at install time would otherwise not be found).
+  const hit = await cache.match(req, { ignoreVary: true });
   if (hit) return hit;
   const res = await fetch(req);
   if (res.ok) { await cache.put(req, res.clone()); trim(ASSETS, MAX_ASSETS); }
@@ -99,7 +107,7 @@ async function apiNetworkFirst(req) {
     else if (res.status === 401 || res.status === 403) await cache.delete(req); // logged out: never keep serving an old login
     return res;
   } catch (err) {
-    const saved = await cache.match(req);
+    const saved = (await cache.match(req)) || (await cache.match(req, { ignoreVary: true }));
     if (saved) return saved;
     throw err;
   }

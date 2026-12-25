@@ -38,7 +38,7 @@ export default function ShippingReturns() {
     : "";
   const notExchangeable = excludedFromExchange(settings, categories, subcategories, isAr ? "ar" : "en");
   const showExchangePolicy = exchangesEnabled && (!!windowLabel || notExchangeable.length > 0);
-  const exchangeNote = (settings?.exchange_note ?? "").trim();
+  const exchangeNote = String((!isAr && settings?.exchange_note_en) || settings?.exchange_note || "").trim();
   const exchangeSteps = [
     { icon: ArrowLeftRight, ar: "اذهبي إلى «الاستبدال»", en: "Go to “Exchanges”", dAr: "في صفحة حسابك تجدين طلباتك المؤهلة للتبديل.", dEn: "Your account page lists the orders you can exchange." },
     { icon: Ruler, ar: "اختاري القطعة", en: "Pick the piece", dAr: "حددي القطعة والمقاس المطلوب واكتبي السبب.", dEn: "Choose the piece, the size you want, and the reason." },

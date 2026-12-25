@@ -62,10 +62,10 @@ export function QuickAddCard({
           <img src={optimizeCloudinaryUrl(image, 200) || image} alt="" loading="lazy" className="h-14 w-12 shrink-0 rounded-xl object-cover" />
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[13.5px] font-medium">{shopProductName(product)}</span>
-            <span className="mt-0.5 block text-[13px] text-muted-foreground">
-              ₪{Number(sale ? product.discountPrice : product.price)}
-              {sale && <s className="ms-1.5 text-[11px]">₪{Number(product.price)}</s>}
-              {oneTapSize && <span className="ms-1.5 text-[12px]">· {isAr ? `مقاس ${oneTapSize}` : `Size ${oneTapSize}`}</span>}
+            <span className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 text-[13px] text-muted-foreground">
+              <span className="ltr-num">₪{Number(sale ? product.discountPrice : product.price)}</span>
+              {sale && <s className="ltr-num text-[11px]">₪{Number(product.price)}</s>}
+              {oneTapSize && <span className="text-[12px]">· {isAr ? `مقاس ${oneTapSize}` : `Size ${oneTapSize}`}</span>}
             </span>
             {reason && (
               <span className="mt-1 flex items-center gap-1 text-[11.5px] font-medium leading-none text-primary" data-testid={`text-suggestion-reason-${product.id}`}>
