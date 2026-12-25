@@ -73,6 +73,7 @@ import { useLanguage, tx } from "@/i18n";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@shared/routes";
 import { useSiteSettings, getShippingZones } from "@/hooks/use-site-settings";
+import { escapeHtml } from "@/lib/escapeHtml";
 
 const STATUSES = [
   "All",
@@ -406,15 +407,15 @@ export default function Orders() {
                   <div style="display:flex;align-items:flex-start;gap:10px;">
                     ${
                       itemImage
-                        ? `<img src="${itemImage}" style="width:52px;height:64px;object-fit:cover;border-radius:6px;border:1px solid #e5e7eb;flex-shrink:0;" />`
+                        ? `<img src="${escapeHtml(itemImage)}" style="width:52px;height:64px;object-fit:cover;border-radius:6px;border:1px solid #e5e7eb;flex-shrink:0;" />`
                         : `<div style="width:52px;height:64px;background:#f3f4f6;border-radius:6px;border:1px solid #e5e7eb;flex-shrink:0;"></div>`
                     }
                     <div>
-                      <div style="font-weight:700;font-size:13px;color:#111;line-height:1.3;">${productLabel(item.product) || "—"}</div>
-                      ${item.product?.barcode ? `<div style="font-family:monospace;font-size:10px;color:#888;margin-top:3px;">⬛ <span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">${item.product.barcode}</span></div>` : ""}
+                      <div style="font-weight:700;font-size:13px;color:#111;line-height:1.3;">${escapeHtml(productLabel(item.product) || "—")}</div>
+                      ${item.product?.barcode ? `<div style="font-family:monospace;font-size:10px;color:#888;margin-top:3px;">⬛ <span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">${escapeHtml(item.product.barcode)}</span></div>` : ""}
                       <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px;">
-                        ${item.size ? `<span style="font-size:11px;background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 6px;">${isAr ? "مقاس" : "Size"}: <strong>${item.size}</strong></span>` : ""}
-                        ${item.color ? `<span style="font-size:11px;background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 6px;">${isAr ? "لون" : "Color"}: <strong>${item.color}</strong></span>` : ""}
+                        ${item.size ? `<span style="font-size:11px;background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 6px;">${isAr ? "مقاس" : "Size"}: <strong>${escapeHtml(item.size)}</strong></span>` : ""}
+                        ${item.color ? `<span style="font-size:11px;background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 6px;">${isAr ? "لون" : "Color"}: <strong>${escapeHtml(item.color)}</strong></span>` : ""}
                       </div>
                     </div>
                   </div>
@@ -445,7 +446,7 @@ export default function Orders() {
             `<div style="display:flex;justify-content:space-between;color:${color};margin-bottom:4px;"><span>${label}</span>${money(amount)}</div>`;
           const totalsHtml = [
             savedOnOrder > 0 || Math.abs(d.subtotal + d.shipping - total) > 0.009 ? totalRow(isAr ? "المجموع الفرعي" : "Subtotal", d.subtotal) : "",
-            d.codeDiscount > 0 ? totalRow(`${isAr ? "خصم" : "Discount"}${d.code ? ` (${d.code})` : ""}`, -d.codeDiscount, "#16a34a") : "",
+            d.codeDiscount > 0 ? totalRow(`${isAr ? "خصم" : "Discount"}${d.code ? ` (${escapeHtml(d.code)})` : ""}`, -d.codeDiscount, "#16a34a") : "",
             d.exchangeDiscount > 0 ? totalRow(isAr ? "خصم الاستبدال" : "Exchange discount", -d.exchangeDiscount, "#16a34a") : "",
             d.bundleDiscount > 0 ? totalRow(isAr ? "خصم الكمية (عرض السلة)" : "Bundle discount (cart offer)", -d.bundleDiscount, "#16a34a") : "",
             d.otherDiscount > 0 ? totalRow(isAr ? "خصم آخر" : "Other discount", -d.otherDiscount, "#16a34a") : "",
@@ -461,7 +462,7 @@ export default function Orders() {
                 )
               : "",
             d.gift
-              ? `<div style="display:flex;justify-content:space-between;color:#111;margin-bottom:4px;"><span>🎁 ${isAr ? `${d.gift} (عرض السلة)` : "Free gift (cart offer)"}</span><span>${isAr ? "مجاناً" : "Free"}</span></div>`
+              ? `<div style="display:flex;justify-content:space-between;color:#111;margin-bottom:4px;"><span>🎁 ${isAr ? `${escapeHtml(d.gift)} (عرض السلة)` : "Free gift (cart offer)"}</span><span>${isAr ? "مجاناً" : "Free"}</span></div>`
               : "",
           ].join("");
 
@@ -483,18 +484,18 @@ export default function Orders() {
               </div>
               <div style="text-align:${isAr ? "left" : "right"};">
                 <div style="display:inline-block;background:${statusColor};color:#fff;font-size:11px;font-weight:700;padding:3px 10px;border-radius:20px;letter-spacing:0.5px;">
-                  ${statusLabel}
+                  ${escapeHtml(statusLabel)}
                 </div>
-                ${o.paymentMethod ? `<div style="font-size:11px;color:#ccc;margin-top:4px;">${o.paymentMethod === "Exchange" ? (isAr ? "🔄 استبدال" : "🔄 Exchange") : paymentText(o.paymentMethod, isAr ? "ar" : "en")}</div>` : ""}
+                ${o.paymentMethod ? `<div style="font-size:11px;color:#ccc;margin-top:4px;">${o.paymentMethod === "Exchange" ? (isAr ? "🔄 استبدال" : "🔄 Exchange") : escapeHtml(paymentText(o.paymentMethod, isAr ? "ar" : "en"))}</div>` : ""}
               </div>
             </div>
 
             <!-- Customer info -->
             <div style="padding:14px 18px;background:#fafafa;border-bottom:1px solid #f0f0f0;display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:12px;">
-              <div><span style="color:#888;display:block;font-size:10px;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:2px;">${isAr ? "الاسم" : "Name"}</span><strong>${o.fullName || ""}</strong></div>
-              <div><span style="color:#888;display:block;font-size:10px;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:2px;">${isAr ? "الهاتف" : "Phone"}</span><strong style="direction:ltr;unicode-bidi:isolate;display:inline-block;">${o.phone ? (o.phone.startsWith("+") ? o.phone : "+" + o.phone) : ""}${o.phone2 ? " / " + (o.phone2.startsWith("+") ? o.phone2 : "+" + o.phone2) : ""}</strong></div>
-              <div style="grid-column:1/-1;"><span style="color:#888;display:block;font-size:10px;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:2px;">${isAr ? "العنوان" : "Address"}</span><strong>${o.address || ""}, ${o.city || ""}</strong></div>
-              ${d.notes ? `<div style="grid-column:1/-1;background:#fffbeb;border:1px solid #fde68a;border-radius:6px;padding:6px 10px;"><span style="color:#92400e;font-size:10px;text-transform:uppercase;letter-spacing:0.5px;display:block;margin-bottom:2px;">${isAr ? "ملاحظات" : "Notes"}</span><span style="font-size:12px;color:#78350f;">${d.notes}</span></div>` : ""}
+              <div><span style="color:#888;display:block;font-size:10px;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:2px;">${isAr ? "الاسم" : "Name"}</span><strong>${escapeHtml(o.fullName)}</strong></div>
+              <div><span style="color:#888;display:block;font-size:10px;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:2px;">${isAr ? "الهاتف" : "Phone"}</span><strong style="direction:ltr;unicode-bidi:isolate;display:inline-block;">${escapeHtml([o.phone, o.phone2].filter(Boolean).map((phone: string) => (phone.startsWith("+") ? phone : "+" + phone)).join(" / "))}</strong></div>
+              <div style="grid-column:1/-1;"><span style="color:#888;display:block;font-size:10px;text-transform:uppercase;letter-spacing:0.5px;margin-bottom:2px;">${isAr ? "العنوان" : "Address"}</span><strong>${escapeHtml([o.address, o.city].filter(Boolean).join(isAr ? "، " : ", "))}</strong></div>
+              ${d.notes ? `<div style="grid-column:1/-1;background:#fffbeb;border:1px solid #fde68a;border-radius:6px;padding:6px 10px;"><span style="color:#92400e;font-size:10px;text-transform:uppercase;letter-spacing:0.5px;display:block;margin-bottom:2px;">${isAr ? "ملاحظات" : "Notes"}</span><span style="font-size:12px;color:#78350f;">${escapeHtml(d.notes)}</span></div>` : ""}
             </div>
 
             <!-- Items table -->
