@@ -2098,7 +2098,6 @@ export default function POS() {
 
   /* Refs */
   const barcodeRef = useRef<HTMLInputElement>(null);
-  const closeCamera = useRef<() => void>(() => {});
   const exchangeSearchRef = useRef<HTMLInputElement>(null);
   const returnSearchRef = useRef<HTMLInputElement>(null);
   // The invoice's number, for a return or an exchange: the search waiting to start, how the keys come in
@@ -3573,12 +3572,11 @@ export default function POS() {
     processBarcode(waiting.code, waiting.byNumber);
   }, [products, processBarcode]);
 
-  /** What the phone's camera read: the piece's sizes open over it. */
+  /** What the phone's camera read: the piece's sizes open once it has closed. */
   const cameraCode = (code: string) => {
     if (products.length === 0 && (productsPending || productsFailed)) return "wait" as const;
     const hit = findByBarcode(products, code);
-    if (hit) openPicker(hit.product, hit.color);
-    return !!hit;
+    return hit ? () => openPicker(hit.product, hit.color) : false;
   };
 
   const handleBarcodeEnter = useCallback(
@@ -5426,31 +5424,12 @@ ${noteHtml}
               {mobileOS && (
                 <ScanButton
                   ar={ar}
-                  title={ar ? "وجّه الكاميرا على الباركود" : "Point the camera at the barcode"}
+                  title={ar ? "جارٍ البحث عن الباركود" : "Looking for the barcode"}
                   onCode={cameraCode}
-                  keepOpen
-                  under
-                  paused={!!pickerProduct}
-                  closeRef={closeCamera}
-                  footer={cart.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        closeCamera.current();
-                        setPhoneSide("invoice");
-                      }}
-                      className="flex h-14 w-full items-center gap-3 rounded-2xl bg-white px-4 text-black shadow-lg active:scale-[0.99]"
-                      data-testid="button-camera-invoice"
-                    >
-                      <span className="flex h-7 min-w-7 items-center justify-center rounded-full bg-black px-2 text-sm font-bold text-white">{cartPieces}</span>
-                      <span className="text-[15px] font-bold">{ar ? "الفاتورة والدفع" : "Invoice & pay"}</span>
-                      <span className="ms-auto text-lg font-bold"><span className="ltr-num">₪{cartTotal.toFixed(2)}</span></span>
-                      {ar ? <ChevronLeft className="h-5 w-5 shrink-0" /> : <ChevronRight className="h-5 w-5 shrink-0" />}
-                    </button>
-                  )}
                   className="order-last flex w-14 shrink-0 items-center justify-center rounded-xl bg-foreground text-background shadow-sm transition-transform active:scale-[0.96] disabled:opacity-60"
                   testId="button-scan-camera"
                 />
+
               )}
               {/* Barcode input (on a phone the one search field finds barcodes too) */}
               <div className="hidden md:flex items-stretch rounded-xl border-2 border-border bg-muted/30 overflow-hidden focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20 focus-within:bg-background transition-all shadow-sm w-48 flex-shrink-0">
@@ -7433,11 +7412,10 @@ ${noteHtml}
                 {mobileOS && (
                   <ScanButton
                     ar={ar}
-                    title={ar ? "وجّه الكاميرا على باركود الفاتورة" : "Point the camera at the invoice's barcode"}
-                    onCode={(code) => {
+                    title={ar ? "جارٍ البحث عن باركود الفاتورة" : "Looking for the invoice's barcode"}
+                    onCode={(code) => () => {
                       setExchangeSearch(code);
                       void searchExchange(code);
-                      return true;
                     }}
                     className="flex w-12 shrink-0 items-center justify-center rounded-lg border border-border text-foreground transition-colors hover:bg-muted disabled:opacity-60"
                     testId="button-scan-exchange"
@@ -7905,11 +7883,10 @@ ${noteHtml}
                 {mobileOS && (
                   <ScanButton
                     ar={ar}
-                    title={ar ? "وجّه الكاميرا على باركود الفاتورة" : "Point the camera at the invoice's barcode"}
-                    onCode={(code) => {
+                    title={ar ? "جارٍ البحث عن باركود الفاتورة" : "Looking for the invoice's barcode"}
+                    onCode={(code) => () => {
                       setReturnSearch(code);
                       void searchReturn(code);
-                      return true;
                     }}
                     className="flex w-12 shrink-0 items-center justify-center rounded-lg border border-border text-foreground transition-colors hover:bg-muted disabled:opacity-60"
                     testId="button-scan-return"

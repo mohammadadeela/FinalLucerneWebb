@@ -571,9 +571,39 @@ html:not(.admin-theme) video:not([controls])::-webkit-media-controls-enclosure {
   .held-invoice:hover .held-pile > img:nth-child(3) { transform: translateX(-32%) rotate(-15deg) scale(0.94); }
 }
 
-/* The till's camera: the line that goes over the barcode */
-.scan-line { animation: scan-line 2.2s ease-in-out infinite; }
-@keyframes scan-line {
-  0%, 100% { transform: translateY(-3.6rem); }
-  50% { transform: translateY(3.6rem); }
+/* The till's camera is a barcode itself. Its bars are cut in the middle, where the picture shows: they part when the
+   camera comes on, sway while it looks for a code, and close over the one it finds, in green on a white label.
+   Only transforms and opacity move, so it stays smooth while the picture is being read. */
+.scan-dim { position: absolute; inset: calc(-60vmax - 1rem) calc(-60vmax - 3.75rem); box-shadow: inset 0 0 24px calc(60vmax + 70px) rgb(0 0 0 / 0.55); }
+.scan-code { color: #fff; transition: transform 0.26s cubic-bezier(0.2, 0.85, 0.25, 1.06), color 0.12s; }
+.scan-bar { position: absolute; top: 0; height: 50.5%; background: currentColor; transform: scaleY(0.29); transform-origin: 50% 0; }
+.scan-bar.low { top: auto; bottom: 0; transform-origin: 50% 100%; }
+.scan-bar.whole { height: 100%; transform: none; }
+.scan-beam { position: absolute; inset: 27% 3.4%; opacity: 0; transition: opacity 0.12s; animation: scan-beam 1.25s ease-in-out infinite alternate paused; }
+.scan-beam::before { content: ""; position: absolute; inset: -1px 0 auto; height: 2px; border-radius: 2px; background: #ff4336; box-shadow: 0 0 9px 1px rgb(255 67 54 / 0.8), 0 0 30px 7px rgb(255 67 54 / 0.4); }
+.scan-label { position: absolute; inset: -9% -6%; border-radius: 0.9rem; background: #fff; opacity: 0; transition: opacity 0.14s; }
+.scan-check { position: absolute; left: 50%; top: 50%; display: grid; place-items: center; width: 4rem; height: 4rem; margin: -2rem; border-radius: 999px; background: #fff; color: #16a34a; opacity: 0; }
+
+.scan-code[data-scan="starting"] { opacity: 0.55; }
+.scan-code[data-scan="starting"] .scan-bar { transform: none; }
+.scan-code:is([data-scan="looking"], [data-scan="unknown"]) .scan-bar:not(.whole) { animation: scan-sway 1.7s linear calc(0.4s - var(--at) * 1.7s) infinite, scan-part 0.4s cubic-bezier(0.3, 0, 0.1, 1); }
+.scan-code:is([data-scan="looking"], [data-scan="unknown"]) .scan-beam { opacity: 1; animation-play-state: running; }
+.scan-code[data-scan="unknown"] { color: #ff6b5e; }
+.scan-code[data-scan="caught"] { color: #16a34a; }
+.scan-code[data-scan="caught"] .scan-label { opacity: 1; }
+.scan-code[data-scan="caught"] .scan-bar:not(.whole) { animation: scan-close 0.2s cubic-bezier(0.3, 0.9, 0.4, 1) calc(var(--off) * 0.1s) forwards; }
+.scan-code[data-scan="caught"] .scan-check { animation: scan-check 0.24s cubic-bezier(0.3, 1.5, 0.5, 1) 0.2s both; }
+@keyframes scan-part { from { transform: none; } to { transform: scaleY(calc(0.29 + var(--sway) * 0.17)); } }
+@keyframes scan-close { to { transform: none; } }
+@keyframes scan-sway {
+  0%, 100% { transform: scaleY(0.29); animation-timing-function: cubic-bezier(0.39, 0.58, 0.57, 1); }
+  25% { transform: scaleY(0.46); animation-timing-function: cubic-bezier(0.37, 0, 0.63, 1); }
+  75% { transform: scaleY(0.12); animation-timing-function: cubic-bezier(0.47, 0, 0.75, 0.72); }
+}
+@keyframes scan-beam { from { transform: none; } to { transform: translateY(100%); } }
+@keyframes scan-check { from { opacity: 0; transform: scale(0.4); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .scan-code:is([data-scan="looking"], [data-scan="unknown"]) :is(.scan-bar:not(.whole), .scan-beam) { animation: none; }
+  .scan-beam { top: 50%; }
+  .scan-code, .scan-code[data-scan="caught"] :is(.scan-bar:not(.whole), .scan-check) { transition-duration: 0s; animation-duration: 0.01s; animation-delay: 0s; }
 }

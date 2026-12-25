@@ -746,11 +746,10 @@ export default function InvoiceSwapDialog({
             {isMobileOS() && (
               <ScanButton
                 ar={ar}
-                title={t("وجّه الكاميرا على الباركود", "Point the camera at the barcode")}
+                title={t("جارٍ البحث عن الباركود", "Looking for the barcode")}
                 onCode={(code) => {
                   const hit = findByBarcode(products, code);
-                  if (hit) pickProduct(hit.product, hit.color);
-                  return !!hit;
+                  return hit ? () => pickProduct(hit.product, hit.color) : false;
                 }}
                 className="flex h-10 w-11 shrink-0 items-center justify-center rounded-lg bg-foreground text-background disabled:opacity-60"
                 testId="button-scan-swap"

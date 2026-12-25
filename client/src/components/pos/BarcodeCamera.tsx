@@ -1,27 +1,23 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import { CameraOff, Flashlight, FlashlightOff, Loader2, ScanBarcode, X } from "lucide-react";
+import { CameraOff, Check, Flashlight, FlashlightOff, Loader2, ScanBarcode, X } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { barcodeReader, cameraInPage, readPhoto, readPicture } from "@/lib/barcodeReader";
+import { barcodeReader, cameraInPage, readPhoto, readPicture, type Found } from "@/lib/barcodeReader";
 
 /* Selling from a phone: its camera is the scanner.
 
-   `ScanButton` opens the camera over the till. Where the page may not show a camera (no https yet) the
-   phone's own camera takes a photo of the tag, and the code is read from it. `onCode` answers whether
-   the code is one the shop knows. */
+   `ScanButton` opens the camera. It looks for a barcode by itself, takes the first one the shop knows and
+   closes. Where the page may not show a camera (no https) the phone's own camera takes a photo of the tag,
+   and the code is read from it. */
 
-type Told = { text: string; good: boolean };
+/** What a code is good for: the thing to do once the camera has closed, false when nothing has that code,
+    "wait" while the till can't tell yet. */
+type OnCode = (code: string) => (() => void) | false | "wait";
 type CameraProps = {
   ar: boolean;
+  /** Said under the frame while it looks. */
   title: string;
-  /** Takes a code. False when nothing has it, "wait" while the till can't tell yet. */
-  onCode: (code: string) => boolean | "wait";
-  /** Something is open over the camera (the piece's sizes): it waits. */
-  paused?: boolean;
-  /** Under the picture: the running invoice. */
-  footer?: ReactNode;
-  /** Under the windows it opens, or over the window it was opened from. */
-  under?: boolean;
+  onCode: OnCode;
   onPhoto: () => void;
   onClose: () => void;
 };
@@ -48,18 +44,28 @@ function beep() {
   } catch { /* silent then */ }
 }
 
-/** A code that stays in sight is taken once; it has to leave the picture this long to be taken again. */
-const AWAY_MS = 1300;
+/** The bars of a real barcode: where each one starts and how wide it is, out of 95. The two at either end stay whole. */
+const BARS: [at: number, wide: number][] = [
+  [0, 1], [2, 1], [6, 1], [8, 2], [11, 1], [14, 3], [18, 2], [22, 2], [26, 1], [29, 2], [32, 4], [37, 1], [40, 3], [44, 1], [46, 1],
+  [48, 1], [50, 2], [54, 2], [57, 2], [60, 2], [64, 1], [69, 1], [71, 1], [73, 3], [78, 1], [81, 3], [85, 1], [89, 1], [92, 1], [94, 1],
+];
+/** From the catch until the camera makes way for what it found, and until it is gone. */
+const SHOWN_MS = 560, GONE_MS = 720;
+/** After this many looks at an empty frame, the rest of the picture is looked at too. */
+const LOOKS_IN_FRAME = 6;
 
-function BarcodeCamera({ ar, title, onCode, paused = false, footer, under = false, onPhoto, onClose }: CameraProps) {
+function BarcodeCamera({ ar, title, onCode, onPhoto, onClose }: CameraProps) {
   const t = (arabic: string, english: string) => (ar ? arabic : english);
   const video = useRef<HTMLVideoElement>(null), frame = useRef<HTMLDivElement>(null), closeButton = useRef<HTMLButtonElement>(null);
   const track = useRef<MediaStreamTrack | null>(null);
   const [state, setState] = useState<"starting" | "on" | "refused" | "none" | "failed">("starting");
   const [light, setLight] = useState<boolean | null>(null); // null: this camera has none
-  const [told, setTold] = useState<Told | null>(null);
-  const live = useRef({ paused, onCode, onClose });
-  live.current = { paused, onCode, onClose };
+  const [unknown, setUnknown] = useState("");
+  /** The code it has, and how the frame gets from its place to there. */
+  const [caught, setCaught] = useState<{ code: string; over: string; turn: number } | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  const live = useRef({ onCode, onClose });
+  live.current = { onCode, onClose };
 
   // The camera, for as long as this is open and the page is in front.
   useEffect(() => {
@@ -100,77 +106,89 @@ function BarcodeCamera({ ar, title, onCode, paused = false, footer, under = fals
     };
   }, []);
 
-  // Looking for a code in the frame, one picture after the other.
+  // Looking for a code, one picture after the other, until there is one.
   useEffect(() => {
     if (state !== "on") return;
-    let over = false, timer: number | undefined, quiet: number | undefined;
-    let last = { text: "", seen: 0 }, unknown = { text: "", times: 0 };
+    let over = false, looks = 0, stranger = { text: "", times: 0 }, aside = "";
+    const timers: Record<string, number> = {};
     const picture = document.createElement("canvas"), draw = picture.getContext("2d", { willReadFrequently: true })!;
-    const tell = (next: Told) => {
-      window.clearTimeout(quiet);
-      setTold(next);
-      quiet = window.setTimeout(() => setTold(null), 2600);
+    const say = (code: string) => {
+      window.clearTimeout(timers.quiet);
+      setUnknown(code);
+      timers.quiet = window.setTimeout(() => setUnknown(""), 1800);
     };
-    /** What is inside the frame on the screen, and a little around it. False while there is no picture yet. */
-    const take = () => {
-      const from = video.current, mark = frame.current;
-      if (!from?.videoWidth || !mark) return false;
-      const v = from.getBoundingClientRect(), f = mark.getBoundingClientRect(), scale = Math.max(v.width / from.videoWidth, v.height / from.videoHeight);
-      const left = Math.max(0, (from.videoWidth - v.width / scale) / 2 + (f.left - v.left - f.width * 0.08) / scale);
-      const top = Math.max(0, (from.videoHeight - v.height / scale) / 2 + (f.top - v.top - f.height * 0.3) / scale);
-      const w = Math.min(from.videoWidth - left, (f.width * 1.16) / scale), h = Math.min(from.videoHeight - top, (f.height * 1.6) / scale);
-      if (w < 40 || h < 20) return false;
-      picture.width = Math.min(1280, Math.round(w));
+    /** Copies what is in the frame (and a little around it), or all that shows. Says how the copy lies on the screen; null while there is no picture yet. */
+    const take = (all: boolean) => {
+      const from = video.current, home = frame.current?.getBoundingClientRect();
+      if (!from?.videoWidth || !home) return null;
+      const v = from.getBoundingClientRect(), scale = Math.max(v.width / from.videoWidth, v.height / from.videoHeight);
+      const zero = { x: v.left + (v.width - from.videoWidth * scale) / 2, y: v.top + (v.height - from.videoHeight * scale) / 2 };
+      const part = all ? v : { left: home.left - home.width * 0.08, top: home.top - home.height * 0.3, width: home.width * 1.16, height: home.height * 1.6 };
+      const left = Math.max(0, (part.left - zero.x) / scale), top = Math.max(0, (part.top - zero.y) / scale);
+      const w = Math.min(from.videoWidth - left, part.width / scale), h = Math.min(from.videoHeight - top, part.height / scale);
+      if (w < 40 || h < 20) return null;
+      picture.width = Math.min(all ? 1000 : 1280, Math.round(w));
       picture.height = Math.round((h * picture.width) / w);
       draw.drawImage(from, left, top, w, h, 0, 0, picture.width, picture.height);
-      return true;
+      return { x: zero.x + left * scale, y: zero.y + top * scale, scale: (w * scale) / picture.width, home };
+    };
+    /** It is there: the picture stops, the frame closes over the code, and the camera makes way for what it is. */
+    const hold = (code: Found, copy: NonNullable<ReturnType<typeof take>>, act: () => void) => {
+      over = true;
+      const { home } = copy, { turn } = code, size = Math.min(1.1, Math.max(0.5, (code.wide * copy.scale) / home.width));
+      // Over the code, and never beyond the screen's edge.
+      const w = home.width * size * 1.14, h = home.height * size * 1.2, cos = Math.abs(Math.cos(turn)), sin = Math.abs(Math.sin(turn));
+      const within = (at: number, long: number, room: number) => (long >= room ? room / 2 : Math.min(room - long / 2, Math.max(long / 2, at)));
+      const x = within(copy.x + code.x * copy.scale, w * cos + h * sin, window.innerWidth) - home.left - home.width / 2;
+      const y = within(copy.y + code.y * copy.scale, w * sin + h * cos, window.innerHeight) - home.top - home.height / 2;
+      video.current?.pause();
+      beep();
+      setUnknown("");
+      setCaught({ code: code.text, over: `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) rotate(${turn.toFixed(3)}rad) scale(${size.toFixed(3)})`, turn });
+      timers.shown = window.setTimeout(() => {
+        setLeaving(true);
+        act();
+      }, SHOWN_MS);
+      timers.gone = window.setTimeout(() => live.current.onClose(), GONE_MS);
     };
     const look = async () => {
       if (over) return;
       let wait = 60;
       try {
-        if (live.current.paused) last.seen = performance.now(); // whatever is in front when it goes on was just taken
-        else if (!document.hidden && take()) {
-          const code = await readPicture(picture), now = performance.now();
+        const all = looks >= LOOKS_IN_FRAME && looks % 2 === 0, copy = document.hidden ? null : take(all);
+        if (copy) {
+          const code = await readPicture(picture);
           if (over) return;
-          if (code && !live.current.paused) {
-            const known = code === last.text && now - last.seen < AWAY_MS ? "again" : live.current.onCode(code);
-            if (known === "again") last.seen = now;
-            else if (known === true) {
-              beep();
-              last = { text: code, seen: now };
-              unknown = { text: "", times: 0 };
-              window.clearTimeout(quiet);
-              setTold(null);
-            } else if (known === false) {
+          looks = code && !all ? 0 : looks + 1;
+          // Beside the frame it has to be seen twice: she may only be passing over it.
+          const sure = !!code && (!all || aside === code.text);
+          if (all) aside = code?.text ?? "";
+          if (code && sure) {
+            const act = live.current.onCode(code.text);
+            if (typeof act === "function") return hold(code, copy, act);
+            if (act === false) {
               // Said after it was read the same way three times, so a blurred picture says nothing.
-              unknown = unknown.text === code ? { text: code, times: unknown.times + 1 } : { text: code, times: 1 };
-              if (unknown.times >= 3) {
-                last = { text: code, seen: now };
-                tell({ text: t(`لا يوجد منتج بهذا الباركود: ${code}`, `No product has this barcode: ${code}`), good: false });
-              }
+              stranger = { text: code.text, times: stranger.text === code.text ? stranger.times + 1 : 1 };
+              if (stranger.times >= 3) say(code.text);
             }
           }
         }
       } catch {
-        // The reader could not be fetched: said once, and tried again.
-        wait = 1500;
-        if (!over) tell({ text: t("لا يوجد اتصال. ستُعاد المحاولة خلال لحظات.", "No connection. Trying again in a moment."), good: false });
+        wait = 1500; // the reader could not be fetched: it is asked for again
       }
-      if (!over) timer = window.setTimeout(look, wait);
+      if (!over) timers.next = window.setTimeout(look, wait);
     };
     void look();
     return () => {
       over = true;
-      window.clearTimeout(timer);
-      window.clearTimeout(quiet);
+      Object.values(timers).forEach((timer) => window.clearTimeout(timer));
     };
-  }, [state, ar]);
+  }, [state]);
 
   useEffect(() => {
     closeButton.current?.focus({ preventScroll: true });
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !live.current.paused) live.current.onClose();
+      if (e.key === "Escape") live.current.onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -195,7 +213,7 @@ function BarcodeCamera({ ar, title, onCode, paused = false, footer, under = fals
         : null;
 
   return createPortal(
-    <div role="dialog" aria-modal="true" aria-label={title} dir={ar ? "rtl" : "ltr"} className={`fixed inset-0 overflow-hidden bg-[#111] text-white ${under ? "z-[45]" : "z-[90]"}`} data-testid="barcode-camera" data-state={state}>
+    <div role="dialog" aria-modal="true" aria-label={title} dir={ar ? "rtl" : "ltr"} className={`fixed inset-0 z-[90] overflow-hidden bg-[#111] text-white transition-opacity duration-150 ${leaving ? "pointer-events-none opacity-0" : ""}`} data-testid="barcode-camera" data-state={state}>
       <video ref={video} playsInline muted autoPlay className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${state === "on" ? "opacity-100" : "opacity-0"}`} />
       <div className="absolute inset-0 flex flex-col pb-[calc(1rem+env(safe-area-inset-bottom))] pt-[calc(0.75rem+env(safe-area-inset-top))]">
         <div className="relative z-10 flex items-center justify-between gap-3 px-4">
@@ -207,7 +225,7 @@ function BarcodeCamera({ ar, title, onCode, paused = false, footer, under = fals
           )}
         </div>
 
-        <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center px-6">
+        <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center px-8">
           {problem ? (
             <div className="max-w-xs text-center" role="alert" data-testid="camera-problem">
               <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-white/10"><CameraOff className="h-7 w-7" /></span>
@@ -217,67 +235,63 @@ function BarcodeCamera({ ar, title, onCode, paused = false, footer, under = fals
             </div>
           ) : (
             <>
-              <p className="relative z-10 mb-5 text-center text-[17px] font-bold drop-shadow-[0_1px_3px_rgba(0,0,0,.7)]">{title}</p>
-              <div ref={frame} className="relative aspect-[1.9/1] w-full max-w-[24rem] rounded-[1.75rem] shadow-[0_0_0_200vmax_rgba(0,0,0,.52)]" data-testid="camera-frame">
-                <span className={`absolute inset-0 rounded-[1.75rem] border-[3px] transition-colors duration-200 ${paused ? "border-green-400" : "border-white"}`} />
-                {state === "on" && !paused && <span className="scan-line absolute inset-x-6 top-1/2 h-[2px] rounded-full bg-red-500 shadow-[0_0_12px_2px_rgba(239,68,68,.65)] motion-reduce:!animate-none" />}
-                {state === "starting" && <span className="absolute inset-0 flex items-center justify-center"><Loader2 className="h-8 w-8 animate-spin" /></span>}
+              <div ref={frame} className="relative aspect-[1.65/1] w-full max-w-[21rem]" data-testid="camera-frame">
+                {/* Dim all around, and behind the bars too: on a white tag they would be lost */}
+                <span className="scan-dim" />
+                <span className={`absolute -inset-[60vmax] bg-black transition-opacity duration-200 ${caught ? "opacity-40" : "opacity-0"}`} />
+                <div className="scan-code absolute inset-0" dir="ltr" style={{ transform: caught?.over }} data-scan={caught ? "caught" : state !== "on" ? "starting" : unknown ? "unknown" : "looking"} data-code={caught?.code} data-testid="camera-bars" aria-hidden="true">
+                  <span className="scan-label" />
+                  {BARS.map(([at, wide], i) => {
+                    const place = { left: `${(at / 95) * 100}%`, width: `${(wide / 95) * 100}%`, "--at": (at / 95).toFixed(3), "--sway": Math.sin((at / 95) * 2 * Math.PI).toFixed(3), "--off": Math.abs(at / 47.5 - 1).toFixed(3) } as CSSProperties;
+                    return i < 2 || i > BARS.length - 3 ? <span key={at} className="scan-bar whole" style={place} /> : <Fragment key={at}><span className="scan-bar" style={place} /><span className="scan-bar low" style={place} /></Fragment>;
+                  })}
+                  <span className="scan-beam" />
+                  <span className="scan-check"><Check className="h-9 w-9" strokeWidth={3.5} style={{ transform: `rotate(${-(caught?.turn ?? 0)}rad)` }} /></span>
+                </div>
               </div>
-              <div className="relative z-10 mt-5 flex h-11 items-start justify-center" aria-live="polite">
-                {told && <span className="rounded-full bg-red-600 px-4 py-2 text-center text-sm font-semibold" data-testid="camera-told"><bdi>{told.text}</bdi></span>}
-              </div>
+              <p className={`relative mt-9 flex min-h-[2.75rem] items-start justify-center text-center text-[17px] font-bold transition-opacity duration-150 ${caught ? "opacity-0" : ""}`} aria-live="polite">
+                {unknown ? <span className="rounded-2xl bg-[#d92d20] px-4 py-2 text-[15px] leading-snug" data-testid="camera-told">{t("لا يوجد منتج بهذا الباركود:", "No product has this barcode:")} <bdi>{unknown}</bdi></span> : title}
+              </p>
             </>
           )}
         </div>
-
-        {footer && <div className="relative z-10 px-4">{footer}</div>}
       </div>
     </div>,
     document.body,
   );
 }
 
-type ScanButtonProps = Pick<CameraProps, "ar" | "title" | "onCode" | "paused" | "footer" | "under"> & {
-  /** The camera stays open for the next piece until she closes it (a sale); otherwise the first code closes it. */
-  keepOpen?: boolean;
-  /** Its own word when it is more than an icon. */
-  label?: string;
-  className: string;
-  testId: string;
-  /** Told whenever the camera opens or closes. */
-  onOpenChange?: (open: boolean) => void;
-  /** Set to close it from outside (the footer's own button). */
-  closeRef?: React.MutableRefObject<() => void>;
-};
-
 /** Opens the camera, or asks the phone for a photo where the page may not show one. */
-export function ScanButton({ ar, title, onCode, paused, footer, under, keepOpen = false, label, className, testId, onOpenChange, closeRef }: ScanButtonProps) {
+export function ScanButton({ ar, title, onCode, className, testId }: Pick<CameraProps, "ar" | "title" | "onCode"> & { className: string; testId: string }) {
   const t = (arabic: string, english: string) => (ar ? arabic : english);
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
   const [reading, setReading] = useState(false);
   const photo = useRef<HTMLInputElement>(null);
-  const change = (next: boolean) => {
-    setOpen(next);
-    onOpenChange?.(next);
-  };
-  if (closeRef) closeRef.current = () => change(false);
+  const latest = useRef(onCode);
+  latest.current = onCode;
 
   const press = () => {
     readyBeep();
-    if (cameraInPage()) return change(true);
+    if (cameraInPage()) return setOpen(true);
     barcodeReader().catch(() => {}); // comes while she takes the photo
     photo.current?.click();
   };
   const took = async (file: File | undefined) => {
     if (!file) return;
-    change(false);
+    setOpen(false);
     setReading(true);
     try {
       const code = await readPhoto(file);
-      if (!code) toast({ title: t("تعذّرت قراءة الباركود", "The barcode couldn't be read"), description: t("قرّب الهاتف من الباركود والتقط صورة واضحة له وحده.", "Hold the phone close to the barcode, on its own and in focus."), variant: "destructive", duration: 4000 });
-      else if (onCode(code) === true) beep();
-      else toast({ title: t("لم يُعثر على المنتج", "Product not found"), description: t(`لا يوجد منتج بهذا الباركود: ${code}`, `No product has this barcode: ${code}`), variant: "destructive", duration: 4000 });
+      if (!code) return void toast({ title: t("تعذّرت قراءة الباركود", "The barcode couldn't be read"), description: t("قرّب الهاتف من الباركود والتقط صورة واضحة له وحده.", "Hold the phone close to the barcode, on its own and in focus."), variant: "destructive", duration: 4000 });
+      let act = latest.current(code);
+      for (let i = 0; act === "wait" && i < 40; i++) {
+        await new Promise((done) => setTimeout(done, 250));
+        act = latest.current(code);
+      }
+      if (typeof act !== "function") return void toast({ title: t("لم يُعثر على المنتج", "Product not found"), description: t(`لا يوجد منتج بهذا الباركود: ${code}`, `No product has this barcode: ${code}`), variant: "destructive", duration: 4000 });
+      beep();
+      act();
     } catch {
       toast({ title: t("تعذّرت قراءة الباركود", "The barcode couldn't be read"), description: t("تأكد من الاتصال بالإنترنت وحاول مرة أخرى.", "Check the connection and try again."), variant: "destructive", duration: 4000 });
     } finally {
@@ -287,9 +301,8 @@ export function ScanButton({ ar, title, onCode, paused, footer, under, keepOpen 
 
   return (
     <>
-      <button type="button" onClick={press} disabled={reading} className={className} aria-label={label ? undefined : t("امسح الباركود بالكاميرا", "Scan the barcode with the camera")} data-testid={testId}>
+      <button type="button" onClick={press} disabled={reading} className={className} aria-label={t("امسح الباركود بالكاميرا", "Scan the barcode with the camera")} data-testid={testId}>
         {reading ? <Loader2 className="h-6 w-6 shrink-0 animate-spin" /> : <ScanBarcode className="h-6 w-6 shrink-0" />}
-        {label}
       </button>
       <input
         ref={photo}
@@ -306,22 +319,7 @@ export function ScanButton({ ar, title, onCode, paused, footer, under, keepOpen 
         }}
         data-testid={`${testId}-photo`}
       />
-      {open && (
-        <BarcodeCamera
-          ar={ar}
-          title={title}
-          onCode={(code) => {
-            const known = onCode(code);
-            if (known === true && !keepOpen) change(false);
-            return known;
-          }}
-          paused={paused}
-          footer={footer}
-          under={under}
-          onPhoto={() => photo.current?.click()}
-          onClose={() => change(false)}
-        />
-      )}
+      {open && <BarcodeCamera ar={ar} title={title} onCode={onCode} onPhoto={() => photo.current?.click()} onClose={() => setOpen(false)} />}
     </>
   );
 }
