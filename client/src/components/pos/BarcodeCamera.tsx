@@ -1,8 +1,8 @@
-import { Fragment, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CameraOff, Check, Flashlight, FlashlightOff, Loader2, ScanBarcode, X } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { barcodeReader, cameraInPage, readPhoto, readPicture, type Found } from "@/lib/barcodeReader";
+import { barcodeReader, cameraInPage, readPhoto, readPicture } from "@/lib/barcodeReader";
 
 /* Selling from a phone: its camera is the scanner.
 
@@ -15,7 +15,7 @@ import { barcodeReader, cameraInPage, readPhoto, readPicture, type Found } from 
 type OnCode = (code: string) => (() => void) | false | "wait";
 type CameraProps = {
   ar: boolean;
-  /** Said under the frame while it looks. */
+  /** Said while it looks. */
   title: string;
   onCode: OnCode;
   onPhoto: () => void;
@@ -44,15 +44,15 @@ function beep() {
   } catch { /* silent then */ }
 }
 
-/** The bars of a real barcode: where each one starts and how wide it is, out of 95. The two at either end stay whole. */
-const BARS: [at: number, wide: number][] = [
-  [0, 1], [2, 1], [6, 1], [8, 2], [11, 1], [14, 3], [18, 2], [22, 2], [26, 1], [29, 2], [32, 4], [37, 1], [40, 3], [44, 1], [46, 1],
-  [48, 1], [50, 2], [54, 2], [57, 2], [60, 2], [64, 1], [69, 1], [71, 1], [73, 3], [78, 1], [81, 3], [85, 1], [89, 1], [92, 1], [94, 1],
+/** The frame's four corners. */
+const CORNERS = [
+  "left-0 top-0 rounded-tl-[1.25rem] border-l-4 border-t-4",
+  "right-0 top-0 rounded-tr-[1.25rem] border-r-4 border-t-4",
+  "bottom-0 left-0 rounded-bl-[1.25rem] border-b-4 border-l-4",
+  "bottom-0 right-0 rounded-br-[1.25rem] border-b-4 border-r-4",
 ];
 /** From the catch until the camera makes way for what it found, and until it is gone. */
-const SHOWN_MS = 560, GONE_MS = 720;
-/** After this many looks at an empty frame, the rest of the picture is looked at too. */
-const LOOKS_IN_FRAME = 6;
+const SHOWN_MS = 380, GONE_MS = 530;
 
 function BarcodeCamera({ ar, title, onCode, onPhoto, onClose }: CameraProps) {
   const t = (arabic: string, english: string) => (ar ? arabic : english);
@@ -61,8 +61,8 @@ function BarcodeCamera({ ar, title, onCode, onPhoto, onClose }: CameraProps) {
   const [state, setState] = useState<"starting" | "on" | "refused" | "none" | "failed">("starting");
   const [light, setLight] = useState<boolean | null>(null); // null: this camera has none
   const [unknown, setUnknown] = useState("");
-  /** The code it has, and how the frame gets from its place to there. */
-  const [caught, setCaught] = useState<{ code: string; over: string; turn: number } | null>(null);
+  /** The code it has. */
+  const [caught, setCaught] = useState("");
   const [leaving, setLeaving] = useState(false);
   const live = useRef({ onCode, onClose });
   live.current = { onCode, onClose };
@@ -109,7 +109,7 @@ function BarcodeCamera({ ar, title, onCode, onPhoto, onClose }: CameraProps) {
   // Looking for a code, one picture after the other, until there is one.
   useEffect(() => {
     if (state !== "on") return;
-    let over = false, looks = 0, stranger = { text: "", times: 0 }, aside = "";
+    let over = false, stranger = { text: "", times: 0 };
     const timers: Record<string, number> = {};
     const picture = document.createElement("canvas"), draw = picture.getContext("2d", { willReadFrequently: true })!;
     const say = (code: string) => {
@@ -117,34 +117,27 @@ function BarcodeCamera({ ar, title, onCode, onPhoto, onClose }: CameraProps) {
       setUnknown(code);
       timers.quiet = window.setTimeout(() => setUnknown(""), 1800);
     };
-    /** Copies what is in the frame (and a little around it), or all that shows. Says how the copy lies on the screen; null while there is no picture yet. */
-    const take = (all: boolean) => {
+    /** Copies what is in the frame and close around it. False while there is no picture yet. */
+    const take = () => {
       const from = video.current, home = frame.current?.getBoundingClientRect();
-      if (!from?.videoWidth || !home) return null;
+      if (!from?.videoWidth || !home) return false;
       const v = from.getBoundingClientRect(), scale = Math.max(v.width / from.videoWidth, v.height / from.videoHeight);
       const zero = { x: v.left + (v.width - from.videoWidth * scale) / 2, y: v.top + (v.height - from.videoHeight * scale) / 2 };
-      const part = all ? v : { left: home.left - home.width * 0.08, top: home.top - home.height * 0.3, width: home.width * 1.16, height: home.height * 1.6 };
-      const left = Math.max(0, (part.left - zero.x) / scale), top = Math.max(0, (part.top - zero.y) / scale);
-      const w = Math.min(from.videoWidth - left, part.width / scale), h = Math.min(from.videoHeight - top, part.height / scale);
-      if (w < 40 || h < 20) return null;
-      picture.width = Math.min(all ? 1000 : 1280, Math.round(w));
+      const left = Math.max(0, (home.left - home.width * 0.1 - zero.x) / scale), top = Math.max(0, (home.top - home.height * 0.3 - zero.y) / scale);
+      const w = Math.min(from.videoWidth - left, (home.width * 1.2) / scale), h = Math.min(from.videoHeight - top, (home.height * 1.6) / scale);
+      if (w < 40 || h < 20) return false;
+      picture.width = Math.min(1280, Math.round(w));
       picture.height = Math.round((h * picture.width) / w);
       draw.drawImage(from, left, top, w, h, 0, 0, picture.width, picture.height);
-      return { x: zero.x + left * scale, y: zero.y + top * scale, scale: (w * scale) / picture.width, home };
+      return true;
     };
-    /** It is there: the picture stops, the frame closes over the code, and the camera makes way for what it is. */
-    const hold = (code: Found, copy: NonNullable<ReturnType<typeof take>>, act: () => void) => {
+    /** It is there: the picture stops, the frame turns green, and the camera makes way for what it is. */
+    const hold = (code: string, act: () => void) => {
       over = true;
-      const { home } = copy, { turn } = code, size = Math.min(1.1, (window.innerWidth - 16) / (home.width * 1.14), Math.max(0.5, (code.wide * copy.scale) / home.width));
-      // Over the code, and never beyond the screen's edge.
-      const w = home.width * size * 1.14, h = home.height * size * 1.2, cos = Math.abs(Math.cos(turn)), sin = Math.abs(Math.sin(turn));
-      const within = (at: number, long: number, room: number) => (long >= room ? room / 2 : Math.min(room - long / 2, Math.max(long / 2, at)));
-      const x = within(copy.x + code.x * copy.scale, w * cos + h * sin, window.innerWidth) - home.left - home.width / 2;
-      const y = within(copy.y + code.y * copy.scale, w * sin + h * cos, window.innerHeight) - home.top - home.height / 2;
       video.current?.pause();
       beep();
       setUnknown("");
-      setCaught({ code: code.text, over: `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) rotate(${turn.toFixed(3)}rad) scale(${size.toFixed(3)})`, turn });
+      setCaught(code);
       timers.shown = window.setTimeout(() => {
         setLeaving(true);
         act();
@@ -155,21 +148,16 @@ function BarcodeCamera({ ar, title, onCode, onPhoto, onClose }: CameraProps) {
       if (over) return;
       let wait = 60;
       try {
-        const all = looks >= LOOKS_IN_FRAME && looks % 2 === 0, copy = document.hidden ? null : take(all);
-        if (copy) {
+        if (!document.hidden && take()) {
           const code = await readPicture(picture);
           if (over) return;
-          looks = code && !all ? 0 : looks + 1;
-          // Beside the frame it has to be seen twice: she may only be passing over it.
-          const sure = !!code && (!all || aside === code.text);
-          if (all) aside = code?.text ?? "";
-          if (code && sure) {
-            const act = live.current.onCode(code.text);
-            if (typeof act === "function") return hold(code, copy, act);
+          if (code) {
+            const act = live.current.onCode(code);
+            if (typeof act === "function") return hold(code, act);
             if (act === false) {
               // Said after it was read the same way three times, so a blurred picture says nothing.
-              stranger = { text: code.text, times: stranger.text === code.text ? stranger.times + 1 : 1 };
-              if (stranger.times >= 3) say(code.text);
+              stranger = { text: code, times: stranger.text === code ? stranger.times + 1 : 1 };
+              if (stranger.times >= 3) say(code);
             }
           }
         }
@@ -216,12 +204,18 @@ function BarcodeCamera({ ar, title, onCode, onPhoto, onClose }: CameraProps) {
     <div role="dialog" aria-modal="true" aria-label={title} dir={ar ? "rtl" : "ltr"} className={`fixed inset-0 z-[90] overflow-hidden bg-[#111] text-white transition-opacity duration-150 ${leaving ? "pointer-events-none opacity-0" : ""}`} data-testid="barcode-camera" data-state={state}>
       <video ref={video} playsInline muted autoPlay className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${state === "on" ? "opacity-100" : "opacity-0"}`} />
       <div className="absolute inset-0 flex flex-col pb-[calc(1rem+env(safe-area-inset-bottom))] pt-[calc(0.75rem+env(safe-area-inset-top))]">
-        <div className="relative z-10 flex items-center justify-between gap-3 px-4">
+        <div className="relative z-10 flex items-center gap-3 px-4">
           <button ref={closeButton} type="button" onClick={onClose} className={round} aria-label={t("إغلاق الكاميرا", "Close the camera")} data-testid="button-camera-close"><X className="h-6 w-6" /></button>
-          {light !== null && state === "on" && (
+          {/* What it is doing is said up here, off the tag */}
+          <span className="flex min-w-0 flex-1 justify-center">
+            {!problem && <span className={`rounded-3xl bg-black/45 px-5 py-2.5 text-center text-[15px] font-bold leading-snug backdrop-blur-md ${caught ? "invisible" : ""}`} data-testid="camera-title">{title}</span>}
+          </span>
+          {light !== null && state === "on" ? (
             <button type="button" onClick={() => void switchLight()} aria-pressed={light} className={`${round} ${light ? "!bg-white !text-black" : ""}`} aria-label={light ? t("إطفاء الإضاءة", "Light off") : t("تشغيل الإضاءة", "Light on")} data-testid="button-camera-light">
               {light ? <Flashlight className="h-5 w-5" /> : <FlashlightOff className="h-5 w-5" />}
             </button>
+          ) : (
+            <span className="w-12 shrink-0" />
           )}
         </div>
 
@@ -235,22 +229,20 @@ function BarcodeCamera({ ar, title, onCode, onPhoto, onClose }: CameraProps) {
             </div>
           ) : (
             <>
-              <div ref={frame} className="relative aspect-[1.65/1] w-full max-w-[21rem]" data-testid="camera-frame">
-                {/* Dim all around, and behind the bars too: on a white tag they would be lost */}
-                <span className="scan-dim" />
-                <span className={`absolute -inset-[60vmax] bg-black transition-opacity duration-200 ${caught ? "opacity-40" : "opacity-0"}`} />
-                <div className="scan-code absolute inset-0" dir="ltr" style={{ transform: caught?.over }} data-scan={caught ? "caught" : state !== "on" ? "starting" : unknown ? "unknown" : "looking"} data-code={caught?.code} data-testid="camera-bars" aria-hidden="true">
-                  <span className="scan-label" />
-                  {BARS.map(([at, wide], i) => {
-                    const place = { left: `${(at / 95) * 100}%`, width: `${(wide / 95) * 100}%`, "--at": (at / 95).toFixed(3), "--sway": Math.sin((at / 95) * 2 * Math.PI).toFixed(3), "--off": Math.abs(at / 47.5 - 1).toFixed(3) } as CSSProperties;
-                    return i < 2 || i > BARS.length - 3 ? <span key={at} className="scan-bar whole" style={place} /> : <Fragment key={at}><span className="scan-bar" style={place} /><span className="scan-bar low" style={place} /></Fragment>;
-                  })}
-                  <span className="scan-beam" />
-                  <span className="scan-check"><Check className="h-9 w-9" strokeWidth={3.5} style={{ transform: `rotate(${-(caught?.turn ?? 0)}rad)` }} /></span>
-                </div>
+              {/* Nothing lies over the picture inside the frame but the thin line to put on the barcode */}
+              <div ref={frame} className={`relative w-full max-w-[min(24rem,72vh)] rounded-[1.25rem] shadow-[0_0_0_100vmax_rgba(0,0,0,.42)] transition-colors duration-100 ${caught ? "text-green-500" : unknown ? "text-red-500" : "text-white"}`} data-scan={caught ? "caught" : state !== "on" ? "starting" : unknown ? "unknown" : "looking"} data-code={caught || undefined} data-testid="camera-frame">
+                <span className="block pb-[66%]" />
+                {CORNERS.map((corner) => <span key={corner} className={`absolute h-9 w-9 border-current drop-shadow-[0_0_1.5px_rgba(0,0,0,.6)] ${corner}`} />)}
+                {state === "on" && !caught && <span className="absolute inset-x-[7%] top-1/2 -mt-px h-0.5 rounded-full bg-red-500" />}
+                {caught && (
+                  <>
+                    <span className="absolute inset-0 rounded-[1.25rem] border-4 border-current" />
+                    <span className="absolute -bottom-6 left-1/2 -ml-6 flex h-12 w-12 items-center justify-center rounded-full bg-green-500 text-white"><Check className="h-7 w-7" strokeWidth={3.5} /></span>
+                  </>
+                )}
               </div>
-              <p className={`relative mt-9 flex min-h-[2.75rem] items-start justify-center text-center text-[17px] font-bold transition-opacity duration-150 ${caught ? "opacity-0" : ""}`} aria-live="polite">
-                {unknown ? <span className="rounded-2xl bg-[#d92d20] px-4 py-2 text-[15px] leading-snug" data-testid="camera-told">{t("لا يوجد منتج بهذا الباركود:", "No product has this barcode:")} <bdi>{unknown}</bdi></span> : title}
+              <p className="relative mt-6 flex min-h-[2.75rem] items-start justify-center text-center" role="status">
+                {unknown && <span className="rounded-2xl bg-[#d92d20] px-4 py-2 text-[15px] font-bold leading-snug" data-testid="camera-told">{t("لا يوجد منتج بهذا الباركود:", "No product has this barcode:")} <bdi>{unknown}</bdi></span>}
               </p>
             </>
           )}
