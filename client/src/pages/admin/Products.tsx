@@ -117,9 +117,13 @@ import { useToast } from "@/hooks/use-toast";
 import { useLanguage, tx, pName } from "@/i18n";
 import {
   COLOR_FAMILIES,
+  isColorNamed,
+  nameOfColorCode,
+  swatchesOf,
   type ColorFamily,
   type ColorMember,
 } from "@/lib/colorFamilies";
+import { ColorFilterChips } from "@/components/admin/ColorFilterChips";
 
 function BarcodeSvg({ value }: { value: string }) {
   const svgRef = useRef<SVGSVGElement>(null);
@@ -1044,11 +1048,6 @@ function getFamilyForMember(member: ColorMember): ColorFamily | undefined {
   );
 }
 
-function getVariantFamilies(tags: string[]): ColorFamily[] {
-  return tags
-    .map((tag) => COLOR_FAMILIES.find((family) => family.key === tag))
-    .filter((family): family is ColorFamily => Boolean(family));
-}
 
 function SectionHeader({ n, title }: { n: number; title: string }) {
   return (
@@ -1061,64 +1060,6 @@ function SectionHeader({ n, title }: { n: number; title: string }) {
   );
 }
 
-function hexToColorName(hex: string, lang: "ar" | "en"): string {
-  if (!hex || hex.length < 7) return "";
-  const r = parseInt(hex.slice(1, 3), 16);
-  const g = parseInt(hex.slice(3, 5), 16);
-  const b = parseInt(hex.slice(5, 7), 16);
-  const rN = r / 255,
-    gN = g / 255,
-    bN = b / 255;
-  const max = Math.max(rN, gN, bN),
-    min = Math.min(rN, gN, bN);
-  const l = (max + min) / 2;
-  const d = max - min;
-  const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
-  let h = 0;
-  if (d !== 0) {
-    if (max === rN) h = (((gN - bN) / d + 6) % 6) * 60;
-    else if (max === gN) h = ((bN - rN) / d + 2) * 60;
-    else h = ((rN - gN) / d + 4) * 60;
-  }
-  const lp = l * 100,
-    sp = s * 100;
-  const n = (() => {
-    if (lp > 92) return { ar: "أبيض", en: "White" };
-    if (lp < 8) return { ar: "أسود", en: "Black" };
-    if (sp < 12) {
-      if (lp > 70) return { ar: "رمادي فاتح", en: "Light Gray" };
-      if (lp < 35) return { ar: "رمادي داكن", en: "Dark Gray" };
-      return { ar: "رمادي", en: "Gray" };
-    }
-    if (lp < 22) return { ar: "داكن", en: "Dark" };
-    if (h < 15 || h >= 345)
-      return lp > 60 ? { ar: "وردي", en: "Pink" } : { ar: "أحمر", en: "Red" };
-    if (h < 45)
-      return lp > 65
-        ? { ar: "خوخي", en: "Peach" }
-        : { ar: "برتقالي", en: "Orange" };
-    if (h < 65) return { ar: "أصفر", en: "Yellow" };
-    if (h < 155)
-      return lp > 65
-        ? { ar: "أخضر فاتح", en: "Mint" }
-        : { ar: "أخضر", en: "Green" };
-    if (h < 200)
-      return lp < 40
-        ? { ar: "زيتي", en: "Olive Teal" }
-        : { ar: "تركوازي", en: "Teal" };
-    if (h < 255) {
-      if (lp < 30) return { ar: "كحلي", en: "Navy" };
-      if (lp > 65) return { ar: "أزرق سماوي", en: "Sky Blue" };
-      return { ar: "أزرق", en: "Blue" };
-    }
-    if (h < 300)
-      return lp > 60
-        ? { ar: "لافندر", en: "Lavender" }
-        : { ar: "بنفسجي", en: "Purple" };
-    return { ar: "وردي فوشيا", en: "Fuchsia" };
-  })();
-  return lang === "ar" ? n.ar : n.en;
-}
 
 function getDefaultSizes(
   categoryId: number | string,
@@ -2563,9 +2504,7 @@ export default function Products() {
   };
 
   const addVariantFromPalette = (member: ColorMember) => {
-    const alreadyExists = variants.some(
-      (v) => v.colorCode.toLowerCase() === member.hex.toLowerCase(),
-    );
+    const alreadyExists = variants.some((v) => isColorNamed(v.name, member));
     if (alreadyExists) {
       toast({
         title:
@@ -2594,26 +2533,6 @@ export default function Products() {
       },
       ...prev,
     ]);
-  };
-
-  const toggleVariantColorTag = (idx: number, family: ColorFamily) => {
-    const variant = variants[idx];
-    const selected = variant.colorTags.includes(family.key);
-    const colorTags = selected
-      ? variant.colorTags.filter((tag) => tag !== family.key)
-      : [...variant.colorTags, family.key];
-    const updates: Partial<VariantState> = { colorTags };
-    if (!selected && colorTags.length === 1) {
-      updates.colorCode = family.hex;
-      const currentAutoName = hexToColorName(
-        variant.colorCode,
-        language === "ar" ? "ar" : "en",
-      );
-      if (!variant.name.trim() || variant.name === currentAutoName) {
-        updates.name = language === "ar" ? family.nameAr : family.nameEn;
-      }
-    }
-    updateVariant(idx, updates);
   };
 
   const removeVariant = (idx: number) => {
@@ -8662,9 +8581,6 @@ export default function Products() {
                       (f) => f.key === paletteFamily,
                     );
                     if (!family) return null;
-                    const usedHexes = new Set(
-                      variants.map((v) => v.colorCode.toLowerCase()),
-                    );
                     return (
                       <div className="border border-border bg-secondary/30 p-3 space-y-2 rounded-md">
                         <div className="flex items-center justify-between">
@@ -8684,9 +8600,7 @@ export default function Products() {
                           {family.members
                             .filter((member) => !member.aliasOnly)
                             .map((member) => {
-                            const isUsed = usedHexes.has(
-                              member.hex.toLowerCase(),
-                            );
+                            const isUsed = variants.some((v) => isColorNamed(v.name, member));
                             const isLight = (() => {
                               const r = parseInt(member.hex.slice(1, 3), 16);
                               const g = parseInt(member.hex.slice(3, 5), 16);
@@ -8750,31 +8664,9 @@ export default function Products() {
                     <div className="flex items-center justify-between bg-secondary/50 px-4 py-2 border-b border-border">
                       <div className="flex items-center gap-3">
                         <span className="flex -space-x-2 rtl:space-x-reverse flex-shrink-0">
-                          {(() => {
-                            const families = getVariantFamilies(
-                              variant.colorTags,
-                            );
-                            const swatches =
-                              families.length > 0
-                                ? families
-                                : [
-                                    {
-                                      key: "primary",
-                                      hex: variant.colorCode,
-                                      nameAr: variant.name,
-                                      nameEn: variant.name,
-                                    } as ColorFamily,
-                                  ];
-                            return swatches
-                              .slice(0, 4)
-                              .map((family) => (
-                                <span
-                                  key={family.key}
-                                  className="w-6 h-6 rounded-full border-2 border-background ring-1 ring-border"
-                                  style={{ backgroundColor: family.hex }}
-                                />
-                              ));
-                          })()}
+                          {swatchesOf(variant).slice(0, 4).map((color, i) => (
+                            <span key={i} className="w-6 h-6 rounded-full border-2 border-background ring-1 ring-border" style={{ backgroundColor: color }} />
+                          ))}
                         </span>
                         <span className="text-sm font-semibold">
                           {variant.name || `Color ${vIdx + 1}`}
@@ -8820,7 +8712,7 @@ export default function Products() {
                               onChange={(e) => {
                                 const code = e.target.value;
                                 const lang = language === "ar" ? "ar" : "en";
-                                const prevAutoName = hexToColorName(
+                                const prevAutoName = nameOfColorCode(
                                   variant.colorCode,
                                   lang,
                                 );
@@ -8831,7 +8723,7 @@ export default function Products() {
                                   colorCode: code,
                                 };
                                 if (nameIsAutoOrEmpty)
-                                  updates.name = hexToColorName(code, lang);
+                                  updates.name = nameOfColorCode(code, lang);
                                 updateVariant(vIdx, updates);
                               }}
                               className="w-9 h-9 border border-border cursor-pointer rounded-md p-0"
@@ -8842,7 +8734,7 @@ export default function Products() {
                               onChange={(e) => {
                                 const code = e.target.value;
                                 const lang = language === "ar" ? "ar" : "en";
-                                const prevAutoName = hexToColorName(
+                                const prevAutoName = nameOfColorCode(
                                   variant.colorCode,
                                   lang,
                                 );
@@ -8853,7 +8745,7 @@ export default function Products() {
                                   colorCode: code,
                                 };
                                 if (nameIsAutoOrEmpty && code.length === 7)
-                                  updates.name = hexToColorName(code, lang);
+                                  updates.name = nameOfColorCode(code, lang);
                                 updateVariant(vIdx, updates);
                               }}
                               className="rounded-md h-9 text-sm flex-1 font-mono"
@@ -8876,7 +8768,7 @@ export default function Products() {
                                     const code: string = result.sRGBHex;
                                     const lang =
                                       language === "ar" ? "ar" : "en";
-                                    const prevAutoName = hexToColorName(
+                                    const prevAutoName = nameOfColorCode(
                                       variant.colorCode,
                                       lang,
                                     );
@@ -8887,7 +8779,7 @@ export default function Products() {
                                       colorCode: code,
                                     };
                                     if (nameIsAutoOrEmpty)
-                                      updates.name = hexToColorName(code, lang);
+                                      updates.name = nameOfColorCode(code, lang);
                                     updateVariant(vIdx, updates);
                                   } catch {}
                                 }}
@@ -8978,74 +8870,7 @@ export default function Products() {
                         />
                       </div>
 
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between gap-3">
-                          <label className="text-xs font-medium">
-                            {language === "ar"
-                              ? "ألوان القطعة"
-                              : "Colors in this piece"}
-                            <span className="ms-1 font-normal text-muted-foreground">
-                              (
-                              {language === "ar"
-                                ? "يمكن اختيار أكثر من لون"
-                                : "select multiple"}
-                              )
-                            </span>
-                          </label>
-                          {variant.colorTags.length > 0 && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                updateVariant(vIdx, { colorTags: [] })
-                              }
-                              className="text-[10px] text-muted-foreground hover:text-destructive underline"
-                              data-testid={`button-clear-variant-colors-${vIdx}`}
-                            >
-                              {language === "ar" ? "مسح" : "Clear"}
-                            </button>
-                          )}
-                        </div>
-                        <div className="flex flex-wrap gap-1.5 p-2 border border-border bg-muted/20 rounded-md">
-                          {COLOR_FAMILIES.map((family) => {
-                            const selected = variant.colorTags.includes(
-                              family.key,
-                            );
-                            const isLight = (() => {
-                              const r = parseInt(family.hex.slice(1, 3), 16);
-                              const g = parseInt(family.hex.slice(3, 5), 16);
-                              const b = parseInt(family.hex.slice(5, 7), 16);
-                              return (r * 299 + g * 587 + b * 114) / 1000 > 200;
-                            })();
-                            return (
-                              <button
-                                key={family.key}
-                                type="button"
-                                onClick={() =>
-                                  toggleVariantColorTag(vIdx, family)
-                                }
-                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs border transition-all rounded-full ${
-                                  selected
-                                    ? "border-foreground bg-foreground text-background shadow-sm"
-                                    : "border-border bg-background hover:border-foreground/50"
-                                }`}
-                                data-testid={`button-variant-${vIdx}-color-tag-${family.key}`}
-                              >
-                                <span
-                                  className={`w-3.5 h-3.5 rounded-full border ${isLight ? "border-gray-300" : "border-transparent"}`}
-                                  style={
-                                    family.swatch
-                                      ? { backgroundImage: family.swatch }
-                                      : { backgroundColor: family.hex }
-                                  }
-                                />
-                                {language === "ar"
-                                  ? family.nameAr
-                                  : family.nameEn}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
+                      <ColorFilterChips variant={variant} ar={language === "ar"} testId={`variant-${vIdx}`} onChange={(patch) => updateVariant(vIdx, patch)} />
 
                       {/* ── Photos Section ── */}
                       <div className="space-y-2">

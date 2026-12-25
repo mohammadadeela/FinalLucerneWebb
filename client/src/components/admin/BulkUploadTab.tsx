@@ -7,12 +7,8 @@ import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import { useQuery } from "@tanstack/react-query";
 import { tx, useLanguage } from "@/i18n";
-import {
-  COLOR_FAMILIES,
-  resolveColorFamily,
-  type ColorFamily,
-  type ColorMember,
-} from "@/lib/colorFamilies";
+import { COLOR_FAMILIES, isColorNamed, nameOfColorCode, resolveColorFamily, type ColorMember } from "@/lib/colorFamilies";
+import { ColorFilterChips } from "@/components/admin/ColorFilterChips";
 import {
   Info,
   CloudUpload,
@@ -226,38 +222,6 @@ function isLight(hex: string) {
   const b = parseInt(hex.slice(5,7),16);
   return (r*299+g*587+b*114)/1000 > 200;
 }
-function hexToRgb(hex: string): { r: number; g: number; b: number } | null {
-  let h = hex.replace("#", "").trim();
-  if (h.length === 3) h = h.split("").map(c => c + c).join("");
-  if (h.length !== 6 || /[^0-9a-fA-F]/.test(h)) return null;
-  return { r: parseInt(h.slice(0,2),16), g: parseInt(h.slice(2,4),16), b: parseInt(h.slice(4,6),16) };
-}
-// Closest known shade INSIDE one colour family (used to give a readable name).
-function nearestMemberIn(family: ColorFamily, hex: string): ColorMember | undefined {
-  const target = hexToRgb(hex);
-  if (!target) return family.members[0];
-  let best: ColorMember | undefined;
-  let bestD = Infinity;
-  for (const m of family.members) {
-    const c = hexToRgb(m.hex);
-    if (!c) continue;
-    const d = (c.r-target.r)**2 + (c.g-target.g)**2 + (c.b-target.b)**2;
-    if (d < bestD) { bestD = d; best = m; }
-  }
-  return best;
-}
-// A readable name for a colour code. The family is decided by hue (see
-// resolveColorFamily), never by raw RGB distance across ALL families, so a dark
-// brown is never named after a black.
-function hexToName(hex: string): string {
-  for (const f of COLOR_FAMILIES) {
-    const m = f.members.find(m => m.hex.toLowerCase() === hex.toLowerCase());
-    if (m) return m.nameAr || m.nameEn;
-  }
-  const family = resolveColorFamily(hex);
-  const near = family ? nearestMemberIn(family, hex) : undefined;
-  return near ? (near.nameAr || near.nameEn) : hex;
-}
 // Match Add Product's existing presets exactly (Products.tsx/getDefaultSizes).
 // Categories 5+ (bags, accessories, etc.) have no default inventory sizes.
 function defaultSizeRows(catId: string | number): SizeRow[] {
@@ -279,7 +243,7 @@ function makeVariant(hex = "#000000", catId: string | number = "", sizeTemplate?
   // then its hue; this is what the customer colour filter reads.
   const family = resolveColorFamily(hex, colorName);
   return {
-    name: (colorName && colorName.trim()) || hexToName(hex),
+    name: (colorName && colorName.trim()) || nameOfColorCode(hex, "ar"),
     colorCode: hex,
     colorTags: family ? [family.key] : [],
     sizeRows: copySizeRows(sizeTemplate ?? defaultSizeRows(catId)),
@@ -906,23 +870,13 @@ function ProductCard({
   const removeV = (vIdx: number) =>
     onUpdate(idx, { variants: product.variants.filter((_,i) => i!==vIdx) });
   const addVariantFromPalette = (member: ColorMember) => {
-    if (product.variants.some(v => v.colorCode.toLowerCase() === member.hex.toLowerCase())) return;
+    if (product.variants.some(v => isColorNamed(v.name, member))) return;
     const family = resolveColorFamily(member.hex, member.nameEn);
     onUpdate(idx, { variants: [
       ...product.variants,
       { name: member.nameEn, colorCode: member.hex, colorTags: family?[family.key]:[], sizeRows: getSizesForCategory(product.categoryId), newSizeName:"" },
     ]});
     setPaletteOpen(null);
-  };
-  const toggleColorTag = (vIdx: number, family: ColorFamily) => {
-    const v = product.variants[vIdx];
-    const selected = v.colorTags.includes(family.key);
-    const colorTags = selected
-      ? v.colorTags.filter(t => t !== family.key)
-      : [...v.colorTags, family.key];
-    const patch: Partial<ColorVariant> = { colorTags };
-    if (!selected && colorTags.length === 1) patch.colorCode = family.hex;
-    updV(vIdx, patch);
   };
   const addSize = (vIdx: number, sizeName: string) => {
     const name = sizeName.trim().toUpperCase();
@@ -1175,7 +1129,6 @@ function ProductCard({
               {paletteOpen && (() => {
                 const family = COLOR_FAMILIES.find(f => f.key === paletteOpen);
                 if (!family) return null;
-                const usedHexes = new Set(product.variants.map(v => v.colorCode.toLowerCase()));
                 return (
                   <div className="mt-2 border border-border bg-secondary/30 p-2 rounded-md space-y-1.5">
                     <div className="flex items-center justify-between">
@@ -1185,8 +1138,8 @@ function ProductCard({
                       </button>
                     </div>
                     <div className="flex flex-wrap gap-1.5">
-                      {family.members.map(member => {
-                        const used = usedHexes.has(member.hex.toLowerCase());
+                      {family.members.filter(member => !member.aliasOnly).map(member => {
+                        const used = product.variants.some(v => isColorNamed(v.name, member));
                         const light = isLight(member.hex);
                         return (
                           <button key={member.nameEn} type="button" disabled={used}
@@ -1250,32 +1203,7 @@ function ProductCard({
                       </div>
                     </div>
 
-                    {/* Multi-color tags */}
-                    <div>
-                      <div className="flex items-center justify-between mb-1">
-                        <label className="text-[10px] font-medium">Colors in this piece <span className="text-muted-foreground">(select multiple)</span></label>
-                        {variant.colorTags.length > 0 && (
-                          <button type="button" onClick={() => updV(vIdx,{colorTags:[]})}
-                            className="text-[9px] text-muted-foreground hover:text-destructive underline">Clear</button>
-                        )}
-                      </div>
-                      <div className="flex flex-wrap gap-1 p-1.5 border border-border bg-muted/20 rounded-md">
-                        {COLOR_FAMILIES.map(family => {
-                          const selected = variant.colorTags.includes(family.key);
-                          const light = isLight(family.hex);
-                          return (
-                            <button key={family.key} type="button"
-                              onClick={() => toggleColorTag(vIdx, family)}
-                              className={cn("inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] border rounded-full transition-all",
-                                selected ? "border-foreground bg-foreground text-background" : "border-border bg-background hover:border-foreground/50")}>
-                              <span className={cn("w-3 h-3 rounded-full border shrink-0", light?"border-gray-300":"border-transparent")}
-                                style={{ backgroundColor: family.hex }} />
-                              {family.nameEn}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
+                    <ColorFilterChips variant={variant} ar={isAr} testId={`bulk-${idx}-${vIdx}`} onChange={patch => updV(vIdx, patch)} small />
 
                     {/* Sizes */}
                     <div>

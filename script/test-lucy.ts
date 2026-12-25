@@ -165,7 +165,7 @@ assert.deepEqual(ids(find("فستان لعرس")).sort(), [laceDress.id, blackDr
   const result = find("حذاء أسود مقاس 38");
   assert.deepEqual(ids(result), [blackHeel.id], "only the black shoe that has a 38");
   const card = toCard(result.hits[0], "ar");
-  assert.equal(card.url, `/product/${blackHeel.id}?color=Black`);
+  assert.equal(card.url, `/product/${blackHeel.id}?color=black`);
   assert.equal(card.image, "https://img.test/Black.webp");
   assert.equal(card.name, "كعب ساتان");
   assert.equal(toCard(result.hits[0], "en").name, "Satin Heel", "English name in an English chat");
@@ -313,7 +313,7 @@ const ask = async (message: string, options: any = {}, events: any[] = []) =>
   script = () => say("One black pair.\n@@show " + blackHeel.id);
   const next = await ask("in black?", { context: answer?.context });
   assert.match(lastUserText(requests[0]), /Preloaded search_products\(\{"category":"Shoes","color":"black","newOnly":true\}\)/);
-  assert.deepEqual(next?.products.map((p) => p.url), [`/product/${blackHeel.id}?color=Black`]);
+  assert.deepEqual(next?.products.map((p) => p.url), [`/product/${blackHeel.id}?color=black`]);
   // Everything the model received stays free of what customers may not know.
   const everything = JSON.stringify(requests);
   for (const secret of ["77.77", "BARCODE-SECRET", "hunter2", "mail-SECRET", "lock-SECRET"]) assert.ok(!everything.includes(secret), `${secret} reached the model`);

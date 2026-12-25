@@ -12,17 +12,8 @@ import { useProducts } from "@/hooks/use-products";
 import { useCategories } from "@/hooks/use-categories";
 import { useLanguage } from "@/i18n";
 import { useSiteSettings, getSetting } from "@/hooks/use-site-settings";
-import {
-  FilterPanel,
-  type FilterState,
-  type ColorOption,
-} from "@/components/FilterPanel";
-import {
-  groupColorsByFamily,
-  productMatchesColorFamily,
-  normalizeArabic,
-  type GroupedColor,
-} from "@/lib/colorFamilies";
+import { FilterPanel, type FilterState } from "@/components/FilterPanel";
+import { colorGroupsOf, productInColors } from "@/lib/colorFamilies";
 import type { ColorVariant } from "@shared/schema";
 
 const SORT_OPTIONS = [
@@ -95,36 +86,7 @@ export default function SalesPage() {
   }, [categories, saleProducts]);
 
   // Color options from sale products
-  const allColors = useMemo((): ColorOption[] => {
-    const seen = new Map<string, { name: string; colorCode: string }>();
-    saleProducts.forEach((p) => {
-      const cv = (p as any).colorVariants as ColorVariant[] | undefined;
-      if (cv && cv.length > 0) {
-        cv.forEach((v) => {
-          const key = normalizeArabic(v.name.trim().toLowerCase());
-          if (!seen.has(key))
-            seen.set(key, {
-              name: v.name.trim(),
-              colorCode: v.colorCode || "#d1d5db",
-            });
-        });
-      } else {
-        (p.colors || []).forEach((c) => {
-          const key = normalizeArabic(c.trim().toLowerCase());
-          if (!seen.has(key))
-            seen.set(key, { name: c.trim(), colorCode: "#d1d5db" });
-        });
-      }
-    });
-    return Array.from(seen.values()).sort((a, b) =>
-      a.name.localeCompare(b.name),
-    );
-  }, [saleProducts]);
-
-  const colorGroups = useMemo(
-    () => groupColorsByFamily(allColors),
-    [allColors],
-  );
+  const colorGroups = useMemo(() => colorGroupsOf(saleProducts), [saleProducts]);
 
   // Size options from sale products
   const allSizes = useMemo(() => {
@@ -187,21 +149,7 @@ export default function SalesPage() {
     if (selectedCategory)
       result = result.filter((p) => p.categoryId === selectedCategory);
     if (searchFilter) result = result.filter(searchFilter);
-    if (filters.colors.length > 0) {
-      result = result.filter((p) => {
-        const cv = (p as any).colorVariants as ColorVariant[] | undefined;
-        const cols =
-          cv && cv.length > 0 ? cv.map((v) => v.name) : p.colors || [];
-        const allTags =
-          cv && cv.length > 0 ? cv.flatMap((v) => v.colorTags || []) : [];
-        return productMatchesColorFamily(
-          cols,
-          filters.colors,
-          colorGroups,
-          allTags,
-        );
-      });
-    }
+    if (filters.colors.length > 0) result = result.filter((p) => productInColors(p, filters.colors));
     if (filters.sizes.length > 0) {
       result = result.filter((p) => {
         const cv = (p as any).colorVariants as ColorVariant[] | undefined;
@@ -280,7 +228,6 @@ export default function SalesPage() {
   const filterProps = {
     open: filterOpen,
     onClose: () => setFilterOpen(false),
-    availableColors: allColors,
     groupedColors: colorGroups,
     availableSizes: allSizes,
     availableBrands: allBrands,

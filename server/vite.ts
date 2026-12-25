@@ -51,8 +51,9 @@ export async function setupVite(server: Server, app: Express) {
       );
       const page = await vite.transformIndexHtml(url, template);
       const pagePath = url.split("?")[0];
-      const html = await renderSeoPage(page, pagePath, req.query as Record<string, any>);
-      res.status(200).set({ "Content-Type": "text/html" }).end(html);
+      const { html, moved, missing } = await renderSeoPage(page, pagePath, req.query as Record<string, any>);
+      if (moved) return void res.redirect(301, `${moved}${url.slice(pagePath.length)}`);
+      res.status(missing ? 404 : 200).set({ "Content-Type": "text/html" }).end(html);
     } catch (e) {
       vite.ssrFixStacktrace(e as Error);
       next(e);

@@ -102,7 +102,6 @@ export const ar = {
     shipping: "الشحن",
     freeDelivery: "التوصيل متوفر لجميع مناطق الضفة والقدس والداخل",
     loading: "جاري التحميل...",
-    notFound: "المنتج غير موجود.",
     selectSize: "يرجى اختيار المقاس",
     selectSizePrompt: "يرجى اختيار المقاس لمعرفة التوفر والإضافة إلى السلة",
     selectSizeFirst: "اختاري المقاس",
@@ -518,8 +517,4 @@ export const ar = {
     whatsappButton: "ابدئي المحادثة",
   },
 
-  notFound: {
-    title: "404 الصفحة غير موجودة",
-    description: "الصفحة التي تبحثين عنها غير موجودة.",
-  },
 };

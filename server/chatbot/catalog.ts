@@ -10,6 +10,7 @@
 // cost price, barcodes, exact stock quantities, anything about suppliers.
 
 import { COLOR_FAMILIES, getColorFamily, resolveColorFamily, translateColorName } from "../../client/src/lib/colorFamilies";
+import { productHrefById } from "../../client/src/lib/colorLink";
 import { completeTheLook } from "../../client/src/lib/outfitMatch";
 import { kindOf, type Kind } from "@shared/outfitKinds";
 import { NEW_SEASON_MIN_DAYS, pickBestSellers, pickNewSeason } from "../home-rows";
@@ -113,7 +114,7 @@ for (const [concept, words] of Object.entries(CONCEPTS)) {
 // Colour words → colour family, from the shop's own colour list plus everyday spellings.
 // Names in the shop's colour list that are a fabric, a print or an everyday word first: a
 // customer who writes "كتان" wants linen, not the colour.
-const NOT_A_COLOUR_WORD = new Set(stems("linen كتان parchment رقي عظمي snow ثلجي tiger تايجر zebra نيلي"));
+const NOT_A_COLOUR_WORD = new Set(stems("linen كتان parchment رقي عظمي snow ثلجي tiger تايجر zebra نيلي نمري honey earth rust"));
 const colourOfStem = new Map<string, string>();
 const addColour = (word: string, family: string) => {
   const parts = stems(word);
@@ -756,7 +757,7 @@ export const nameOf = (item: CatalogItem, lang: "ar" | "en"): string => (lang ==
 
 /** Where a product opens, on the colour that was asked for when there is one. */
 export function productUrl(item: CatalogItem, variant?: CatalogVariant | null): string {
-  return `/product/${item.id}${variant && item.hasColours && variant.name ? `?color=${encodeURIComponent(variant.name)}` : ""}`;
+  return variant && item.hasColours && variant.name ? productHrefById(item.id, variant.name) : `/product/${item.id}`;
 }
 
 export interface ProductCard { id: number; name: string; price: number; salePrice: number | null; image: string; url: string }

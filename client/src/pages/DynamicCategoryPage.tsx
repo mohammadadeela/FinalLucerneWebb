@@ -1,6 +1,7 @@
 import { useParams } from "wouter";
 import { useCategories } from "@/hooks/use-categories";
 import CategoryPage from "@/pages/CategoryPage";
+import { MissingPage } from "@/components/layout/MissingPage";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
 import { useLanguage } from "@/i18n";
@@ -26,15 +27,7 @@ export default function DynamicCategoryPage() {
   const category = categories?.find(c => c.slug === slug);
 
   if (!category) {
-    return (
-      <div className="min-h-screen flex flex-col">
-        <Navbar />
-        <div className="flex-1 flex items-center justify-center text-muted-foreground">
-          <p>{language === "ar" ? "الفئة غير موجودة" : "Category not found"}</p>
-        </div>
-        <Footer />
-      </div>
-    );
+    return <MissingPage what="category" />;
   }
 
   const title = language === "ar" ? (category.nameAr || category.name) : category.name;

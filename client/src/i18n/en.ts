@@ -103,7 +103,6 @@ export const en = {
     freeDelivery:
       "Delivery available to all areas of the West Bank, Jerusalem, and the Interior",
     loading: "Loading...",
-    notFound: "Product not found.",
     selectSize: "Please select a size",
     selectSizePrompt:
       "Please select a size to see availability and add to cart",
@@ -521,8 +520,4 @@ export const en = {
     whatsappButton: "Start a Chat",
   },
 
-  notFound: {
-    title: "404 Page Not Found",
-    description: "The page you are looking for does not exist.",
-  },
 };

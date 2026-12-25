@@ -7,10 +7,10 @@ import { useProducts } from "@/hooks/use-products";
 import { useCategories } from "@/hooks/use-categories";
 import { useLanguage } from "@/i18n";
 import { useSearch, useLocation } from "wouter";
-import { FilterPanel, type FilterState, type ColorOption } from "@/components/FilterPanel";
+import { FilterPanel, type FilterState } from "@/components/FilterPanel";
 import { ListToolbar } from "@/components/ListToolbar";
 import type { ColorVariant } from "@shared/schema";
-import { COLOR_FAMILIES, groupColorsByFamily, productMatchesColorFamily, getColorFamily, normalizeArabic, type GroupedColor } from "@/lib/colorFamilies";
+import { colorGroupsOf, getColorFamily, productInColors } from "@/lib/colorFamilies";
 import { useQuery } from "@tanstack/react-query";
 import { useReturnState } from "@/lib/navigationMemory";
 import { createProductFilter } from "@/lib/smartSearch";
@@ -55,39 +55,15 @@ export default function Shop() {
 
   useEffect(() => {
     if (keep.current.color) { keep.current.color = false; return; }
-    if (urlColor) setFilters((prev) => ({ ...prev, colors: [urlColor] }));
-  }, [urlColor]);
+    if (normalizedUrlColor) setFilters((prev) => ({ ...prev, colors: [normalizedUrlColor] }));
+  }, [normalizedUrlColor]);
 
   useEffect(() => {
     if (keep.current.size) { keep.current.size = false; return; }
     if (urlSize) setFilters((prev) => ({ ...prev, sizes: [urlSize] }));
   }, [urlSize]);
 
-  const allColors = useMemo((): ColorOption[] => {
-    if (!products) return [];
-    const seen = new Map<string, { name: string; colorCode: string }>();
-    products.forEach((p) => {
-      const cv = (p as any).colorVariants as ColorVariant[] | undefined;
-      if (cv && cv.length > 0) {
-        cv.forEach((v) => {
-          const key = normalizeArabic(v.name.trim().toLowerCase());
-          if (!seen.has(key)) seen.set(key, { name: v.name.trim(), colorCode: v.colorCode || "#d1d5db" });
-          (v.colorTags || []).forEach((tag) => {
-            const family = COLOR_FAMILIES.find((f) => f.key === tag);
-            if (family && !seen.has(family.key)) seen.set(family.key, { name: family.nameEn, colorCode: family.hex });
-          });
-        });
-      } else {
-        (p.colors || []).forEach((c) => {
-          const key = normalizeArabic(c.trim().toLowerCase());
-          if (!seen.has(key)) seen.set(key, { name: c.trim(), colorCode: "#d1d5db" });
-        });
-      }
-    });
-    return Array.from(seen.values()).sort((a, b) => a.name.localeCompare(b.name));
-  }, [products]);
-
-  const colorGroups = useMemo(() => groupColorsByFamily(allColors), [allColors]);
+  const colorGroups = useMemo(() => colorGroupsOf(products ?? []), [products]);
 
   const allSizes = useMemo(() => {
     if (!products) return [];
@@ -133,12 +109,7 @@ export default function Shop() {
     let result = products.filter((p) => {
       if (selectedCategory && p.categoryId !== selectedCategory) return false;
       if (searchFilter && !searchFilter(p)) return false;
-      if (filters.colors.length > 0) {
-        const cv = (p as any).colorVariants as ColorVariant[] | undefined;
-        const cols = cv && cv.length > 0 ? cv.map((v) => v.name) : (p.colors || []);
-        const allTags = cv && cv.length > 0 ? cv.flatMap((v) => v.colorTags || []) : [];
-        if (!productMatchesColorFamily(cols, filters.colors, colorGroups, allTags)) return false;
-      }
+      if (!productInColors(p, filters.colors)) return false;
       if (filters.sizes.length > 0) {
         const cv = (p as any).colorVariants as ColorVariant[] | undefined;
         const szs: string[] = cv && cv.length > 0 ? cv.flatMap((v) => v.sizes || []) : (p.sizes || []);
@@ -200,7 +171,6 @@ export default function Shop() {
   const filterProps = {
     open: filterOpen,
     onClose: () => setFilterOpen(false),
-    availableColors: allColors,
     groupedColors: colorGroups,
     availableSizes: allSizes,
     availableBrands: allBrands,

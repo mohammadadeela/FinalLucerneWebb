@@ -1,8 +1,9 @@
 import { glideBy } from "@/lib/glide";
 import { copyText } from "@/lib/copy-text";
+import { useSiteSettings } from "@/hooks/use-site-settings";
 import { completeTheLook, peopleAlsoBuy as alsoBuyMix } from "@/lib/outfitMatch";
 import { useCartDrawer } from "@/store/use-cart-drawer";
-import { useParams, useLocation } from "wouter";
+import { useParams, useLocation, useSearch } from "wouter";
 import {
 optimizeCloudinaryUrl,
 optimizeCloudinaryVideoUrl,
@@ -12,6 +13,7 @@ sortSizes,
 } from "@/lib/utils";
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { MissingPage } from "@/components/layout/MissingPage";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
 import { useProduct, useProducts } from "@/hooks/use-products";
@@ -38,7 +40,9 @@ Truck,
 } from "lucide-react";
 import { useLanguage } from "@/i18n";
 import type { ColorVariant, MediaItem } from "@shared/schema";
-import { COLOR_FAMILIES, translateColorName } from "@/lib/colorFamilies";
+import { translateColorName } from "@/lib/colorFamilies";
+import { colorIndex, colorKeys, productHref } from "@/lib/colorLink";
+import { shopProductName } from "@/lib/productNames";
 import { ProductCard } from "@/components/ui/ProductCard";
 import { ProductWatermark } from "@/components/ui/ProductWatermark";
 import { ProductNumber } from "@/components/ui/ProductNumber";
@@ -100,13 +104,6 @@ function hueDist(a: number, b: number): number {
 if (a < 0 || b < 0) return 180;
 const d = Math.abs(a - b) % 360;
 return d > 180 ? 360 - d : d;
-}
-
-function getSwatchColors(variant: ColorVariant): string[] {
-const tagged = (variant.colorTags || [])
-.map((tag) => COLOR_FAMILIES.find((family) => family.key === tag)?.hex)
-.filter((hex): hex is string => Boolean(hex));
-return tagged.length > 0 ? tagged : [variant.colorCode];
 }
 
 // ─── localStorage helpers ────────────────────────────────────────────────────
@@ -1478,6 +1475,8 @@ const qc2 = useQueryClient();
 const { toast } = useToast();
 const { t, language } = useLanguage();
 const [, navigate] = useLocation();
+const search = useSearch();
+const { data: settings } = useSiteSettings();
 const { data: user } = useAuth();
 const { isWishlisted, toggle } = useWishlist();
 const { data: categories } = useCategories();
@@ -1487,17 +1486,16 @@ const { data: categories } = useCategories();
 // server-rendered <title> from server/seo.ts only applies to the very first
 // hit — this keeps it accurate afterwards too).
 useEffect(() => {
-  if (!product?.name) return;
-  const prevTitle = document.title;
-  document.title = `${product.name} | Lucerne Boutique`;
+  const before = document.title;
   return () => {
-    document.title = prevTitle;
+    document.title = before;
   };
-}, [product?.name]);
+}, []);
 
 const [quantity, setQuantity] = useState(1);
 const [selectedSize, setSelectedSize] = useState<string>("");
-const [selectedColorIdx, setSelectedColorIdx] = useState(0);
+/** The colour she chose on this page: `from` is the one the address named at that moment. */
+const [picked, setPicked] = useState<{ id: string; idx: number; key: string; from: string } | null>(null);
 const [selectedImageIdx, setSelectedImageIdx] = useState(0);
 const [showSizeGuide, setShowSizeGuide] = useState(false);
 const [showFindMySize, setShowFindMySize] = useState(false);
@@ -1603,22 +1601,47 @@ sizeInventory: Object.keys(inv).length > 0 ? inv : {},
 const hasMultipleColors =
 variants.length > 1 ||
 (variants.length === 1 && variants[0].name !== "Default");
+// The page's address and the colour on the page always say the same thing. A link opens the colour
+// it names, and choosing a colour puts its name in the address: whatever she copies (the address,
+// or the share button) opens on the colour she was looking at.
+// eslint-disable-next-line react-hooks/exhaustive-deps
+const colorNames = useMemo(() => colorKeys(variants), [variants, settings]);
+const namedColor = useMemo(() => new URLSearchParams(search).get("color") || "", [search]);
+const selectedColorIdx =
+picked && picked.id === String(id) && picked.idx < variants.length && (namedColor === picked.key || namedColor === picked.from)
+? picked.idx
+: Math.max(0, colorIndex(variants, namedColor));
+const nameInAddress = useCallback((key: string) => {
+// (Only while this product's page is the one in the address.)
+if (window.location.pathname.replace(/\/+$/, "") !== `/product/${id}`) return;
+const params = new URLSearchParams(window.location.search);
+params.set("color", key);
+try {
+window.history.replaceState(window.history.state, "", `${window.location.pathname}?${params}${window.location.hash}`);
+} catch {
+/* some in-app browsers refuse: the colour still changes on the page */
+}
+}, [id]);
+const chooseColor = (idx: number) => {
+setPicked({ id: String(id), idx, key: colorNames[idx], from: namedColor });
+if (variants.length > 1) nameInAddress(colorNames[idx]);
+};
+// Opened without a colour, with one it does not have, or with an older link's name for it: the
+// address takes the name of the colour on the page.
+useEffect(() => {
+if (!product || variants.length < 2 || namedColor === colorNames[selectedColorIdx]) return;
+// A name it does not know yet may be one of the shop's own, still on their way.
+if (namedColor && !settings) return;
+nameInAddress(colorNames[selectedColorIdx]);
+}, [product, variants, namedColor, selectedColorIdx, colorNames, nameInAddress, settings]);
+
 const activeVariant = variants[selectedColorIdx] || variants[0];
 
-// Arriving from a product card with ?color=… opens that colour (once per product, after
-// the product has loaded), so the photo the customer tapped is the one she lands on.
-const colorFromUrlDone = useRef<string | null>(null);
 useEffect(() => {
-if (!product || !variants.length || colorFromUrlDone.current === String(id)) return;
-colorFromUrlDone.current = String(id);
-const wanted = new URLSearchParams(window.location.search).get("color");
-if (!wanted) return;
-const idx = variants.findIndex((v: any) => String(v.name).trim().toLowerCase() === wanted.trim().toLowerCase());
-if (idx > 0) {
-setSelectedColorIdx(idx);
-setSelectedImageIdx(0);
-}
-}, [product, variants, id]);
+if (!product?.name) return;
+const colour = variants.length > 1 ? translateColorName(variants[selectedColorIdx]?.name || "", isAr ? "ar" : "en") : "";
+document.title = `${shopProductName(product)}${colour ? ` – ${colour}` : ""} | Lucerne Boutique`;
+}, [product, variants, selectedColorIdx, isAr]);
 
 const baseMedia = useMemo(() => {
 if (!activeVariant) return [];
@@ -1862,7 +1885,6 @@ window.removeEventListener("resize", update);
 useEffect(() => {
 setSelectedSize("");
 setQuantity(1);
-setSelectedColorIdx(0);
 setSelectedImageIdx(0);
 // Coming back to this product with Back keeps the spot she left (see navigationMemory).
 if (returnScrollY() === undefined) window.scrollTo({ top: 0, behavior: "instant" });
@@ -2052,12 +2074,7 @@ return (
 </div>
 );
 if (!product)
-return (
-<div className="min-h-screen pt-navbar flex items-center justify-center">
-<Navbar />
-<div data-testid="text-product-not-found">{t.product.notFound}</div>
-</div>
-);
+return <MissingPage what="product" />;
 
 const price = parseFloat(product.price.toString()).toFixed(2);
 const discountPrice = product.discountPrice
@@ -2447,7 +2464,7 @@ key={idx}
 type="button"
 role="radio"
 aria-checked={selected}
-onClick={() => setSelectedColorIdx(idx)}
+onClick={() => chooseColor(idx)}
 className="flex flex-col items-center gap-1.5 w-16 shrink-0 snap-start"
 title={name}
 data-testid={`button-color-swatch-mobile-${idx}`}
@@ -2579,7 +2596,7 @@ key={idx}
 type="button"
 role="radio"
 aria-checked={selected}
-onClick={() => setSelectedColorIdx(idx)}
+onClick={() => chooseColor(idx)}
 className="group flex flex-col items-center gap-2 w-[4.5rem]"
 title={name}
 data-testid={`button-color-swatch-${idx}`}
@@ -2794,19 +2811,24 @@ strokeWidth={1.5}
 
 <button
 onClick={() => {
+if (!product) return;
+// This colour's own link, without what an advert or a search added to the address.
+const url = `${window.location.origin}${productHref(product, selectedColorIdx)}`;
+const colour = variants.length > 1 ? translateColorName(activeVariant.name, isAr ? "ar" : "en") : "";
 if (navigator.share) {
 navigator
-.share({
-title: product?.name || "",
-url: window.location.href,
-})
+.share({ title: colour ? `${shopProductName(product)} – ${colour}` : shopProductName(product), url })
 .catch(() => {});
 } else {
-copyText(window.location.href)
+copyText(url)
 .then((ok) => {
 if (!ok) return;
 setShareCopied(true);
 setTimeout(() => setShareCopied(false), 2500);
+toast({
+title: isAr ? "تم نسخ الرابط" : "Link copied",
+description: colour ? (isAr ? `يفتح على اللون: ${colour}` : `It opens in ${colour}`) : undefined,
+});
 });
 }
 }}

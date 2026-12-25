@@ -1,3 +1,4 @@
+import { productHrefById } from "@/lib/colorLink";
 import { useState, useEffect, useMemo } from "react";
 import { useLocation, Link, useSearch } from "wouter";
 import { Navbar } from "@/components/layout/Navbar";
@@ -959,7 +960,7 @@ export default function Profile() {
                     const goToProduct = () => {
                       if (!productId) return;
                       setShowDetails(false);
-                      setLocation(`/product/${productId}`);
+                      setLocation(productHrefById(productId, item.color));
                     };
                     return (
                       <div

@@ -1,5 +1,6 @@
 import { users, categories, subcategories, products, orders, orderItems, wishlist, cartItems, reviews, discountCodes, siteSettings, posOrders, productEvents, exchangeRequests, notifications, productGroups, type User, type InsertUser, type Category, type InsertCategory, type Subcategory, type InsertSubcategory, type Product, type InsertProduct, type ColorVariant, type Order, type InsertOrder, type OrderItem, type InsertOrderItem, type Wishlist, type InsertWishlist, type CartItemRow, type InsertCartItem, type Review, type InsertReview, type DiscountCode, type InsertDiscountCode, type SiteSetting, type PosOrder, type InsertPosOrder, type InsertProductEvent, type ExchangeRequest, type InsertExchangeRequest, type Notification, type InsertNotification, type ProductGroup } from "@shared/schema";
 import { db } from "./db";
+import { colorFamiliesOf } from "../client/src/lib/colorFamilies";
 import { saleOriginalPrice } from "@shared/orderDiscounts";
 import { pickBestSellers, pickNewSeason } from "./home-rows";
 import { eq, desc, and, or, sql, inArray, ne, gte } from "drizzle-orm";
@@ -259,7 +260,8 @@ function sanitizeColorVariantMedia(input: any): any {
   variant.sizes = normalizeStringArray(variant.sizes);
   variant.sizeInventory = normalizeSizeInventory(variant.sizeInventory);
   if (variant.sizes.length === 0) variant.sizes = Object.keys(variant.sizeInventory);
-  variant.colorTags = Array.isArray(variant.colorTags) ? normalizeStringArray(variant.colorTags) : [];
+  // The colour's name decides its filter; see colorFamiliesOf.
+  variant.colorTags = colorFamiliesOf(variant);
   variant.media = media;
   return variant;
 }

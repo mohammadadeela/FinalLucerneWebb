@@ -11,71 +11,7 @@ import {
 } from "lucide-react";
 import { Slider } from "@/components/ui/slider";
 import { useLanguage } from "@/i18n";
-import { translateColorName, type GroupedColor } from "@/lib/colorFamilies";
-
-const COLOR_MAP: Record<string, string> = {
-  black: "#1a1a1a",
-  أسود: "#1a1a1a",
-  white: "#ffffff",
-  أبيض: "#ffffff",
-  gray: "#9ca3af",
-  grey: "#9ca3af",
-  رمادي: "#9ca3af",
-  blue: "#3b82f6",
-  أزرق: "#3b82f6",
-  red: "#ef4444",
-  أحمر: "#ef4444",
-  green: "#16a34a",
-  أخضر: "#16a34a",
-  yellow: "#eab308",
-  أصفر: "#eab308",
-  orange: "#f97316",
-  برتقالي: "#f97316",
-  pink: "#ec4899",
-  وردي: "#ec4899",
-  purple: "#a855f7",
-  بنفسجي: "#a855f7",
-  brown: "#92400e",
-  بني: "#92400e",
-  navy: "#1e3a5f",
-  كحلي: "#1e3a5f",
-  beige: "#d4b483",
-  بيج: "#d4b483",
-  cream: "#fffdd0",
-  كريمي: "#fffdd0",
-  gold: "#d4af37",
-  ذهبي: "#d4af37",
-  silver: "#c0c0c0",
-  فضي: "#c0c0c0",
-  khaki: "#c3b091",
-  كاكي: "#c3b091",
-  coral: "#ff7f7f",
-  مرجاني: "#ff7f7f",
-  teal: "#0d9488",
-  زيتي: "#0d9488",
-  lavender: "#e6e6fa",
-  لافندر: "#e6e6fa",
-  maroon: "#800000",
-  كستنائي: "#800000",
-  olive: "#6b7c11",
-  زيتون: "#6b7c11",
-  mint: "#98ff98",
-  نعناعي: "#98ff98",
-  ivory: "#fffff0",
-  عاجي: "#fffff0",
-  champagne: "#f7e7ce",
-  شمبانيا: "#f7e7ce",
-  camel: "#c19a6b",
-  كاميل: "#c19a6b",
-  burgundy: "#800020",
-  عنابي: "#800020",
-  rose: "#ff007f",
-  وردة: "#ff007f",
-  nude: "#e8c9a0",
-  nude_ar: "#e8c9a0",
-  turquoise: "#40e0d0",
-  تركواز: "#40e0d0",
-};
+import type { GroupedColor } from "@/lib/colorFamilies";
 
 const SIZES = [
   "XXS",
@@ -99,11 +35,6 @@ const SIZES = [
   "42",
 ];
 
-export interface ColorOption {
-  name: string;
-  colorCode: string;
-}
-
 export interface FilterState {
   sort: "rising" | "decreasing" | null;
   sizes: string[];
@@ -124,8 +55,8 @@ interface FilterPanelProps {
   brandCounts?: Record<string, number>;
   open: boolean;
   onClose: () => void;
-  availableColors: ColorOption[];
-  groupedColors?: GroupedColor[];
+  /** The colours these products come in (colorGroupsOf). */
+  groupedColors: GroupedColor[];
   availableSizes: string[];
   availableBrands: string[];
   minPrice: number;
@@ -141,7 +72,6 @@ export function FilterPanel({
   brandCounts,
   open,
   onClose,
-  availableColors,
   groupedColors,
   availableSizes,
   availableBrands,
@@ -214,9 +144,6 @@ export function FilterPanel({
         ? defaultSizes
         : SIZES.slice(0, 9);
 
-  const colorHex = (name: string) =>
-    COLOR_MAP[name.toLowerCase()] ?? COLOR_MAP[name] ?? "#d1d5db";
-
   const clearAll = () =>
     onChange({
       sort: null,
@@ -241,23 +168,12 @@ export function FilterPanel({
       on ? "border-foreground bg-foreground text-background" : "border-foreground/15 bg-card text-foreground/80 hover:border-primary hover:text-primary"
     }`;
 
-  const swatches: { key: string; label: string; style: React.CSSProperties; light: boolean }[] =
-    groupedColors && groupedColors.length > 0
-      ? groupedColors.map((g) => ({
-          key: g.familyKey,
-          label: language === "ar" ? g.nameAr : g.nameEn,
-          style: g.swatch ? { backgroundImage: g.swatch } : { backgroundColor: g.hex },
-          light: g.hex.startsWith("#") ? isLightHex(g.hex) : true,
-        }))
-      : availableColors.map((opt) => {
-          const hex = opt.colorCode || colorHex(opt.name);
-          return {
-            key: opt.name,
-            label: translateColorName(opt.name, language === "ar" ? "ar" : "en"),
-            style: { backgroundColor: hex },
-            light: isLightHex(hex),
-          };
-        });
+  const swatches: { key: string; label: string; style: React.CSSProperties; light: boolean }[] = groupedColors.map((g) => ({
+    key: g.familyKey,
+    label: language === "ar" ? g.nameAr : g.nameEn,
+    style: g.swatch ? { backgroundImage: g.swatch } : { backgroundColor: g.hex },
+    light: isLightHex(g.hex),
+  }));
 
   const groups = (
     <div className="space-y-4" dir={isRtl ? "rtl" : "ltr"}>
@@ -315,7 +231,7 @@ export function FilterPanel({
         <div>
           <p className={title}>{t.filter.colour}</p>
           <div className="grid grid-cols-5 gap-x-1 gap-y-2">
-            {(coloursOpen ? swatches : swatches.slice(0, 5)).map((c) => {
+            {swatches.filter((c, i) => coloursOpen || i < 5 || filters.colors.includes(c.key)).map((c) => {
               const on = filters.colors.includes(c.key);
               return (
                 <button key={c.key} type="button" aria-pressed={on} onClick={() => toggleColor(c.key)} className="flex min-w-0 flex-col items-center gap-1.5" data-testid={`button-color-${c.key}`}>
@@ -384,7 +300,7 @@ export function FilterPanel({
     <>
       {open && <div className="fixed inset-0 z-[999] bg-black/45 backdrop-blur-[2px]" onClick={onClose} />}
       <div
-        className={`fixed top-0 ${panelSide} z-[1000] flex h-full w-[88vw] max-w-[380px] flex-col bg-background shadow-2xl transition-transform duration-300 ${open ? "translate-x-0" : slideOut}`}
+        className={`fixed top-0 ${panelSide} z-[1000] flex h-full w-[88vw] max-w-[380px] flex-col bg-background transition-[transform,visibility] duration-300 ${open ? "translate-x-0 shadow-2xl" : `invisible ${slideOut}`}`}
         data-testid="filter-panel"
         aria-hidden={!open}
       >

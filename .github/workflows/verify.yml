@@ -41,6 +41,14 @@ jobs:
         run: node_modules/.bin/tsx script/test-ai-source.ts
       - name: Verify photo export SQL and ZIP generation
         run: node_modules/.bin/tsx script/test-photo-export.ts
+      - name: The shop's addresses (what is a page, what is moved, what is not found)
+        run: node_modules/.bin/tsx script/test-site-paths.ts
+      - name: The colour filter (camel is brown, not gold)
+        run: node_modules/.bin/tsx script/test-color-families.ts
+      - name: A colour's own link (short English name, old links still open)
+        run: node_modules/.bin/tsx script/test-color-links.ts
+      - name: Lucy's search (words, colours, sizes, links)
+        run: node_modules/.bin/tsx script/test-lucy.ts
       - name: Build frontend and backend
         if: always()
         run: npm run build

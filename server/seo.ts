@@ -16,6 +16,10 @@
 // new product, a new price or a changed delivery fee shows up here by itself.
 
 import { storage } from "./storage";
+import { isSitePath, movedTo } from "@shared/sitePaths";
+import { setCustomColorNames, translateColorName } from "../client/src/lib/colorFamilies";
+import { colorIndex, productHref } from "../client/src/lib/colorLink";
+import { SHARE_SIZE, shareImageUrl } from "./mediaProtect";
 import { defaultSettings } from "@shared/defaultSettings";
 import { isInteriorZone, readCartOfferSettings } from "@shared/cartOffers";
 import { exchangeWindowDays, exchangeWindowLabel } from "@shared/exchangePolicy";
@@ -112,6 +116,8 @@ export async function loadSeoContext(): Promise<SeoContext> {
       ]);
       const settings: Record<string, string> = {};
       for (const row of rows as any[]) if (row?.key) settings[row.key] = String(row.value ?? "");
+      // The shop's own colour names: a colour's link may be made of one (colorLink.ts).
+      try { setCustomColorNames(settings.color_names ? JSON.parse(settings.color_names) : {}); } catch { /* the built-in names */ }
       const ctx: SeoContext = { settings, categories, subcategories: subcategories.filter((s: any) => s.isActive !== false), products };
       cached = { at: Date.now(), ctx };
       return ctx;
@@ -457,6 +463,8 @@ export interface PageMeta {
   description: string;
   image?: string;
   url: string;
+  /** The page's one address for search engines, when `url` is one of several to the same page (a product's colour). */
+  canonical?: string;
   type?: "website" | "product" | "article";
   /** schema.org objects for this page (sent as one @graph). */
   jsonLd?: Record<string, any>[];
@@ -565,7 +573,9 @@ function salesMeta(ctx: SeoContext): PageMeta {
   });
 }
 
-async function productMeta(ctx: SeoContext, id: number): Promise<PageMeta | null> {
+/** A product's page. With a colour in its link (`?color=light-brown`, see colorLink.ts) the title, the picture
+ *  and the stock are that colour's, so a link sent on WhatsApp shows the piece that was copied. */
+async function productMeta(ctx: SeoContext, id: number, colorParam?: unknown): Promise<PageMeta | null> {
   // Asked for directly so a product added a minute ago already has its own page.
   const product: any = ctx.products.find((p) => Number(p.id) === id) || (await storage.getProduct(id).catch(() => undefined));
   if (!product) return null;
@@ -573,16 +583,21 @@ async function productMeta(ctx: SeoContext, id: number): Promise<PageMeta | null
   const f = shopFacts(ctx);
   const names = productNames(product);
   const { price, was } = priceOf(product);
-  const available = inStock(product);
+  const variants: any[] = Array.isArray(product.colorVariants) ? product.colorVariants : [];
+  const at = variants.length > 1 ? colorIndex(variants, typeof colorParam === "string" ? colorParam : "") : -1;
+  const chosen: any = at >= 0 ? variants[at] : null;
+  const available = chosen ? Object.values(chosen.sizeInventory || {}).some((q) => Number(q) > 0) : inStock(product);
   const category = ctx.categories.find((c) => c.id === product.categoryId);
   const subId = product.subcategoryId ?? (Array.isArray(product.subcategoryIds) ? product.subcategoryIds[0] : null);
   const sub = subId != null ? ctx.subcategories.find((s) => Number(s.id) === Number(subId)) : null;
-  const colors = productColors(product);
-  const sizes = productSizes(product);
-  const images = productImages(product);
+  const colors = chosen ? [String(chosen.name || "")].filter(Boolean) : productColors(product);
+  const sizes = chosen ? Object.keys(chosen.sizeInventory || {}).filter((size) => Number(chosen.sizeInventory[size]) > 0) : productSizes(product);
+  const images = chosen ? Array.from(new Set([chosen.mainImage, ...productImages({ ...product, mainImage: chosen.mainImage || product.mainImage, images: chosen.images })].filter(Boolean))).slice(0, 5) as string[] : productImages(product);
   const descAr = tidy(product.description, 1200);
   const descEn = tidy(product.descriptionEn, 1200);
-  const url = `${SITE_URL}/product/${product.id}`;
+  const canonical = `${SITE_URL}/product/${product.id}`;
+  const url = chosen ? `${SITE_URL}${productHref(product, at)}` : canonical;
+  const colourAr = chosen ? translateColorName(String(chosen.name || ""), "ar") : "";
 
   const trail = [HOME_STEP];
   if (category) trail.push({ name: joinNames(categoryNames(category)), path: categoryPath(category) });
@@ -590,7 +605,7 @@ async function productMeta(ctx: SeoContext, id: number): Promise<PageMeta | null
   trail.push({ name: joinNames(names), path: `/product/${product.id}` });
 
   const description = cut(
-    `${names.ar}${names.en ? ` (${names.en})` : ""} بسعر ${money(price)} من ${SITE_NAME_AR}، ${CITY_AR}. ${descAr && !/[.!؟…]$/.test(descAr) ? `${descAr}.` : descAr}${f.zones.length ? ` توصيل إلى ${zonesAr(f.zones)}.` : ""}`,
+    `${names.ar}${colourAr ? ` – ${colourAr}` : ""}${names.en ? ` (${names.en})` : ""} بسعر ${money(price)} من ${SITE_NAME_AR}، ${CITY_AR}. ${descAr && !/[.!؟…]$/.test(descAr) ? `${descAr}.` : descAr}${f.zones.length ? ` توصيل إلى ${zonesAr(f.zones)}.` : ""}`,
     200,
   );
 
@@ -605,7 +620,7 @@ async function productMeta(ctx: SeoContext, id: number): Promise<PageMeta | null
 
   const productSchema: Record<string, any> = {
     "@type": "Product",
-    "@id": `${url}#product`,
+    "@id": `${canonical}#product`,
     name: names.ar,
     ...(names.en ? { alternateName: names.en } : {}),
     description: descAr || descEn || joinNames(names),
@@ -641,10 +656,11 @@ async function productMeta(ctx: SeoContext, id: number): Promise<PageMeta | null
     `<p lang="en" dir="ltr">Sold by ${SITE_NAME}, ${CITY_EN} — ${COUNTRY_EN}. ${escapeHtml(delivery.en.join(" "))}</p></article>`;
 
   return {
-    title: `${joinNames(names)} — ${money(price)} | ${TITLE_TAIL}`,
+    title: `${colourAr ? `${names.ar} – ${colourAr}` : joinNames(names)} — ${money(price)} | ${TITLE_TAIL}`,
     description,
-    image: images[0],
+    image: shareImageUrl(images[0], SITE_URL),
     url,
+    canonical,
     type: "product",
     jsonLd: [productSchema, breadcrumbSchema(trail)],
     bodyHtml: wrap(body),
@@ -771,7 +787,7 @@ export async function buildPageMeta(ctx: SeoContext, rawPath: string, query: Rec
   if (path === "/terms-of-service") return plainMeta(path, "الشروط والأحكام", "Terms of service");
 
   const product = path.match(/^\/product\/(\d+)$/);
-  if (product) return productMeta(ctx, Number(product[1]));
+  if (product) return productMeta(ctx, Number(product[1]), query.color);
 
   const sub = typeof query.sub === "string" ? query.sub : "";
   const dedicated = Object.keys(DEDICATED_ROUTES).find((slug) => DEDICATED_ROUTES[slug] === path);
@@ -793,6 +809,8 @@ export function injectMetaTags(html: string, meta: PageMeta): string {
   const image = escapeHtml(meta.image || DEFAULT_IMAGE);
   const url = escapeHtml(meta.url);
   const type = meta.type || "website";
+  // Told its size, a chat shows the picture the first time the link is sent (see shareImageUrl).
+  const shareTags = /\/share\.jpg$/.test(meta.image || "") ? [`<meta property="og:image:type" content="image/jpeg" />`, `<meta property="og:image:width" content="${SHARE_SIZE}" />`, `<meta property="og:image:height" content="${SHARE_SIZE}" />`] : [];
 
   let out = html;
   out = out.replace(/<title>[\s\S]*?<\/title>/, `<title>${title}</title>`);
@@ -806,7 +824,7 @@ export function injectMetaTags(html: string, meta: PageMeta): string {
   } else {
     tags.push(
       `<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />`,
-      `<link rel="canonical" href="${url}" />`,
+      `<link rel="canonical" href="${escapeHtml(meta.canonical || meta.url)}" />`,
       `<meta property="og:type" content="${type}" />`,
       `<meta property="og:site_name" content="${SITE_NAME}" />`,
       `<meta property="og:locale" content="ar_AR" />`,
@@ -814,6 +832,7 @@ export function injectMetaTags(html: string, meta: PageMeta): string {
       `<meta property="og:title" content="${title}" />`,
       `<meta property="og:description" content="${description}" />`,
       `<meta property="og:image" content="${image}" />`,
+      ...shareTags,
       `<meta property="og:url" content="${url}" />`,
       `<meta name="twitter:card" content="summary_large_image" />`,
       `<meta name="twitter:title" content="${title}" />`,
@@ -833,15 +852,22 @@ export function injectMetaTags(html: string, meta: PageMeta): string {
   return out;
 }
 
+/** What is sent for an address: the page, or where it moved, or that nothing is there. */
+export type SeoPage = { html: string; moved?: string; missing?: boolean };
+
 /** index.html, filled in for this address. Never throws: on any problem the plain page is sent. */
-export async function renderSeoPage(template: string, path: string, query: Record<string, any> = {}): Promise<string> {
+export async function renderSeoPage(template: string, path: string, query: Record<string, any> = {}): Promise<SeoPage> {
   try {
     const ctx = await loadSeoContext();
     const meta = await buildPageMeta(ctx, path, query);
-    return meta ? injectMetaTags(template, meta) : template;
+    if (meta) return { html: injectMetaTags(template, meta) };
+    if (isSitePath(path) && !/^\/(product|category)\//i.test(path)) return { html: template };
+    const moved = movedTo(path, ctx.categories);
+    if (moved) return { html: template, moved };
+    return { html: injectMetaTags(template, { title: `الصفحة غير موجودة | ${SITE_NAME}`, description: "", url: `${SITE_URL}${path}`, noindex: true }), missing: true };
   } catch (err: any) {
     console.error("[seo] page left as the plain app page:", err?.message || err);
-    return template;
+    return { html: template };
   }
 }
 

@@ -63,6 +63,10 @@ function cacheName(file: string): string {
 const IMAGE_WIDTHS: Record<string, number> = { "main.webp": 1600, "1200.webp": 1200, "800.webp": 800, "400.webp": 400 };
 const IMAGE_FILES = new Set([...Object.keys(IMAGE_WIDTHS), "blur.webp"]);
 const VIDEO_FILES = new Set(["video.mp4", "raw.mp4", "video.jpg", "poster.webp"]);
+/** The picture a product's link shows on WhatsApp, Facebook and Instagram: the whole photo in a square JPEG
+ *  (not every app reads WebP there), over a soft copy of itself, with the watermark. */
+const SHARE_FILE = "share.jpg";
+export const SHARE_SIZE = 1200;
 /**
  * A video has two addresses, and which one a shopper is given is decided when the page
  * data is sent:
@@ -228,6 +232,13 @@ export function protectText(text: string, origin = ""): string {
  */
 export function protectForShopper(text: string): string {
   return ENABLED ? protectText(text) : text;
+}
+
+/** The address of a product photo's share picture (see SHARE_FILE); anything that isn't one of our photos stays as it is. */
+export function shareImageUrl(url: string | null | undefined, site: string): string | undefined {
+  if (!url) return undefined;
+  const token = /^"\/pm\/([A-Za-z0-9_-]+)\/[^"]+\.webp"$/.exec(protectText(`"${url}"`))?.[1];
+  return token ? `${site}${PROTECTED_PREFIX}${token}/${SHARE_FILE}` : url;
 }
 
 /** The real address behind a protected one (as it is stored in the database). */
@@ -551,8 +562,24 @@ function protectedImage(source: string, file: string): Promise<string | null> {
         return target;
       }
 
-      const clean = await loadCleanImage(source, file);
+      const clean = await loadCleanImage(source, file === SHARE_FILE ? "main.webp" : file);
       if (!clean) return null;
+
+      if (file === SHARE_FILE) {
+        const marked = await burnWatermark(clean.data, { targetWidth: SHARE_SIZE, format: "jpeg", quality: 92 });
+        const square = { width: SHARE_SIZE, height: SHARE_SIZE };
+        const soft = await sharp(marked).resize({ ...square, fit: "cover" }).blur(40).toBuffer();
+        const whole = await sharp(marked).resize({ ...square, fit: "inside" }).toBuffer();
+        const picture = await sharp(soft).composite([{ input: whole, gravity: "center" }]).png({ compressionLevel: 1 }).toBuffer();
+        // WhatsApp leaves out a picture that is heavy to download: stay under 300 KB.
+        let out: Buffer = Buffer.alloc(0);
+        for (const quality of [82, 72, 60, 45]) {
+          out = await sharp(picture).jpeg({ quality, mozjpeg: true }).toBuffer();
+          if (out.length <= 300 * 1024) break;
+        }
+        await writeAtomic(target, out);
+        return target;
+      }
 
       if (file === "blur.webp") {
         // The tiny blurred placeholder shown while a photo loads: 40px wide, nothing to protect.
@@ -851,7 +878,7 @@ export function installMediaProtection(app: Express): void {
     try {
       const file = String(req.params.file || "");
       const source = openToken(String(req.params.token || ""));
-      if (!source || !(IMAGE_FILES.has(file) || VIDEO_FILES.has(file))) return notFound(res);
+      if (!source || !(IMAGE_FILES.has(file) || VIDEO_FILES.has(file) || file === SHARE_FILE)) return notFound(res);
 
       if (file === "video.mp4" || file === RAW_VIDEO) {
         const target = cacheFile(source, cacheName("video.mp4"));

@@ -1,3 +1,4 @@
+import { productHref } from "@/lib/colorLink";
 import { glideBy } from "@/lib/glide";
 import { useState, useEffect, useRef } from "react";
 import { useLocation } from "wouter";
@@ -323,11 +324,11 @@ export function CartContents({ mode, onNavigate }: { mode: "drawer" | "page"; on
             className={`flex gap-3.5 py-4 ${!multi && soldOut ? "opacity-60" : ""}`}
             data-testid={`cart-item-${idx}`}
           >
-            <button type="button" onClick={() => go(`/product/${item.product.id}`)} className="shrink-0" aria-label={shopProductName(item.product)}>
+            <button type="button" onClick={() => go(productHref(item.product as any, item.color))} className="shrink-0" aria-label={shopProductName(item.product)}>
               <CartItemImage item={item} soldOut={!multi && soldOut} sizeClass="w-[76px]" labelSize="text-[10px]" language={language} />
             </button>
             <div className="flex min-w-0 flex-1 flex-col">
-              <button type="button" onClick={() => go(`/product/${item.product.id}`)} className="truncate text-start text-[14.5px] font-medium">
+              <button type="button" onClick={() => go(productHref(item.product as any, item.color))} className="truncate text-start text-[14.5px] font-medium">
                 {shopProductName(item.product)}
               </button>
               {(item.color || multi) && (

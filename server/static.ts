@@ -27,10 +27,14 @@ export function serveStatic(app: Express) {
   };
   const sendPage = async (req: express.Request, res: express.Response, next: express.NextFunction) => {
     try {
-      const html = await renderSeoPage(await readTemplate(), req.path, req.query as Record<string, any>);
-      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      const page = await renderSeoPage(await readTemplate(), req.path, req.query as Record<string, any>);
       res.setHeader("Cache-Control", "no-cache, must-revalidate");
-      res.send(html);
+      // An old address goes to the page it is about, and one with nothing at it is a real "not found" (404)
+      // with the shop's own page on it. Answering it with a plain 200 made Google list "404 Page Not Found".
+      if (page.moved) return void res.redirect(301, `${page.moved}${req.originalUrl.slice(req.originalUrl.split("?")[0].length)}`);
+      if (page.missing) res.status(404).setHeader("X-Robots-Tag", "noindex, follow");
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.send(page.html);
     } catch (err) {
       console.error("[seo] Failed to render page:", err);
       next(); // fall back to the default index.html rather than erroring the page
@@ -41,6 +45,10 @@ export function serveStatic(app: Express) {
     if (path.extname(req.path) || req.path.startsWith("/api/") || req.path.startsWith("/pm/")) return next();
     return sendPage(req, res, next);
   });
+
+  // The home page's own file ("/index.html") is the home page, not a second one: the app has no such page and
+  // drew "not found" on it.
+  app.get(/^\/index\.(?:html?|php)$/i, (req, res) => res.redirect(301, `/${req.originalUrl.slice(req.path.length)}`));
 
   // Long-term cache for hashed/fingerprinted bundles in /assets, no cache for HTML
   app.use(
@@ -62,9 +70,15 @@ export function serveStatic(app: Express) {
     }),
   );
 
-  // fall through to index.html if the file doesn't exist
-  app.use("/{*path}", (_req, res) => {
+  // An older site's address ("/shop.html") is a page's: sent on to it, or not found.
+  app.get(/\.html?$/i, sendPage);
+
+  // Only addresses of files come this far ("/wp-login.php", a picture that was deleted): there is no such file.
+  // A page is let through when it could not be filled in above.
+  app.use("/{*path}", (req, res) => {
     res.setHeader("Cache-Control", "no-cache, must-revalidate");
+    const asked = req.originalUrl.split("?")[0];
+    if (path.extname(asked) && !/\.html?$/i.test(asked)) return void res.status(404).type("text/plain").send("Not found");
     res.sendFile(path.resolve(distPath, "index.html"));
   });
 }

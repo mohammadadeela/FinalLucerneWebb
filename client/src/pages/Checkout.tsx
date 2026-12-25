@@ -1,3 +1,4 @@
+import { productHrefById } from "@/lib/colorLink";
 import { glideTo } from "@/lib/glide";
 import { normalizeGuestEmail, guestEmailSuggestion } from "@shared/guest-email";
 import { useState, useEffect, useRef } from "react";
@@ -645,7 +646,7 @@ export default function Checkout() {
               <ul className="space-y-2.5 mb-6 text-start">
                 {soldOutItems.map((item, i) => (
                   <li key={i} className="flex items-center gap-3.5 bg-card rounded-2xl p-3 shadow-sm border border-border/60">
-                    <Link href={`/product/${item.productId}`} className="shrink-0 relative">
+                    <Link href={productHrefById(item.productId, item.color)} className="shrink-0 relative">
                       {item.image ? (
                         <img
                           src={optimizeCloudinaryUrl(item.image, 160) || item.image}
@@ -670,7 +671,7 @@ export default function Checkout() {
                       )}
                     </div>
                     <Link
-                      href={`/product/${item.productId}`}
+                      href={productHrefById(item.productId, item.color)}
                       className="shrink-0 text-xs font-semibold text-foreground border border-border hover:bg-muted rounded-full px-3 py-1.5 transition-colors"
                     >
                       {ar ? "عرض" : "View"}
@@ -1113,7 +1114,7 @@ export default function Checkout() {
                   key={i}
                   className="flex items-center gap-3.5 bg-card rounded-2xl p-3 shadow-sm border border-border/60"
                 >
-                  <Link href={`/product/${item.productId}`} className="shrink-0 relative">
+                  <Link href={productHrefById(item.productId, item.color)} className="shrink-0 relative">
                     {item.image ? (
                       <img
                         src={optimizeCloudinaryUrl(item.image, 160) || item.image}
@@ -1140,7 +1141,7 @@ export default function Checkout() {
                     )}
                   </div>
                   <Link
-                    href={`/product/${item.productId}`}
+                    href={productHrefById(item.productId, item.color)}
                     className="shrink-0 text-xs font-semibold text-foreground border border-border hover:bg-muted rounded-full px-3 py-1.5 transition-colors"
                   >
                     {language === "ar" ? "عرض" : "View"}
