@@ -44,6 +44,7 @@ import { getDataset, buildAnalyticsResponse, buildCapital, buildCategoryReportRe
 import { getEnvEmployees } from "./staff-env";
 import { auditMiddleware, registerAuditRoutes } from "./audit";
 import { hasExchangeInvoice, isPosCancelled } from "@shared/posReturn";
+import { canEditInvoice } from "@shared/posEdit";
 import { discountCoversProduct } from "@shared/discountCodes";
 import { adminUndoMiddleware, registerAdminUndoRoutes } from "./adminUndo";
 import { resolveProductCategory, subcategoryMap } from "./productCategory";
@@ -4496,6 +4497,59 @@ export async function registerRoutes(
       res.json(await storage.getPosOrderById(id));
     } catch (err) {
       returnError(res, err);
+    }
+  });
+
+  // ── An invoice put right after the sale ──
+  // Something else was sold than what was rung up (a size, a price, a piece too many, cash for card). The
+  // admin corrects the invoice itself: it is noted as a correction, not as an exchange, and the sales of the
+  // day it was made follow. The rules are in shared/posEdit.ts.
+  app.post("/api/pos/orders/:id/edit", async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });
+    if ((req.user as any).role !== "admin") return res.status(403).json({ message: "edit_admin_only" });
+    const id = Number(req.params.id);
+    const amount = z.union([z.number(), z.string().max(20)]).refine((v) => Number.isFinite(Number(v)));
+    const body = z.object({
+      // The invoice as the screen shows it (see invoiceRevision).
+      seen: z.number().int().min(0),
+      items: z.array(z.object({
+        index: z.number().int().min(0).optional(),
+        productId: z.number().int().positive(),
+        size: z.string().max(60).nullable().optional(),
+        color: z.string().max(120).nullable().optional(),
+        quantity: z.number().int().min(1).max(1000),
+        price: amount,
+        newSize: z.boolean().optional(),
+      })).max(200),
+      discount: amount,
+      method: z.enum(["cash", "card", "split"]),
+      cash: amount.optional(),
+      delivery: z.boolean(),
+      note: z.string().max(1000),
+    }).safeParse(req.body);
+    if (!Number.isInteger(id) || id <= 0 || !body.success) return res.status(400).json({ message: "edit_invalid" });
+    try {
+      // Also reads an exchange invoice of the old kind that points at this order.
+      const before = await storage.getPosOrderById(id);
+      if (before && !isPosCancelled(before) && !canEditInvoice(before)) throw new Error("EDIT_LINKED");
+      await storage.editPosOrder(id, body.data, getPosSeller(req.user as any));
+      // Paid in cash after all: nothing of it was transferred.
+      if (body.data.method === "cash" && (before as any)?.transferred) await storage.updatePosOrdersTransferred([id], false);
+      res.json(await storage.getPosOrderById(id));
+    } catch (err: any) {
+      const msg: string = err?.message || "";
+      if (msg.startsWith("STOCK_ERROR:")) {
+        const [available, piece] = msg.slice("STOCK_ERROR:".length).split("|");
+        return res.status(409).json({ message: "edit_out_of_stock", available: Number(available) || 0, piece: piece || "" });
+      }
+      const known: Record<string, number> = {
+        EDIT_ORDER_NOT_FOUND: 404, EDIT_PRODUCT_NOT_FOUND: 404, EDIT_CHANGED: 409, EDIT_CANCELLED: 409, EDIT_LINKED: 409,
+        EDIT_EMPTY: 400, EDIT_NOTHING: 400, EDIT_BAD_QUANTITY: 400, EDIT_BAD_PRICE: 400, EDIT_BAD_DISCOUNT: 400, EDIT_BAD_PAYMENT: 400,
+        EDIT_COLOR_REQUIRED: 400, EDIT_SIZE_REQUIRED: 400,
+      };
+      if (known[msg]) return res.status(known[msg]).json({ message: msg.toLowerCase() });
+      console.error("[pos] edit invoice failed:", err);
+      res.status(500).json({ message: "edit_failed" });
     }
   });
 

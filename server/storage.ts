@@ -6,6 +6,7 @@ import { saleOriginalPrice } from "@shared/orderDiscounts";
 import { invoiceRevision, isDeliverySale, isPosCancelled, movedTotals, pieceReturnsOf, planReturn, planReturnUndo, putBack, stockFields, stockSheet, takeOut, type PaidBy, type PieceReturn, type ReturnRequest, type StockSheet } from "@shared/posReturn";
 import { posSale } from "@shared/posMath";
 import { planSwap, type SwapRequest } from "@shared/posSwap";
+import { planEdit, type EditRequest } from "@shared/posEdit";
 import { editedSizes, editedStock, type SeenStock } from "@shared/stockEdit";
 import { pointsFor, POINTS_PER_SHEKEL, POINTS_TO_CONVERT, repriceOrder } from "@shared/orderMoney";
 import { pickBestSellers, pickNewSeason } from "./home-rows";
@@ -452,6 +453,7 @@ export interface IStorage {
   ): Promise<PosOrder | undefined>;
   updatePosOrdersTransferred(ids: number[], transferred: boolean): Promise<PosOrder[]>;
   deleteAllPosOrders(): Promise<number>;
+  editPosOrder(orderId: number, input: EditRequest & { seen: number }, actor: { id: number; name: string; role: string }): Promise<void>;
   deletePosOrdersByIds(ids: number[]): Promise<number>;
 
   // Notifications
@@ -1624,6 +1626,30 @@ export class DatabaseStorage implements IStorage {
       await tx.update(posOrders)
         .set({ ...plan.set, ...(plan.whole ? { cancelledAt: now } : {}), pieceReturns: [...pieceReturnsOf(order), event] } as any)
         .where(eq(posOrders.id, orderId));
+    });
+  }
+
+  /**
+   * Puts an invoice right after the sale: its pieces, prices, discount, payment, note, and whether it was
+   * a delivery. The stock moves by what is different, all in one transaction, and what it was before is
+   * noted on it. No exchange and no return is made of it. `seen` is the invoice's revision on the screen.
+   * The rules are in shared/posEdit.ts. Throws EDIT_ORDER_NOT_FOUND, EDIT_CHANGED and the codes of planEdit().
+   */
+  async editPosOrder(orderId: number, input: EditRequest & { seen: number }, actor: { id: number; name: string; role: string }): Promise<void> {
+    await db.transaction(async (tx) => {
+      const [order] = await tx.select().from(posOrders).where(eq(posOrders.id, orderId)).for("update");
+      if (!order) throw new Error("EDIT_ORDER_NOT_FOUND");
+      if (invoiceRevision(order) !== input.seen) throw new Error("EDIT_CHANGED");
+      const ids = [...(Array.isArray(order.items) ? order.items : []), ...input.items].map((piece: any) => Number(piece?.productId ?? piece?.product_id));
+      let set: Record<string, unknown> = {};
+      await this.moveStock(tx, ids, (sheets, rows) => {
+        const product = (id: number) => {
+          const row = rows.get(id), sheet = sheets.get(id);
+          return row && sheet ? { name: row.name, barcode: (row as any).barcode, price: row.price, discountPrice: row.discountPrice, sheet } : undefined;
+        };
+        set = planEdit(order, input, product, { at: new Date().toISOString(), ...actor }).set;
+      });
+      await tx.update(posOrders).set(set as any).where(eq(posOrders.id, orderId));
     });
   }
 

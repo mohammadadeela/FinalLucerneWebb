@@ -4,6 +4,7 @@ import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import type { PieceReturn } from "./posReturn";
 import type { SwapEvent } from "./posSwap";
+import type { InvoiceEdit } from "./posEdit";
 
 export const users = pgTable("users", {
   id: serial("id").primaryKey(),
@@ -370,6 +371,8 @@ export const posOrders = pgTable("pos_orders", {
   cancelledAt: timestamp("cancelled_at"),
   // Every time pieces of this invoice came back, with who took them in.
   pieceReturns: jsonb("piece_returns").$type<PieceReturn[]>().default([]),
+  // Corrections the admin made on the invoice after the sale, with what it was before (rules: shared/posEdit.ts).
+  editHistory: jsonb("edit_history").$type<InvoiceEdit[]>().default([]),
   // Offline POS: a unique id generated on the cashier's device for each sale so a
   // retried upload can never create a duplicate invoice (unique when set).
   clientRef: text("client_ref"),

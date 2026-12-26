@@ -30,6 +30,7 @@ import {
   Search,
   Plus,
   Minus,
+  Pencil,
   Printer,
   X,
   Receipt,
@@ -93,6 +94,8 @@ import { applyPendingToProducts, enqueueSale, loadProductsSnapshot, newClientRef
 import ConnectionBanner from "@/components/ConnectionBanner";
 import OfflineSyncPanel from "@/components/pos/OfflineSyncPanel";
 import InvoiceSwapDialog from "@/components/pos/InvoiceSwapDialog";
+import { InvoiceEditDialog, InvoiceEditsNote } from "@/components/pos/InvoiceEdit";
+import { getPosSizeHints, setNativeInputValue } from "@/components/pos/pieces";
 import { SwapTick, SwapTickAll, SwapTicked } from "@/components/pos/SwapTicks";
 import { DeliveryPickList, PieceReturnDialog, PieceReturnNote } from "@/components/pos/PieceReturn";
 import { HeldInvoices, type HeldInvoice } from "@/components/pos/HeldInvoices";
@@ -104,7 +107,8 @@ import { typedAmount } from "@/lib/typedAmount";
 import { findByBarcode } from "@/lib/findByBarcode";
 import { ScanButton } from "@/components/pos/BarcodeCamera";
 import { normalizeArabicDigits } from "@/lib/digits";
-import { hasExchangeInvoice, invoiceLines, standingReturns } from "@shared/posReturn";
+import { hasExchangeInvoice, invoiceEdits, invoiceLines, invoiceRevision, standingReturns } from "@shared/posReturn";
+import { canEditInvoice } from "@shared/posEdit";
 import { swapsTogether } from "@shared/posSwap";
 import {
   invoiceDiscount as getPosOrderDiscount, invoiceSubtotal as getPosOrderStoredSubtotal, invoiceTotal as getPosOrderTotal,
@@ -421,64 +425,6 @@ function getProductImage(product: Product, color?: string): string {
     if (v?.mainImage) return v.mainImage;
   }
   return product.mainImage || "";
-}
-// Suggests sizes the product doesn't have configured yet, so the cashier
-// can still sell a size a walk-in customer wants even though it was never
-// added in the admin panel — e.g. sizes S/M present suggests L, XL, XXL;
-// numeric sizes 36-39 present suggests 40, 41, 42. Mirrors the same logic
-// used for the "quick add size" hints in the Products admin page.
-const POS_LETTER_SIZE_SEQUENCE = ["XS", "S", "M", "L", "XL", "XXL", "3XL", "4XL"];
-function getPosSizeHints(existingSizes: string[]): string[] {
-  const existing = new Set(existingSizes.map((s) => s.trim().toUpperCase()));
-  const letterMatches = existingSizes
-    .map((s) => s.trim().toUpperCase())
-    .filter((s) => POS_LETTER_SIZE_SEQUENCE.includes(s));
-
-  if (letterMatches.length > 0) {
-    const maxIdx = Math.max(
-      ...letterMatches.map((s) => POS_LETTER_SIZE_SEQUENCE.indexOf(s)),
-    );
-    const suggestions: string[] = [];
-    for (
-      let i = maxIdx + 1;
-      i < POS_LETTER_SIZE_SEQUENCE.length && suggestions.length < 3;
-      i++
-    ) {
-      if (!existing.has(POS_LETTER_SIZE_SEQUENCE[i]))
-        suggestions.push(POS_LETTER_SIZE_SEQUENCE[i]);
-    }
-    return suggestions;
-  }
-
-  const numericSizes = existingSizes
-    .map((s) => s.trim())
-    .filter((s) => /^\d+(\.\d+)?$/.test(s))
-    .map(Number)
-    .sort((a, b) => a - b);
-
-  if (numericSizes.length > 0) {
-    const max = numericSizes[numericSizes.length - 1];
-    let step = 1;
-    if (numericSizes.length >= 2) {
-      const freq: Record<number, number> = {};
-      for (let i = 1; i < numericSizes.length; i++) {
-        const d = numericSizes[i] - numericSizes[i - 1];
-        if (d > 0) freq[d] = (freq[d] || 0) + 1;
-      }
-      const entries = Object.entries(freq).sort((a, b) => b[1] - a[1]);
-      if (entries.length > 0) step = Number(entries[0][0]);
-    }
-    const suggestions: string[] = [];
-    let next = max + step;
-    while (suggestions.length < 3 && next < 100) {
-      const label = String(Number.isInteger(next) ? next : next.toFixed(1));
-      if (!existing.has(label.toUpperCase())) suggestions.push(label);
-      next += step;
-    }
-    return suggestions;
-  }
-
-  return [];
 }
 
 // Safety ceiling on how many units a cashier can sell of a size that was
@@ -868,25 +814,6 @@ function playAddToCartSound() {
   }
 }
 
-/* ── On-screen touch keyboard ──────────────────────────────────────────
-   Kiosk/touchscreen POS hardware often can't auto-invoke the Windows/OS
-   on-screen keyboard for a packaged Electron app, so tapping a field does
-   nothing. This renders our own keyboard the instant any text field gets
-   focus — no separate keyboard icon to hunt for first. Fullscreen/kiosk
-   sizing is completely untouched; this only adds a floating bottom panel. */
-function setNativeInputValue(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
-  const proto =
-    el.tagName === "TEXTAREA"
-      ? window.HTMLTextAreaElement.prototype
-      : window.HTMLInputElement.prototype;
-  const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
-  if (setter) setter.call(el, value);
-  else el.value = value;
-  // Dispatching a real "input" event is what makes React's onChange (and
-  // therefore controlled state) pick up the programmatic change.
-  el.dispatchEvent(new Event("input", { bubbles: true }));
-}
-
 /** Money, a phone number, an invoice's number: no letters go in these. */
 const takesNumbers = (el: HTMLInputElement | HTMLTextAreaElement) => ["number", "tel"].includes(el.type) || ["decimal", "numeric", "tel"].includes(el.inputMode);
 
@@ -989,7 +916,7 @@ function OnScreenKeyboard({
     const press = { type: "button" as const, tabIndex: -1, onMouseDown: holdFocus };
     const digit = (text: string) => <button key={text} {...press} onClick={() => typeText(text)} className={key} data-testid={`button-pad-${text === "." ? "point" : text}`}>{text}</button>;
     return (
-      <div className={`fixed inset-x-0 bottom-3 z-[200] flex justify-center px-3 pointer-events-none sm:bottom-6 ${targetEl.closest('[data-testid="pos-cart-panel"]') ? "md:justify-end md:pe-[22.5rem] xl:pe-[27.5rem]" : ""}`}>
+      <div className={`fixed inset-x-0 bottom-3 z-[200] flex justify-center px-3 pointer-events-none sm:bottom-6 ${targetEl.closest('[data-testid="pos-cart-panel"]') ? "md:justify-end md:pe-[22.5rem] xl:pe-[27.5rem]" : targetEl.closest('[data-pad="end"]') ? "md:justify-end md:pe-[max(1.5rem,calc((100vw-55rem)/2))]" : targetEl.closest('[data-pad="start"]') ? "md:justify-start md:ps-[max(1.5rem,calc((100vw-55rem)/2))]" : ""}`}>
         <div ref={containerRef} onMouseDown={holdFocus} dir="ltr" className="pointer-events-auto w-full max-w-[21rem] rounded-3xl border border-border bg-muted p-2.5 shadow-[0_18px_50px_rgba(0,0,0,0.3)]" data-testid="onscreen-keyboard" data-kind="numbers">
           <div className="mb-1.5 flex justify-end">
             <button {...press} onClick={onClose} dir={ar ? "rtl" : "ltr"} className="flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold text-muted-foreground active:bg-background" data-testid="button-osk-close"><ChevronDown className="h-4 w-4" />{ar ? "إخفاء" : "Hide"}</button>
@@ -1437,6 +1364,8 @@ interface PosInvoicesColumnProps {
   onDeleteSelected: () => void;
   reprintOrder: (order: any) => void;
   onView: (order: any) => void;
+  /** Putting an invoice right after the sale (the admin's). */
+  onEdit?: (order: any) => void;
   onDelete: (order: any) => void;
   allowTransferStatus?: boolean;
   onSetTransferStatus?: (ids: number[], transferred: boolean) => void;
@@ -1487,6 +1416,7 @@ function PosInvoicesColumn({
   onDeleteSelected,
   reprintOrder,
   onView,
+  onEdit,
   onDelete,
   allowTransferStatus = false,
   onSetTransferStatus,
@@ -1816,6 +1746,15 @@ function PosInvoicesColumn({
                         {ar ? "فيها تبديل" : "Swapped"}
                       </span>
                     )}
+                    {invoiceEdits(order).length > 0 && (
+                      <span
+                        className="flex items-center gap-0.5 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-violet-100 dark:bg-violet-950 text-violet-700 dark:text-violet-300"
+                        data-testid={`badge-edited-${testIdPrefix}-${order.id}`}
+                      >
+                        <Pencil className="w-2.5 h-2.5" />
+                        {ar ? "معدّلة" : "Edited"}
+                      </span>
+                    )}
                     {isTransferred && (
                       <span
                         className="flex items-center gap-0.5 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300"
@@ -1893,6 +1832,20 @@ function PosInvoicesColumn({
                   >
                     <Eye className="w-3.5 h-3.5" />
                   </button>
+                  {onEdit && typeof order.id === "number" && canEditInvoice(order) && (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onEdit(order);
+                      }}
+                      className="w-7 h-7 rounded-full border border-border flex items-center justify-center hover:bg-muted hover:border-foreground/30 transition-colors"
+                      title={ar ? "تعديل" : "Edit"}
+                      aria-label={ar ? "تعديل الفاتورة" : "Edit the invoice"}
+                      data-testid={`button-edit-order-${testIdPrefix}-${order.id}`}
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
@@ -2090,7 +2043,7 @@ export default function POS() {
   // Pieces of an invoice ticked to be swapped together (the places of its lines). Another invoice, or a
   // swap made on this one, starts with none.
   const [ticks, setTicks] = useState<{ invoice: string; lines: number[] }>({ invoice: "", lines: [] });
-  const tickKey = (order: any) => `${order?.id}|${(order?.swapHistory ?? order?.swap_history ?? []).length}`;
+  const tickKey = (order: any) => `${order?.id}|${invoiceRevision(order)}`;
   const tickedOn = (order: any) => (order && ticks.invoice === tickKey(order) ? ticks.lines : []);
   const setTicked = (order: any, lines: number[]) => setTicks({ invoice: tickKey(order), lines });
   const tickPiece = (order: any, line: number) => setTicked(order, tickedOn(order).includes(line) ? tickedOn(order).filter((i) => i !== line) : [...tickedOn(order), line]);
@@ -2110,8 +2063,10 @@ export default function POS() {
   };
   // The invoice whose pieces came back, being taken in (admin only).
   const [pieceReturn, setPieceReturn] = useState<any | null>(null);
+  // The invoice being put right after the sale (admin only).
+  const [editTarget, setEditTarget] = useState<any | null>(null);
   const swapOpenRef = useRef(false);
-  swapOpenRef.current = !!swapTarget || !!pieceReturn;
+  swapOpenRef.current = !!swapTarget || !!pieceReturn || !!editTarget;
 
   /* Collapsible cart extras */
   const [showNote, setShowNote] = useState(false);
@@ -5392,6 +5347,7 @@ ${noteHtml}
                     onDeleteSelected={() => setDeleteSelectedConfirmOpen(true)}
                     reprintOrder={reprintOrder}
                     onView={setExpandedOrder}
+                    onEdit={isAdmin ? setEditTarget : undefined}
                     onDelete={setDeleteOrderConfirm}
                     allowTransferStatus
                     onSetTransferStatus={(ids, transferred) =>
@@ -5416,6 +5372,7 @@ ${noteHtml}
                     onDeleteSelected={() => setDeleteSelectedConfirmOpen(true)}
                     reprintOrder={reprintOrder}
                     onView={setExpandedOrder}
+                    onEdit={isAdmin ? setEditTarget : undefined}
                     onDelete={setDeleteOrderConfirm}
                   />
                 )}
@@ -5436,6 +5393,7 @@ ${noteHtml}
                 onDeleteSelected={() => setDeleteSelectedConfirmOpen(true)}
                 reprintOrder={reprintOrder}
                 onView={setExpandedOrder}
+                onEdit={isAdmin ? setEditTarget : undefined}
                 onDelete={setDeleteOrderConfirm}
               />
             </div>
@@ -6702,6 +6660,12 @@ ${noteHtml}
                       {ar ? "توصيل" : "Delivery"}
                     </span>
                   )}
+                  {invoiceEdits(expandedOrder).length > 0 && (
+                    <span className="flex items-center gap-1 rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-bold text-violet-700 dark:bg-violet-950 dark:text-violet-300" data-testid="badge-edited-detail">
+                      <Pencil className="w-3 h-3" />
+                      {ar ? "معدّلة" : "Edited"}
+                    </span>
+                  )}
                   {isPosCancelled(expandedOrder) && (
                     <span className="rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-bold text-red-700 dark:bg-red-950 dark:text-red-300" data-testid="badge-cancelled-detail">
                       {isDeliverySale(expandedOrder) ? (ar ? "ملغي" : "Cancelled") : ar ? "مُعادة بالكامل" : "Returned"}
@@ -7228,6 +7192,7 @@ ${noteHtml}
                 </div>
               )}
               {renderSwapHistory(expandedOrder.swapHistory, "m-4 mt-3", "invoice-swap-history-detail")}
+              <InvoiceEditsNote order={expandedOrder} products={products as unknown as Product[]} ar={ar} className="m-4 mt-3" />
             </div>
             <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-border bg-muted/20 px-5 py-4">
               {tickedOn(expandedOrder).length > 0 && (
@@ -7262,33 +7227,45 @@ ${noteHtml}
                   ₪{(isPosCancelled(expandedOrder) ? getPosOrderTotal(expandedOrder) : getPosOrderTotal(expandedOrder) - saleOf(expandedOrder).lines.reduce((s, l) => s + l.returned * l.paid, 0)).toFixed(2)}
                 </div>
               </div>
-              <div className="flex items-center gap-2">
-                {!isPosCancelled(expandedOrder) && <button
-                  onClick={() => reprintOrder(expandedOrder)}
-                  className="flex h-10 items-center gap-1.5 text-xs px-3 rounded-lg border border-border hover:bg-muted transition-colors font-medium"
-                  data-testid="button-reprint-order-detail"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  {ar ? "إعادة طباعة" : "Reprint"}
-                </button>}
-                <button
-                  onClick={() => setDeleteOrderConfirm(expandedOrder)}
-                  className="flex h-10 items-center gap-1.5 text-xs px-3 rounded-lg border border-red-300 text-red-600 hover:bg-red-50 dark:border-red-800 dark:hover:bg-red-950/30 transition-colors font-medium"
-                  data-testid="button-delete-order-detail"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  {ar ? "حذف" : "Delete"}
-                </button>
+              <div className="flex w-full gap-2">
+                {!isPosCancelled(expandedOrder) && (
+                  <button
+                    onClick={() => reprintOrder(expandedOrder)}
+                    className="flex h-11 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-2 text-[13px] font-semibold transition-colors border-border bg-background hover:bg-muted"
+                    data-testid="button-reprint-order-detail"
+                  >
+                    <Printer className="h-4 w-4" />
+                    {ar ? "طباعة" : "Print"}
+                  </button>
+                )}
+                {isAdmin && typeof expandedOrder.id === "number" && canEditInvoice(expandedOrder) && (
+                  <button
+                    onClick={() => setEditTarget(expandedOrder)}
+                    className="flex h-11 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-2 text-[13px] font-semibold transition-colors border-border bg-background hover:bg-muted"
+                    data-testid="button-edit-order-detail"
+                  >
+                    <Pencil className="h-4 w-4" />
+                    {ar ? "تعديل" : "Edit"}
+                  </button>
+                )}
                 {isAdmin && !isDeliverySale(expandedOrder) && !isPosCancelled(expandedOrder) && !hasExchangeInvoice(expandedOrder) && (
                   <button
                     onClick={() => setPieceReturn(expandedOrder)}
-                    className="flex h-10 items-center gap-1.5 rounded-lg bg-orange-600 px-3 text-xs font-bold text-white transition-colors hover:bg-orange-700"
+                    className="flex h-11 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-2 text-[13px] font-semibold transition-colors border-orange-600 bg-orange-600 text-white hover:bg-orange-700"
                     data-testid="button-return-order-detail"
                   >
-                    <Undo2 className="w-3.5 h-3.5" />
+                    <Undo2 className="h-4 w-4" />
                     {ar ? "مرتجع" : "Return"}
                   </button>
                 )}
+                <button
+                  onClick={() => setDeleteOrderConfirm(expandedOrder)}
+                  className="flex h-11 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-2 text-[13px] font-semibold transition-colors border-red-300 bg-background text-red-600 hover:bg-red-50 dark:border-red-800 dark:hover:bg-red-950/30"
+                  data-testid="button-delete-order-detail"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  {ar ? "حذف" : "Delete"}
+                </button>
               </div>
               {/* Out of the way while pieces are ticked for a swap: the two big buttons would sit one under the other. */}
               {isAdmin && isDeliverySale(expandedOrder) && !isPosCancelled(expandedOrder) && !hasExchangeInvoice(expandedOrder) && tickedOn(expandedOrder).length === 0 && (
@@ -7334,6 +7311,22 @@ ${noteHtml}
               // The exchange window closes with it.
               after: fromExchange ? closeExchange : undefined,
             });
+          }}
+        />
+      )}
+
+      {/* ── An invoice put right after the sale ──────────────────────── */}
+      {editTarget && (
+        <InvoiceEditDialog
+          key={editTarget.id}
+          order={editTarget}
+          products={products as unknown as Product[]}
+          ar={ar}
+          lifted={!!oskTarget && !takesNumbers(oskTarget)}
+          onClose={() => setEditTarget(null)}
+          onSaved={(updated: any) => {
+            setEditTarget(null);
+            showChangedInvoice(updated);
           }}
         />
       )}

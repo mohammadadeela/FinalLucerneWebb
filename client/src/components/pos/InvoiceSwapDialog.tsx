@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowLeft, ArrowLeftRight, ArrowRight, Check, Minus, Package, Pencil, Plus, RefreshCw, Search, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowLeftRight, ArrowRight, Check, Minus, Pencil, Plus, RefreshCw, Search, X } from "lucide-react";
 import type { ColorVariant, Product } from "@shared/schema";
-import { invoiceLines, invoicePaid, isDeliverySale, posMethod } from "@shared/posMath";
+import { invoiceLines, invoicePaid, isDeliverySale } from "@shared/posMath";
 import { swapsTogether } from "@shared/posSwap";
 import { pName } from "@/i18n";
 import { pieceCount } from "@/lib/counted";
@@ -10,10 +10,11 @@ import { isMobileOS } from "@/lib/device";
 import { findByBarcode } from "@/lib/findByBarcode";
 import { useToast } from "@/hooks/use-toast";
 import { isNetworkError } from "@/lib/connection";
-import { optimizeCloudinaryUrl, sortSizes } from "@/lib/utils";
+
 import { translateColorName } from "@/lib/colorFamilies";
-import { isProductNumber, productNumberFirst, typedProductNumber } from "@/lib/productNumber";
+import { productNumberFirst, typedProductNumber } from "@/lib/productNumber";
 import { ScanButton } from "@/components/pos/BarcodeCamera";
+import { Thumb, answers, hasAnyStock, colorStock, imageOf, listPriceOf, sizesOf, stockOf, useScanned, variantsOf } from "@/components/pos/pieces";
 
 /**
  * Swap a piece, or several at once, directly on an invoice — a delivery invoice from the invoice
@@ -54,82 +55,6 @@ type Choice = { qty: number; pieces: Piece[] };
 type Choices = Record<number, Choice>;
 const sameVariant = (a: Variant, b: Variant) => a.productId === b.productId && a.color === b.color && a.size === b.size;
 const without = (choices: Choices, index: number | null): Choices => Object.fromEntries(Object.entries(choices).filter(([key]) => Number(key) !== index));
-
-/** Forgiving text match: case, Arabic letter forms and diacritics don't matter. */
-const fold = (s: unknown) =>
-  String(s ?? "")
-    .toLowerCase()
-    .replace(/[\u064B-\u0652\u0640]/g, "")
-    .replace(/[أإآ]/g, "ا")
-    .replace(/ة/g, "ه")
-    .replace(/ى/g, "ي")
-    .trim();
-
-const variantsOf = (p: Product | null | undefined) => ((p?.colorVariants as ColorVariant[] | undefined) || []);
-
-function sizesOf(p: Product, color: string): string[] {
-  const variants = variantsOf(p);
-  if (variants.length > 0) {
-    const cv = variants.find((v) => v.name === color);
-    if (!cv) return [];
-    return sortSizes(Array.from(new Set([...(cv.sizes || []), ...Object.keys(cv.sizeInventory || {})])));
-  }
-  const inv = (p.sizeInventory as Record<string, number> | null) || {};
-  return sortSizes(Array.from(new Set([...((p.sizes as string[] | null) || []), ...Object.keys(inv)])));
-}
-
-function stockOf(p: Product, color: string, size: string): number {
-  const variants = variantsOf(p);
-  if (variants.length > 0) {
-    const cv = variants.find((v) => v.name === color);
-    if (!cv) return 0;
-    const inv = cv.sizeInventory || {};
-    if (size) return Math.max(0, Number(inv[size]) || 0);
-    return Object.values(inv).reduce((s: number, q) => s + (Number(q) || 0), 0);
-  }
-  const inv = (p.sizeInventory as Record<string, number> | null) || {};
-  if (size) return Math.max(0, Number(inv[size]) || 0);
-  return Math.max(0, Number(p.stockQuantity) || 0);
-}
-
-function colorStock(p: Product, color: string): number {
-  const sizes = sizesOf(p, color);
-  if (sizes.length === 0) return stockOf(p, color, "");
-  return sizes.reduce((s, size) => s + stockOf(p, color, size), 0);
-}
-
-function hasAnyStock(p: Product): boolean {
-  const variants = variantsOf(p);
-  if (variants.length > 0) return variants.some((cv) => colorStock(p, cv.name) > 0);
-  return colorStock(p, "") > 0;
-}
-
-const imageOf = (p: Product | null | undefined, color: string) =>
-  variantsOf(p).find((cv) => cv.name === color)?.mainImage || p?.mainImage || "";
-
-const listPriceOf = (p: Product) => parseFloat((p.discountPrice as string | null) || p.price) || 0;
-
-function Thumb({ src, alt, className }: { src: string; alt: string; className: string }) {
-  return (
-    <div className={`overflow-hidden rounded-lg border border-border bg-muted ${className}`}>
-      {src ? (
-        <img
-          src={optimizeCloudinaryUrl(src, 180) || src}
-          alt={alt}
-          className="h-full w-full object-cover"
-          loading="lazy"
-          onError={(event) => {
-            event.currentTarget.src = "/placeholder-product.svg";
-          }}
-        />
-      ) : (
-        <div className="flex h-full w-full items-center justify-center text-muted-foreground/40">
-          <Package className="h-5 w-5" />
-        </div>
-      )}
-    </div>
-  );
-}
 
 export default function InvoiceSwapDialog({
   order,
@@ -229,11 +154,8 @@ export default function InvoiceSwapDialog({
     setSearch("");
   };
 
-  // A scanned barcode picks the replacement model straight away. A scanner types
-  // very fast and ends with Enter, so it is told apart from a person typing by the
-  // gap between keys (same rule as the POS itself, which stands down while this is open).
-  const onScanRef = useRef<(code: string) => void>(() => {});
-  onScanRef.current = (code: string) => {
+  // A scanned barcode picks the replacement model straight away (the POS itself stands down while this is open).
+  useScanned((code: string) => {
     const hit = findByBarcode(products, code);
     if (!hit) {
       toast({ title: t("لم يُعثر على المنتج", "Product not found"), description: t(`لا يوجد منتج بهذا الرقم: ${code.trim()}`, `No product has this code: ${code.trim()}`), variant: "destructive" });
@@ -247,37 +169,7 @@ export default function InvoiceSwapDialog({
     setPieces(chosen?.pieces ?? []);
     setChoices(without(choices, last.index));
     pickProduct(hit.product, hit.color, last);
-  };
-  useEffect(() => {
-    const SCAN_GAP_MS = 45;
-    const MIN_SCAN_LENGTH = 3;
-    let buffer = "";
-    let lastTime = 0;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) {
-        buffer = "";
-        return;
-      }
-      const gap = e.timeStamp - lastTime; // when the key was pressed, not when a busy page got to it
-      lastTime = e.timeStamp;
-      if (e.key === "Enter") {
-        if (buffer.length >= MIN_SCAN_LENGTH) {
-          e.preventDefault();
-          e.stopPropagation();
-          const scanned = buffer;
-          buffer = "";
-          onScanRef.current(scanned);
-        } else {
-          buffer = "";
-        }
-        return;
-      }
-      if (e.key.length !== 1) return;
-      buffer = gap <= SCAN_GAP_MS ? buffer + e.key : e.key;
-    };
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, []);
+  });
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -442,27 +334,10 @@ export default function InvoiceSwapDialog({
 
   const results = useMemo(() => {
     if (!picking) return [];
-    const tokens = fold(search).split(/\s+/).filter(Boolean);
     const lineCategory = lineProduct?.categoryId ?? null;
     const found = products
       .filter((p) => hasAnyStock(p))
-      .filter((p) => {
-        if (tokens.length === 0) return true;
-        // The product number ("245", "#245", "رقم المنتج 245") finds that exact piece.
-        if (isProductNumber(p, search)) return true;
-        const haystack = fold(
-          [
-            p.name,
-            (p as any).nameEn,
-            (p as any).nameAr,
-            (p as any).barcode,
-            ...variantsOf(p).flatMap((cv) => [cv.name, cv.barcode]),
-          ]
-            .filter(Boolean)
-            .join(" "),
-        );
-        return tokens.every((token) => haystack.includes(token));
-      })
+      .filter((p) => answers(p, search))
       // The same model first, then its section — that is where the swap usually stays.
       .sort(
         (a, b) =>

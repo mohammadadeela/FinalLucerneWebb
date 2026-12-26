@@ -6,7 +6,8 @@
 // the response is sent. Logging is fire-and-forget and never changes the
 // outcome of the request it observes.
 
-import { isDeliverySale, pieceReturnsOf, standingReturns } from "@shared/posReturn";
+import { invoiceEdits, isDeliverySale, pieceReturnsOf, standingReturns } from "@shared/posReturn";
+import type { InvoiceEdit } from "@shared/posEdit";
 import { swapsTogether, type SwapEvent } from "@shared/posSwap";
 import type { Express, Request, Response, NextFunction } from "express";
 import { sql } from "drizzle-orm";
@@ -40,6 +41,7 @@ const ROUTE_ACTIONS: { re: RegExp; method?: string; action: string; entity?: str
   { re: /^\/api\/pos\/orders$/, method: "DELETE", action: "pos.delete_invoices", entity: "invoice" },
   { re: /^\/api\/pos\/orders\/transfer-status$/, action: "pos.transfer", entity: "invoice" },
   { re: /^\/api\/pos\/orders\/\d+\/swap-item$/, action: "pos.swap_item", entity: "invoice" },
+  { re: /^\/api\/pos\/orders\/\d+\/edit$/, action: "pos.edit_invoice", entity: "invoice" },
   { re: /^\/api\/pos\/orders\/\d+\/return$/, action: "pos.return", entity: "invoice" },
   { re: /^\/api\/pos\/orders\/\d+\/return\/undo$/, action: "pos.return_undo", entity: "invoice" },
   { re: /^\/api\/pos\/orders\/\d+$/, action: "pos.update_invoice", entity: "invoice" },
@@ -172,6 +174,19 @@ function summarize(action: string, method: string, path: string, body: any, resu
       details.whole = last?.whole ?? null;
       details.items = last ? last.items.reduce((n, it) => n + it.quantity, 0) : null;
       details.total = last?.amount ?? null;
+      entityName = idFromPath != null ? `#${idFromPath}` : null;
+      break;
+    }
+    case "pos.edit_invoice": {
+      // The correction the server just noted on the invoice.
+      const edit = invoiceEdits(result).at(-1) as InvoiceEdit | undefined;
+      const label = (v: any) => (v ? `${Number(v.quantity) > 1 ? `${v.quantity}× ` : ""}${[v.name, v.size, v.color].filter(Boolean).join(" · ")}` : null);
+      details.orderId = idFromPath;
+      details.from = edit?.pieces.map((p) => label(p.from)).filter(Boolean).join(" + ") || null;
+      details.to = edit?.pieces.map((p) => label(p.to)).filter(Boolean).join(" + ") || null;
+      details.totalBefore = edit?.totalBefore ?? null;
+      details.total = edit?.totalAfter ?? null;
+      details.payment = edit?.payment ? { from: edit.payment.from.method, to: edit.payment.to.method } : null;
       entityName = idFromPath != null ? `#${idFromPath}` : null;
       break;
     }

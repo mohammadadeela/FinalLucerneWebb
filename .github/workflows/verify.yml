@@ -67,6 +67,8 @@ jobs:
         run: node_modules/.bin/tsx script/test-pos-return.ts
       - name: Pieces of an invoice swapped for others, one or several at once
         run: node_modules/.bin/tsx script/test-pos-swap.ts
+      - name: An invoice put right after the sale
+        run: node_modules/.bin/tsx script/test-pos-edit.ts
       - name: Scanned codes
         run: node_modules/.bin/tsx script/test-find-barcode.ts
       - name: A product's page saved while the shop goes on selling

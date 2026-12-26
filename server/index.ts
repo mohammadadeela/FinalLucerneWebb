@@ -422,6 +422,9 @@ async function ensureProductSchemaAndLegacyData() {
       ADD COLUMN IF NOT EXISTS piece_returns jsonb DEFAULT '[]'::jsonb
   `));
 
+  // Corrections made on an invoice after the sale (see shared/posEdit.ts).
+  await withRetry(() => db.execute(sql`ALTER TABLE pos_orders ADD COLUMN IF NOT EXISTS edit_history jsonb DEFAULT '[]'::jsonb`));
+
   // POS seller tracking: which admin/employee account rang up each invoice.
   await withRetry(() => db.execute(sql`
     ALTER TABLE pos_orders

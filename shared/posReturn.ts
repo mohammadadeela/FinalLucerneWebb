@@ -61,11 +61,14 @@ export const pieceReturnsOf = (order: any): PieceReturn[] => list<PieceReturn>(o
 /** The returns that stand, oldest first. */
 export const standingReturns = (order: any): PieceReturn[] => pieceReturnsOf(order).filter((r) => !r.undoneAt);
 
-/** Goes up by one with every swap, return and undo on the invoice, so a screen that is behind (or a
-    button pressed twice) is told so and nothing is taken in twice. */
+/** The corrections made on the invoice after the sale, oldest first (see posEdit.ts). */
+export const invoiceEdits = (order: any): any[] => list(order?.editHistory, order?.edit_history);
+
+/** Goes up by one with every swap, return, undo and correction on the invoice, so a screen that is behind
+    (or a button pressed twice) is told so and nothing is taken in twice. */
 export function invoiceRevision(order: any): number {
   const all = pieceReturnsOf(order);
-  return list(order?.swapHistory, order?.swap_history).length + all.length + all.filter((r) => r.undoneAt).length;
+  return list(order?.swapHistory, order?.swap_history).length + all.length + all.filter((r) => r.undoneAt).length + invoiceEdits(order).length;
 }
 
 /** An exchange made the old way, with a second invoice for the new pieces: the two belong together. */
