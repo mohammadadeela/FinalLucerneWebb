@@ -36,6 +36,7 @@ import {
   ExternalLink,
   ZoomIn,
   Printer,
+  Loader2,
   Barcode,
   ChevronLeft,
   ChevronRight,
@@ -74,6 +75,9 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@shared/routes";
 import { useSiteSettings, getShippingZones } from "@/hooks/use-site-settings";
 import { escapeHtml } from "@/lib/escapeHtml";
+import { apiRequest } from "@/lib/queryClient";
+import { describePrintFailure } from "@/lib/print-errors";
+import { printPage } from "@/lib/printPage";
 
 const STATUSES = [
   "All",
@@ -589,6 +593,22 @@ export default function Orders() {
       });
     } finally {
       setIsPrinting(false);
+    }
+  };
+
+  /** One order's paper, for the till's printer (server/orderPaper.ts). */
+  const [printingId, setPrintingId] = useState<number | null>(null);
+  const printOrder = async (id: number) => {
+    setPrintingId(id);
+    try {
+      const { paper } = await (await apiRequest("GET", `/api/orders/${id}/paper`)).json();
+      const failed = await printPage(paper);
+      if (failed) toast({ ...describePrintFailure(failed, isAr, { invoiceSaved: false }), variant: "destructive" });
+      else if ((window as any).electronPOS) toast({ title: isAr ? `جارٍ طباعة الطلب #${id}` : `Printing order #${id}` });
+    } catch {
+      toast({ title: isAr ? "تعذّرت طباعة الطلب. يرجى المحاولة مرة أخرى." : "The order could not be printed. Try again.", variant: "destructive" });
+    } finally {
+      setPrintingId(null);
     }
   };
 
@@ -1373,7 +1393,7 @@ export default function Orders() {
                         </SelectContent>
                         </Select>
                         </TableCell>
-                    <TableCell onClick={(e) => e.stopPropagation()}>
+                    <TableCell className="whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                       <Button
                         variant="ghost"
                         size="icon"
@@ -1382,6 +1402,18 @@ export default function Orders() {
                         data-testid={`button-view-order-${o.id}`}
                       >
                         <Eye className="w-4 h-4" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => printOrder(o.id)}
+                        disabled={printingId !== null}
+                        title={isAr ? "طباعة الطلب" : "Print the order"}
+                        aria-label={isAr ? "طباعة الطلب" : "Print the order"}
+                        data-detail="true"
+                        data-testid={`button-print-order-${o.id}`}
+                      >
+                        {printingId === o.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Printer className="w-4 h-4" />}
                       </Button>
                     </TableCell>
                   </TableRow>

@@ -1,0 +1,25 @@
+/**
+ * Prints a page made for the till's printer: straight on it in the till app, through the browser's own print window
+ * anywhere else. Answers with what went wrong, or null.
+ */
+export async function printPage(html: string): Promise<unknown> {
+  const app = (window as any).electronPOS;
+  if (app?.printReceipt) {
+    const result = await app.printReceipt(html).catch((error: unknown) => ({ ok: false, error }));
+    return result?.ok === false ? result.error || "failed" : null;
+  }
+  const frame = document.createElement("iframe");
+  frame.setAttribute("aria-hidden", "true");
+  frame.style.cssText = "position:fixed;top:-10000px;left:-10000px;width:380px;height:600px;border:0";
+  // An office printer can't print at the very top of a sheet.
+  frame.srcdoc = html.replace("</head>", "<style>body{padding-top:5mm}</style></head>");
+  const drawn = new Promise((done) => { frame.onload = done; });
+  document.body.appendChild(frame);
+  await drawn;
+  const page = frame.contentWindow!;
+  // Taken away once it is printed: some browsers go on reading it after print() has answered.
+  page.onafterprint = () => setTimeout(() => frame.remove(), 1_000);
+  page.focus();
+  page.print();
+  return null;
+}

@@ -56,6 +56,7 @@ import { registerSocialImageRoutes } from "./socialImage";
 import { verifyGuestOrderToken, generateUniquePickupCode, canonicalPhone } from "./checkoutHelpers";
 import { registerGuestVerifyRoutes } from "./guestVerify";
 import { getShippingRates, registerCheckoutRoutes } from "./checkout";
+import { registerOrderPaperRoute } from "./orderPaper";
 import { registerWithdrawalRoutes } from "./withdrawals";
 import { registerCartSuggestionRoutes } from "./cartSuggestions";
 import { isStaffRole, settingsFor } from "./publicSettings";
@@ -1218,6 +1219,7 @@ export async function registerRoutes(
 
 
   registerCheckoutRoutes(app);
+  registerOrderPaperRoute(app);
 
   // Firebase social login (Google / Facebook). Google's signature on the token is checked first.
   app.post("/api/auth/firebase-login", async (req, res) => {

@@ -49,10 +49,10 @@ const guestOrderLimiter = rateLimit({
 });
 const limitGuests: RequestHandler = (req, res, next) => (req.isAuthenticated() ? next() : guestOrderLimiter(req, res, next));
 
-const allSettings = async (): Promise<Record<string, string>> => Object.fromEntries((await storage.getSiteSettings()).map((row) => [row.key, row.value]));
+export const allSettings = async (): Promise<Record<string, string>> => Object.fromEntries((await storage.getSiteSettings()).map((row) => [row.key, row.value]));
 
 type Zone = { id: string; price: number; nameAr?: string; nameEn?: string };
-function shippingZones(settings: Record<string, string>): Zone[] {
+export function shippingZones(settings: Record<string, string>): Zone[] {
   for (const raw of [settings.shipping_zones, defaultSettings.shipping_zones]) {
     try {
       const zones = JSON.parse(raw || "");

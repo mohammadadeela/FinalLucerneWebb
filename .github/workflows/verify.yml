@@ -63,6 +63,8 @@ jobs:
         run: node_modules/.bin/tsx script/test-chat-intents.ts
       - name: Prices (cost, sale price, percent)
         run: node_modules/.bin/tsx script/test-pricing.ts
+      - name: The paper of a website order
+        run: node_modules/.bin/tsx script/test-order-slip.ts
       - name: What a website order comes to (placed, changed, cancelled)
         run: node_modules/.bin/tsx script/test-order-money.ts
       - name: What comes back to the till (stock, invoice, reports)
