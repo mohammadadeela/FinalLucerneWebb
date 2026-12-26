@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback, useMemo, memo } from "react";
+import { smartSearch } from "@/lib/adminSearch";
 import JsBarcode from "jsbarcode";
 import { format, startOfMonth, endOfMonth, parse, isValid, subDays } from "date-fns";
 import { ar as arLocale, enUS } from "date-fns/locale";
@@ -98,6 +99,7 @@ import { InvoiceEditDialog, InvoiceEditsNote } from "@/components/pos/InvoiceEdi
 import { getPosSizeHints, setNativeInputValue } from "@/components/pos/pieces";
 import { SwapTick, SwapTickAll, SwapTicked } from "@/components/pos/SwapTicks";
 import { DeliveryPickList, PieceReturnDialog, PieceReturnNote } from "@/components/pos/PieceReturn";
+import { LucerneLockup } from "@/components/ui/BrandButterfly";
 import { HeldInvoices, type HeldInvoice } from "@/components/pos/HeldInvoices";
 import { MoneyDone, type Done } from "@/components/pos/MoneyDone";
 import { pieceColour } from "@/lib/colorFamilies";
@@ -118,10 +120,30 @@ import { isProductNumber, productNumberFirst, typedProductNumber } from "@/lib/p
 import { registerPosServiceWorker } from "@/lib/pos-sw";
 import { describePrintFailure } from "@/lib/print-errors";
 import { useSiteSettings, getShippingZones } from "@/hooks/use-site-settings";
-import { normalizeText } from "@/lib/smartSearch";
 import { withSign } from "@/lib/withSign";
 
 /* ── POS product image with blur-up placeholder (same pattern as home page) */
+/* A button of the till's header. `stays`: a switch, so the phone's sheet stays open when it is pressed. */
+type PosTool = {
+  key: string;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+  onClick: () => void;
+  look: keyof typeof POS_TOOL_LOOK;
+  testId: string;
+  title?: string;
+  stays?: boolean;
+};
+const POS_TOOL_LOOK = {
+  on: "bg-foreground text-background border-foreground shadow-sm",
+  plain: "border-border bg-card text-foreground/75 hover:bg-muted",
+  orange: "border-orange-200 bg-orange-50 text-orange-700 hover:bg-orange-100 dark:bg-orange-950/20 dark:border-orange-800 dark:hover:bg-orange-950/40",
+  green: "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/20 dark:border-emerald-800 dark:hover:bg-emerald-950/40",
+  blue: "border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-950/20 dark:border-blue-800 dark:hover:bg-blue-950/40",
+  purple: "border-purple-200 bg-purple-50 text-purple-700 hover:bg-purple-100 dark:bg-purple-950/20 dark:border-purple-800 dark:hover:bg-purple-950/40",
+  purpleOn: "border-purple-400 bg-purple-100 text-purple-800 animate-pulse dark:bg-purple-950/50 dark:border-purple-600",
+};
+
 const PosProductImage = memo(function PosProductImage({
   src,
   alt,
@@ -213,7 +235,7 @@ const PosProductCard = memo(function PosProductCard({
         disabled={isSoldOut}
         className={`w-full text-start focus:outline-none focus:ring-2 focus:ring-foreground/40 ${isSoldOut ? "cursor-not-allowed" : ""}`}
       >
-        <div className="aspect-[3/4] overflow-hidden bg-muted relative">
+        <div className="aspect-square overflow-hidden bg-muted relative md:aspect-[3/4]">
           {product.mainImage ? (
             <PosProductImage
               src={product.mainImage}
@@ -245,8 +267,8 @@ const PosProductCard = memo(function PosProductCard({
             </div>
           )}
         </div>
-        <div className="p-2.5 pb-1.5">
-          <p className="text-xs font-semibold line-clamp-2 leading-tight mb-1.5">
+        <div className="p-2 md:p-2.5 md:pb-1.5">
+          <p className="mb-1 line-clamp-2 min-h-[2.5em] text-[11.5px] font-semibold leading-tight md:mb-1.5 md:min-h-0 md:text-xs">
             {ar
               ? (product as any).nameAr || product.name
               : pName(product)}
@@ -264,7 +286,7 @@ const PosProductCard = memo(function PosProductCard({
             )}
           </div>
           <div
-            className={`mt-1 inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded-full ${
+            className={`mt-1 hidden items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded-full md:inline-flex ${
               isSoldOut
                 ? "bg-red-50 text-red-500 dark:bg-red-950/30"
                 : lowStock
@@ -278,8 +300,8 @@ const PosProductCard = memo(function PosProductCard({
           </div>
         </div>
       </button>
-      {/* Barcode print button */}
-      <div className="px-2.5 pb-2">
+      {/* Barcode print button (label printers are at the till, not on a phone) */}
+      <div className="hidden px-2.5 pb-2 md:block">
         <button
           onClick={(e) => onBarcode(product, e)}
           className="w-full flex items-center justify-center gap-1 py-1 rounded-lg border border-border text-[10px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted hover:border-foreground/30 transition-colors"
@@ -399,22 +421,13 @@ offlineNumber?: string;
   paymentMethod: "cash" | "card" | "split";
   note: string;
   sellerName?: string;
-  sellerRole?: string;
 }
 
 /* ── Helpers ───────────────────────────────────────────────────────────── */
-// Name of the staff member who rang up a stored POS order (snake/camel case
-// both accepted since reports read raw rows from the API).
+// Who rang up a stored POS order, employee or admin (snake/camel case both accepted
+// since reports read raw rows from the API).
 function getPosOrderSellerName(order: any): string {
   return String(order?.seller_name ?? order?.sellerName ?? "").trim();
-}
-function getPosOrderSellerRole(order: any): string {
-  return String(order?.seller_role ?? order?.sellerRole ?? "").trim();
-}
-// Cashier name to display: only employee sales are labelled. Admin sales
-// deliberately show nothing (as before).
-function getPosOrderCashierName(order: any): string {
-  return getPosOrderSellerRole(order) === "employee" ? getPosOrderSellerName(order) : "";
 }
 
 /* ── Helpers ───────────────────────────────────────────────────────────── */
@@ -903,7 +916,7 @@ function OnScreenKeyboard({
 
   const rows = layout === "ar" ? OSK_ROWS_AR : OSK_ROWS_EN;
   const keyBtn =
-    "h-12 min-w-[34px] flex-1 rounded-lg bg-white/70 dark:bg-neutral-700/60 backdrop-blur-sm border border-white/60 dark:border-white/10 shadow-sm text-base font-medium active:bg-white/90 dark:active:bg-neutral-700/90 flex items-center justify-center select-none";
+    "h-12 min-w-0 flex-1 rounded-lg bg-white/70 dark:bg-neutral-700/60 backdrop-blur-sm border border-white/60 dark:border-white/10 shadow-sm text-base font-medium active:bg-white/90 dark:active:bg-neutral-700/90 flex items-center justify-center select-none";
 
   // Prevent every tap on the keyboard from stealing focus away from the
   // field being typed into — this is what keeps the cursor/selection alive.
@@ -940,8 +953,13 @@ function OnScreenKeyboard({
   return (
     // Outer layer only centers/positions the panel — it doesn't intercept
     // clicks itself, so tapping the cart/products peeking out around the
-    // floating keyboard still works normally.
-    <div className="fixed inset-x-0 bottom-6 z-[200] flex justify-center px-2 pointer-events-none">
+    // floating keyboard still works normally. For a field of the invoice (discount, cash received)
+    // it stands over the products, so the field, the total and the pay buttons stay in sight.
+    <div
+      className={`fixed inset-x-0 bottom-3 z-[200] flex justify-center px-2 pointer-events-none sm:bottom-6 ${
+        targetEl.closest('[data-testid="pos-cart-panel"]') ? "md:pe-[22rem] xl:pe-[27rem]" : ""
+      }`}
+    >
       <div
         ref={containerRef}
         onMouseDown={holdFocus}
@@ -1164,7 +1182,7 @@ function PosReportDateFilter({
           key={preset}
           type="button"
           onClick={() => onApply(preset)}
-          className={`px-2 py-0.5 text-[10px] rounded-full border transition-colors ${dateFilter === preset ? "bg-foreground text-background border-foreground" : "border-border hover:bg-muted"}`}
+          className={`h-9 px-3 text-xs rounded-full border transition-colors sm:h-8 ${dateFilter === preset ? "bg-foreground text-background border-foreground" : "border-border hover:bg-muted"}`}
           data-testid={`button-date-filter-${preset}`}
         >
           {preset === "today"
@@ -1189,7 +1207,7 @@ function PosReportDateFilter({
         <PopoverTrigger asChild>
           <button
             type="button"
-            className={`flex items-center gap-1 px-2 py-0.5 text-[10px] rounded-full border transition-colors ${dateFilter === "custom" ? "bg-foreground text-background border-foreground" : "border-border hover:bg-muted"}`}
+            className={`flex h-9 items-center gap-1 px-3 text-xs rounded-full border transition-colors sm:h-8 ${dateFilter === "custom" ? "bg-foreground text-background border-foreground" : "border-border hover:bg-muted"}`}
             data-testid="button-date-filter-custom"
           >
             <CalendarIcon className="w-2.5 h-2.5" />
@@ -1374,34 +1392,6 @@ interface PosInvoicesColumnProps {
   productCategoryById?: Map<number, number>;
 }
 
-/** A search typed above the invoice lists (or scanned from a printed invoice), prepared once. */
-interface InvoiceQuery { text: string; digits: string }
-function parseInvoiceQuery(raw: string): InvoiceQuery | null {
-  const typed = raw.trim().replace(/^#/, "").trim();
-  if (!typed) return null;
-  return { text: normalizeText(typed), digits: /^\d+$/.test(typed) ? typed.replace(/^0+(?=\d)/, "") : "" };
-}
-/**
- * Does this invoice answer the search? A number is an invoice number (what the barcode on the
- * printed invoice holds) or a product barcode; words are looked for in the delivery customer's
- * name, the delivery city, the temporary (offline) invoice number and the names of the pieces.
- */
-function posOrderMatchesQuery(order: any, q: InvoiceQuery): boolean {
-  const items: any[] = Array.isArray(order.items) ? order.items : [];
-  const offline = String(order.offlineNumber ?? order.offline_number ?? "");
-  if (q.digits) {
-    if (String(order.id ?? "").startsWith(q.digits)) return true;
-    if (offline && offline.replace(/\D/g, "").includes(q.digits)) return true;
-    return items.some((it) => {
-      const code = String(it?.barcode ?? "").trim();
-      return !!code && (code === q.digits || (q.digits.length >= 4 && code.includes(q.digits)));
-    });
-  }
-  if (!q.text) return false;
-  const fields = [order.deliveryCustomer ?? order.delivery_customer, order.deliveryCity ?? order.delivery_city, offline, ...items.map((it) => it?.name), ...items.map((it) => it?.barcode)];
-  return fields.some((f) => !!f && normalizeText(f).includes(q.text));
-}
-
 function PosInvoicesColumn({
   ar,
   title,
@@ -1530,7 +1520,7 @@ function PosInvoicesColumn({
                   {selectedTransferIds.length > 0 && (
                     <button
                       onClick={() => onSetTransferStatus(selectedTransferIds, true)}
-                      className="flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-semibold rounded-full border border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-950/30 transition-colors"
+                      className="flex h-9 items-center gap-1.5 px-3 text-[11px] font-semibold rounded-full border border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-950/30 transition-colors"
                       data-testid={`button-mark-transferred-${testIdPrefix}`}
                     >
                       <Check className="w-3 h-3" />
@@ -1540,7 +1530,7 @@ function PosInvoicesColumn({
                   {selectedTransferIds.length > 0 && (
                     <button
                       onClick={() => onSetTransferStatus(selectedTransferIds, false)}
-                      className="flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-semibold rounded-full border border-border text-muted-foreground hover:bg-muted transition-colors"
+                      className="flex h-9 items-center gap-1.5 px-3 text-[11px] font-semibold rounded-full border border-border text-muted-foreground hover:bg-muted transition-colors"
                       data-testid={`button-unmark-transferred-${testIdPrefix}`}
                     >
                       <X className="w-3 h-3" />
@@ -1551,7 +1541,7 @@ function PosInvoicesColumn({
               )}
               <button
                 onClick={onDeleteSelected}
-                className="flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-semibold rounded-full border border-red-300 text-red-600 hover:bg-red-50 dark:border-red-800 dark:hover:bg-red-950/30 transition-colors"
+                className="flex h-9 items-center gap-1.5 px-3 text-[11px] font-semibold rounded-full border border-red-300 text-red-600 hover:bg-red-50 dark:border-red-800 dark:hover:bg-red-950/30 transition-colors"
                 data-testid={`button-delete-selected-${testIdPrefix}`}
               >
                 <Trash2 className="w-3 h-3" />
@@ -1565,7 +1555,7 @@ function PosInvoicesColumn({
             <button
               key={f}
               onClick={() => onPaymentFilterChange(f)}
-              className={`flex items-center gap-1 px-2 py-0.5 text-[10px] rounded-full border transition-colors ${paymentFilter === f ? "bg-foreground text-background border-foreground" : "border-border hover:bg-muted"}`}
+              className={`flex h-9 items-center gap-1 px-2.5 text-[11px] rounded-full border transition-colors sm:h-8 ${paymentFilter === f ? "bg-foreground text-background border-foreground" : "border-border hover:bg-muted"}`}
               data-testid={`button-payment-filter-${testIdPrefix}-${f}`}
             >
               {f === "cash" ? (
@@ -1624,7 +1614,7 @@ function PosInvoicesColumn({
               return next;
             });
           }}
-          className="flex items-center gap-2 w-full px-4 py-2 text-xs font-medium text-muted-foreground hover:bg-muted/40 border-b border-border transition-colors"
+          className="flex h-11 items-center gap-2 w-full px-3 sm:px-4 text-xs font-medium text-muted-foreground hover:bg-muted/40 border-b border-border transition-colors"
           data-testid={`button-select-all-${testIdPrefix}`}
         >
           <span
@@ -1640,7 +1630,7 @@ function PosInvoicesColumn({
           {ar ? "لا توجد فواتير" : "No transactions"}
         </div>
       ) : (
-        <div className="divide-y divide-border max-h-72 overflow-y-auto">
+        <div className="max-h-[70dvh] divide-y divide-border overflow-y-auto md:max-h-96">
           {visibleOrders.map((order: any, i: number) => {
             const date = new Date(
               order.created_at || order.createdAt || Date.now(),
@@ -1662,12 +1652,14 @@ function PosInvoicesColumn({
                 key={order.id ?? i}
                 onDoubleClick={() => onView(order)}
                 title={ar ? "دبل كلك للفتح" : "Double-click to open"}
-                className={`flex items-center gap-3 px-4 py-3 hover:bg-muted/30 transition-colors cursor-pointer ${isSelected ? "bg-muted/40" : ""}`}
+                className={`flex flex-wrap items-center gap-x-3 gap-y-2.5 px-3 py-3 hover:bg-muted/30 transition-colors cursor-pointer sm:flex-nowrap sm:px-4 ${isSelected ? "bg-muted/40" : ""}`}
                 data-testid={`row-order-${testIdPrefix}-${order.id}`}
               >
                 <button
                   onClick={() => toggleOrderSelected(order.id)}
-                  className={`w-5 h-5 rounded border-2 flex items-center justify-center shrink-0 transition-colors ${isSelected ? "bg-foreground border-foreground" : "border-border hover:border-foreground/50"}`}
+                  aria-pressed={isSelected}
+                  aria-label={ar ? "تحديد الفاتورة" : "Select invoice"}
+                  className={`relative w-5 h-5 rounded border-2 flex items-center justify-center shrink-0 transition-colors before:absolute before:-inset-3 before:content-[''] ${isSelected ? "bg-foreground border-foreground" : "border-border hover:border-foreground/50"}`}
                   data-testid={`checkbox-select-order-${testIdPrefix}-${order.id}`}
                 >
                   {isSelected && (
@@ -1687,7 +1679,7 @@ function PosInvoicesColumn({
                     <Banknote className="w-3.5 h-3.5" />
                   )}
                 </div>
-                <div className={`flex-1 min-w-0 ${isCancelled ? "opacity-70" : ""}`}>
+                <div className={`min-w-0 flex-1 ${isCancelled ? "opacity-70" : ""}`}>
                   <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
                     <span className="text-xs font-bold ltr-num">
                       #{order.id}
@@ -1777,18 +1769,18 @@ function PosInvoicesColumn({
                         .map(itemWords)
                         .join(tx("، ", ", "))}${items.length > 2 ? "..." : ""}`}
                   </p>
-                  {getPosOrderCashierName(order) && (
+                  {getPosOrderSellerName(order) && (
                     <p
                       className="text-[11px] text-muted-foreground mt-0.5 truncate"
                       data-testid={`text-cashier-${testIdPrefix}-${order.id}`}
                     >
                       {ar ? "الكاشير: " : "Cashier: "}
-                      <span className="font-semibold text-foreground/80">{getPosOrderCashierName(order)}</span>
+                      <bdi className="font-semibold text-foreground/80">{getPosOrderSellerName(order)}</bdi>
                     </p>
                   )}
                 </div>
-                <div className="flex items-center gap-2 flex-shrink-0">
-                  <div className="text-end">
+                <div className="flex w-full flex-shrink-0 items-center gap-2 sm:w-auto">
+                  <div className="me-auto ps-[5.25rem] sm:me-0 sm:ps-0 sm:text-end">
                     {getColumnDiscount(order) > 0 && !isCancelled && (
                       <p className="mx-1 text-[9px] text-muted-foreground line-through ltr-num">
                         ₪
@@ -1803,7 +1795,7 @@ function PosInvoicesColumn({
                     {method === "split" && !isCancelled && (() => {
                       const { cash, card } = getColumnSplit(order);
                       return (
-                        <p className="text-[9px] text-muted-foreground ltr-num flex items-center gap-1 justify-end mt-0.5">
+                        <p className="text-[9px] text-muted-foreground ltr-num flex items-center gap-1 sm:justify-end mt-0.5">
                           <Banknote className="w-2.5 h-2.5" /> ₪{cash.toFixed(2)}
                           <span className="mx-0.5">·</span>
                           <CreditCard className="w-2.5 h-2.5" /> ₪{card.toFixed(2)}
@@ -1816,7 +1808,7 @@ function PosInvoicesColumn({
                       e.stopPropagation();
                       reprintOrder(order);
                     }}
-                    className="w-7 h-7 rounded-full border border-border flex items-center justify-center hover:bg-muted hover:border-foreground/30 transition-colors"
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-border hover:bg-muted hover:border-foreground/30 transition-colors sm:h-8 sm:w-8"
                     title={ar ? "إعادة طباعة" : "Reprint"}
                     data-testid={`button-reprint-order-${testIdPrefix}-${order.id}`}
                   >
@@ -1827,7 +1819,7 @@ function PosInvoicesColumn({
                       e.stopPropagation();
                       onView(order);
                     }}
-                    className="w-7 h-7 rounded-full border border-border flex items-center justify-center hover:bg-muted hover:border-foreground/30 transition-colors"
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-border hover:bg-muted hover:border-foreground/30 transition-colors sm:h-8 sm:w-8"
                     data-testid={`button-view-order-${testIdPrefix}-${order.id}`}
                   >
                     <Eye className="w-3.5 h-3.5" />
@@ -1838,7 +1830,7 @@ function PosInvoicesColumn({
                         e.stopPropagation();
                         onEdit(order);
                       }}
-                      className="w-7 h-7 rounded-full border border-border flex items-center justify-center hover:bg-muted hover:border-foreground/30 transition-colors"
+                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-border hover:bg-muted hover:border-foreground/30 transition-colors sm:h-8 sm:w-8"
                       title={ar ? "تعديل" : "Edit"}
                       aria-label={ar ? "تعديل الفاتورة" : "Edit the invoice"}
                       data-testid={`button-edit-order-${testIdPrefix}-${order.id}`}
@@ -1851,7 +1843,7 @@ function PosInvoicesColumn({
                       e.stopPropagation();
                       onDelete(order);
                     }}
-                    className="w-7 h-7 rounded-full border border-red-200 text-red-600 flex items-center justify-center hover:bg-red-50 hover:border-red-300 dark:border-red-800 dark:hover:bg-red-950/30 transition-colors"
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-red-200 text-red-600 hover:bg-red-50 hover:border-red-300 dark:border-red-800 dark:hover:bg-red-950/30 transition-colors sm:h-8 sm:w-8"
                     title={ar ? "حذف" : "Delete"}
                     data-testid={`button-delete-order-${testIdPrefix}-${order.id}`}
                   >
@@ -2637,7 +2629,6 @@ export default function POS() {
       paymentMethod,
       note: order.note || "",
       sellerName: getPosOrderSellerName(order) || undefined,
-      sellerRole: getPosOrderSellerRole(order) || undefined,
     });
   };
 
@@ -2887,8 +2878,8 @@ export default function POS() {
      shrink it back down with the button whenever they want; that choice
      is remembered across visits. */
   const [posFullscreen, setPosFullscreen] = useState(() => {
-    // On a phone the till always fills the screen; the admin's menu slides in over it.
-    if (mobileOS && window.matchMedia("(max-width: 767px)").matches) return true;
+    // On a phone or a tablet the till always fills the screen; the admin's menu slides in over it.
+    if (mobileOS) return true;
     try {
       const stored = localStorage.getItem("pos_fullscreen");
       return stored === null ? true : stored === "1";
@@ -3851,10 +3842,9 @@ export default function POS() {
       )
       .join("");
     const isExchangeInvoice = isExchangeOrder(order.note);
-    const sellerHtml =
-      order.sellerRole === "employee" && order.sellerName
-        ? `<div class="cashier">الكاشير: <b>${escHtml(order.sellerName)}</b></div>`
-        : "";
+    // Whoever sold, employee or admin, in Arabic or English.
+    const cashier = (order.sellerName || "").trim();
+    const sellerHtml = cashier ? `<div class="cashier">الكاشير: <b><bdi>${escHtml(cashier)}</bdi></b></div>` : "";
     const noteHtml = order.note
       ? `<div class="${isExchangeInvoice ? "order-note exchange-note" : "order-note"}">${escHtml(order.note).replace(/\n/g, "<br>")}</div>`
       : "";
@@ -3979,9 +3969,10 @@ ${noteHtml}
     return true;
   };
 
-  /* ── The day on paper: everything, the shoes alone, or the other departments alone ── */
+  /* ── The day on paper: everything, the shoes alone, or the other departments alone. `detail`: with every
+     piece sold (the cash count of the till's bar) ── */
   const [printingDay, setPrintingDay] = useState(false);
-  const printDay = async (scope: "all" | "shoes" | "other") => {
+  const printDay = async (scope: "all" | "shoes" | "other", detail = false) => {
     if (printingDay) return;
     setPrintingDay(true);
     try {
@@ -4005,7 +3996,7 @@ ${noteHtml}
       // The browser cuts a long page itself; the till's printer gets one paper after the other.
       const inApp = !!(window as any).electronPOS?.printReceipt;
       const department = scope === "shoes" ? (ar ? "قسم الأحذية" : "Shoes") : scope === "other" ? (ar ? "باقي الأقسام" : "Other departments") : "";
-      const papers = daySummaryPapers(day, { ar, detail: false, department, ...(inApp ? {} : { linesOnPaper: Infinity }) });
+      const papers = daySummaryPapers(day, { ar, detail, department, ...(detail ? { printedBy: (currentUser?.fullName || "").trim() } : {}), ...(inApp ? {} : { linesOnPaper: Infinity }) });
       for (const html of papers) if (!(await printPage(html))) return;
     } finally {
       setPrintingDay(false);
@@ -4135,7 +4126,6 @@ ${noteHtml}
           getPosOrderSellerName(order) ||
           (currentUser?.fullName || "").trim() ||
           undefined,
-        sellerRole: getPosOrderSellerRole(order) || currentUser?.role || undefined,
       };
       soldCart.current = cart;
       setCompletedOrder(finished);
@@ -4509,13 +4499,27 @@ ${noteHtml}
 
   // A search looks through every invoice, whatever day filter is on (an invoice scanned or
   // looked up by its customer is usually not from today).
-  const invoiceSearch = useMemo(() => parseInvoiceQuery(invoiceQuery), [invoiceQuery]);
+  // What is typed above the invoice lists, or scanned from a printed invoice.
+  const invoiceSearch = invoiceQuery.trim().replace(/^#+/, "").trim();
   const filteredOrders = useMemo(() => {
-    if (invoiceSearch) return allPosOrders.filter((o: any) => posOrderMatchesQuery(o, invoiceSearch));
+    // Smart search: the invoice number first ("30" shows #30 before #300; "#30" only #30), then words in
+    // any order from the customer, city, pieces and barcodes — with Arabic spelling variants and small typos.
+    if (invoiceSearch)
+      return smartSearch(allPosOrders, invoiceQuery, (o: any) => {
+        const items: any[] = Array.isArray(o.items) ? o.items : [];
+        const offline = o.offlineNumber ?? o.offline_number;
+        return {
+          ids: [o.id, offline],
+          text: [
+            o.deliveryCustomer ?? o.delivery_customer, o.deliveryCity ?? o.delivery_city, offline,
+            ...items.flatMap((it) => [it?.name, it?.barcode, it?.size, it?.color]),
+          ],
+        };
+      });
     return allPosOrders.filter((o: any) =>
       orderMatchesPosDateFilter(o, dateFilter, todayStr, customDateRange),
     );
-  }, [allPosOrders, dateFilter, todayStr, customDateRange, invoiceSearch]);
+  }, [allPosOrders, dateFilter, todayStr, customDateRange, invoiceSearch, invoiceQuery]);
 
   // The POS month by month: cash and card taken in the shop, and the delivery orders (paid to
   // the courier) on their own, so the three add up to the month's total. Newest month first.
@@ -4744,21 +4748,89 @@ ${noteHtml}
     [returnMode, posOrders],
   );
 
-  /* The buttons of a phone's sheet (from tablets up they are in a row over the till). */
-  const plainTool = "border-border bg-card text-foreground";
-  const phoneTools = [
-    { label: posFullscreen ? (ar ? "قائمة الإدارة" : "Admin menu") : ar ? "ملء الشاشة" : "Fullscreen", icon: posFullscreen ? Menu : Maximize2, onClick: posFullscreen ? () => setAdminMenu(true) : toggleFullscreen, look: plainTool, stays: false, testId: "button-phone-menu" },
-    ...(!isEmployee
-      ? [{ label: ar ? "مرتجعات" : "Returns", icon: Undo2, onClick: () => setReturnMode(true), look: "border-orange-200 bg-orange-50 text-orange-700 dark:border-orange-800 dark:bg-orange-950/20", stays: false, testId: "button-return-mode-phone" }]
+  /* The till's buttons, once: a row on both sides of the logo from tablets up, a sheet of tiles on phones. */
+  const posTools: PosTool[] = [
+    {
+      key: "fullscreen",
+      label: mobileOS ? (ar ? "قائمة الإدارة" : "Admin menu") : posFullscreen ? (ar ? "تصغير" : "Minimize") : ar ? "ملء الشاشة" : "Fullscreen",
+      icon: mobileOS ? Menu : posFullscreen ? Minimize2 : Maximize2,
+      onClick: mobileOS ? () => setAdminMenu(true) : toggleFullscreen,
+      look: posFullscreen && !mobileOS ? "on" : "plain",
+      testId: "button-pos-fullscreen-toggle",
+      // The till app (pos-electron) reads this title: "تصغير" in it means the till is already large.
+      title: mobileOS ? undefined : posFullscreen ? "تصغير الشاشة · Exit fullscreen" : "فتح بملء الشاشة · Open fullscreen",
+    },
+    ...(!isEmployee && !mobileOS
+      ? [{
+          key: "customer",
+          label: ar ? "شاشة الزبون" : "Customer Screen",
+          icon: Monitor,
+          onClick: openCustomerDisplay,
+          look: customerScreenBlocked ? ("purpleOn" as const) : ("purple" as const),
+          testId: "button-customer-screen",
+          title: ar ? "فتح شاشة الزبون في نافذة جديدة" : "Open customer display",
+        }]
       : []),
-    { label: autoPrint ? (ar ? "طباعة تلقائية ✓" : "Auto-print ✓") : ar ? "طباعة يدوية" : "Manual print", icon: Printer, onClick: () => setAutoPrint((v) => !v), look: autoPrint ? "border-foreground bg-foreground text-background" : plainTool, stays: true, testId: "button-auto-print-phone" },
-    ...(reportsPageEnabled
-      ? [{ label: activeTab === "dashboard" ? (ar ? "نقطة البيع" : "POS") : ar ? "الإحصائيات" : "Dashboard", icon: activeTab === "dashboard" ? ShoppingCart : BarChart3, onClick: () => setActiveTab((t) => (t === "pos" ? "dashboard" : "pos")), look: plainTool, stays: false, testId: "button-toggle-dashboard-phone" }]
+    // Returns are the admin's; employees sell and do exchanges.
+    ...(!isEmployee
+      ? [{ key: "returns", label: ar ? "مرتجعات" : "Returns", icon: Undo2, onClick: () => setReturnMode(true), look: "orange" as const, testId: "button-return-mode" }]
+      : []),
+    { key: "exchange", label: ar ? "تبديل" : "Exchange", icon: ArrowLeftRight, onClick: () => setExchangeMode(true), look: "blue", testId: "button-exchange-mode" },
+    // The drawer is counted at the end of the day, by the employee or the admin: everything sold today, and the cash it should hold.
+    {
+      key: "cashcount",
+      label: ar ? "جرد الصندوق" : "Cash count",
+      icon: Banknote,
+      onClick: () => void printDay("all", true),
+      look: "green",
+      testId: "button-cash-count",
+      title: ar ? "طباعة جميع مبيعات اليوم والمبلغ المفترض وجوده في الدرج" : "Prints today's sales and the cash that should be in the drawer",
+    },
+    {
+      key: "print",
+      label: autoPrint ? (ar ? "طباعة تلقائية ✓" : "Auto-print ✓") : ar ? "طباعة يدوية" : "Manual print",
+      icon: Printer,
+      onClick: () => setAutoPrint((v) => !v),
+      look: autoPrint ? "on" : "plain",
+      stays: true,
+      testId: "button-auto-print-toggle",
+    },
+    // A phone or a tablet has its own keyboard.
+    ...(!mobileOS
+      ? [{
+          key: "keyboard",
+          label: oskEnabled ? (ar ? "لوحة مفاتيح ✓" : "Keyboard ✓") : ar ? "لوحة مفاتيح ✕" : "Keyboard off",
+          icon: Keyboard,
+          onClick: () => setOskEnabledPersist(!oskEnabled),
+          look: oskEnabled ? ("on" as const) : ("plain" as const),
+          stays: true,
+          testId: "button-osk-toggle",
+          title: ar ? "لوحة مفاتيح على الشاشة عند لمس أي حقل" : "On-screen keyboard on any field tap",
+        }]
+      : []),
+    ...(reportsPageEnabled && activeTab === "pos"
+      ? [{ key: "dashboard", label: ar ? "الإحصائيات" : "Dashboard", icon: BarChart3, onClick: () => setActiveTab("dashboard"), look: "plain" as const, testId: "button-toggle-dashboard" }]
       : []),
   ];
 
+  const posToolButton = (tool: PosTool) => (
+    <button
+      key={tool.key}
+      type="button"
+      onClick={tool.onClick}
+      title={tool.title}
+      className={`hidden h-10 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-[13px] font-semibold transition-colors active:scale-[0.98] md:flex xl:h-11 2xl:px-3.5 ${POS_TOOL_LOOK[tool.look]}`}
+      data-testid={tool.testId}
+    >
+      <tool.icon className="h-4 w-4 shrink-0" />
+      {tool.label}
+    </button>
+  );
+
   return (
     <AdminLayout fullscreen={posFullscreen} menuOpen={adminMenu} onMenuClose={() => setAdminMenu(false)}>
+      {/* Full screen: the header keeps its height and the sale takes all the rest, on any screen. */}
+      <div className={posFullscreen ? "flex h-full flex-col" : `flex flex-col ${activeTab === "pos" ? "short:-my-4 short:xl:-my-5" : ""}`}>
       {customerScreenBlocked && !isEmployee && (
         <div
           role="button"
@@ -4777,33 +4849,43 @@ ${noteHtml}
           </span>
         </div>
       )}
-      {/* ── Header on a phone: the exchange at hand, the rest one tap away ── */}
-      <div className="mb-3 flex items-center gap-2 border-b border-border pb-3 md:hidden" data-testid="pos-header-phone">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-foreground text-background shadow-sm">
-          <Receipt className="h-[18px] w-[18px]" />
-        </span>
-        <span className="me-auto min-w-0 truncate font-display text-lg font-bold leading-tight">{ar ? "نقطة البيع" : "Point of Sale"}</span>
-        <button
-          type="button"
-          onClick={() => setExchangeMode(true)}
-          className="flex h-11 shrink-0 items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 text-[13px] font-semibold text-blue-700 dark:border-blue-800 dark:bg-blue-950/20 dark:text-blue-300"
-          data-testid="button-exchange-mode-phone"
-        >
-          <ArrowLeftRight className="h-4 w-4" />
-          {ar ? "تبديل" : "Exchange"}
-        </button>
-        <button
-          type="button"
-          onClick={() => setToolsOpen(true)}
-          aria-haspopup="dialog"
-          aria-expanded={toolsOpen}
-          aria-label={ar ? "باقي الأزرار" : "More"}
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-border bg-card text-foreground"
-          data-testid="button-pos-tools"
-        >
-          <LayoutGrid className="h-5 w-5" />
-        </button>
-      </div>
+      {/* ── Header: the shop's logo in the middle, the till's buttons on both sides of it.
+             With the admin's menu open the logo is in the middle of the bar above, so only the buttons are here. ── */}
+      <h1 className="sr-only">{ar ? "نقطة البيع" : "Point of Sale"}</h1>
+      <header
+        className={`mb-3 shrink-0 ${posFullscreen ? "grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2.5 border-b border-border pb-2.5 sm:gap-4 sm:pb-3 2xl:gap-6" : "flex items-center justify-center gap-2"}`}
+        data-testid="pos-header"
+      >
+        {/* From tablets up: every button in sight, tall enough for a finger. On a phone: the exchange at hand, the rest one tap away */}
+        <div className={posFullscreen ? "flex min-w-0 flex-wrap items-center gap-2" : "contents"}>
+          {(posFullscreen ? posTools.slice(0, Math.ceil(posTools.length / 2)) : posTools).map(posToolButton)}
+          <button
+            type="button"
+            onClick={() => setExchangeMode(true)}
+            className={`flex h-11 items-center justify-center gap-1.5 rounded-xl border px-3 text-[13px] font-semibold md:hidden ${posFullscreen ? "" : "flex-1"} ${POS_TOOL_LOOK.blue}`}
+            data-testid="button-exchange-mode-phone"
+          >
+            <ArrowLeftRight className="h-4 w-4" />
+            {ar ? "تبديل" : "Exchange"}
+          </button>
+        </div>
+        {posFullscreen && <LucerneLockup className="text-[1.45rem] sm:text-[1.8rem] xl:text-[2rem] 2xl:text-[2.3rem]" />}
+        <div className={posFullscreen ? "flex min-w-0 flex-wrap items-center justify-end gap-2" : "contents"}>
+          {posFullscreen && posTools.slice(Math.ceil(posTools.length / 2)).map(posToolButton)}
+          <button
+            type="button"
+            onClick={() => setToolsOpen(true)}
+            aria-haspopup="dialog"
+            aria-expanded={toolsOpen}
+            aria-label={ar ? "باقي الأزرار" : "More"}
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-border bg-card text-foreground md:hidden"
+            data-testid="button-pos-tools"
+          >
+            <LayoutGrid className="h-5 w-5" />
+          </button>
+        </div>
+      </header>
+
       {toolsOpen && (
         <div className="fixed inset-0 z-50 flex items-end bg-black/50 md:hidden" onClick={() => setToolsOpen(false)}>
           <div
@@ -4815,16 +4897,17 @@ ${noteHtml}
             data-testid="sheet-pos-tools"
           >
             <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-border" />
-            <div className={`grid gap-2.5 ${isEmployee ? "grid-cols-2" : "grid-cols-4"}`}>
-              {phoneTools.map((tool) => (
+            <div className="grid grid-cols-3 gap-2.5">
+              {posTools.map((tool) => (
                 <button
-                  key={tool.testId}
+                  key={tool.key}
                   type="button"
                   onClick={() => {
                     tool.onClick();
                     if (!tool.stays) setToolsOpen(false);
                   }}
-                  className={`flex h-[5.25rem] flex-col items-center justify-center gap-2 rounded-2xl border px-1 text-center text-[12.5px] font-semibold leading-tight ${tool.look}`}
+                  title={tool.title}
+                  className={`flex h-[5.25rem] flex-col items-center justify-center gap-2 rounded-2xl border px-1.5 text-center text-[12.5px] font-semibold leading-tight ${POS_TOOL_LOOK[tool.look]}`}
                   data-testid={tool.testId}
                 >
                   <tool.icon className="h-5 w-5" />
@@ -4835,139 +4918,6 @@ ${noteHtml}
           </div>
         </div>
       )}
-      {/* ── Header ─────────────────────────────────────────────────── */}
-      <div className="hidden md:flex items-center justify-between mb-5 flex-wrap gap-3 pb-4 border-b border-border">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-foreground text-background flex items-center justify-center shadow-sm">
-            <Receipt className="w-4.5 h-4.5" />
-          </div>
-          <div>
-            <h1 className="text-lg font-display font-bold leading-tight">
-              {ar ? "نقطة البيع" : "Point of Sale"}
-            </h1>
-            <p className="text-[11px] text-muted-foreground leading-none mt-0.5">
-              {ar ? "إدارة المبيعات والفواتير" : "Manage sales & invoices"}
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <button
-            onClick={toggleFullscreen}
-            className={`flex items-center gap-1.5 text-xs px-3 py-2 rounded-lg border transition-colors font-medium ${
-              posFullscreen
-                ? "bg-foreground text-background border-foreground shadow-sm"
-                : "border-border text-muted-foreground hover:bg-muted"
-            }`}
-            data-testid="button-pos-fullscreen-toggle"
-            title={
-              posFullscreen
-                ? ar
-                  ? "تصغير الشاشة"
-                  : "Exit fullscreen"
-                : ar
-                  ? "فتح بملء الشاشة"
-                  : "Open fullscreen"
-            }
-          >
-            {posFullscreen ? (
-              <>
-                <Minimize2 className="w-3.5 h-3.5" />
-                {ar ? "تصغير" : "Minimize"}
-              </>
-            ) : (
-              <>
-                <Maximize2 className="w-3.5 h-3.5" />
-                {ar ? "ملء الشاشة" : "Fullscreen"}
-              </>
-            )}
-          </button>
-          {/* Customer display and returns are admin-only; employees can
-              still sell and do exchanges. */}
-          {!isEmployee && (
-          <button
-            onClick={openCustomerDisplay}
-            className={`flex items-center gap-1.5 text-xs px-3 py-2 rounded-lg border font-medium transition-colors ${
-              customerScreenBlocked
-                ? "border-purple-400 bg-purple-100 text-purple-800 animate-pulse dark:bg-purple-950/50 dark:border-purple-600"
-                : "border-purple-200 bg-purple-50 text-purple-700 hover:bg-purple-100 dark:bg-purple-950/20 dark:border-purple-800 dark:hover:bg-purple-950/40"
-            }`}
-            data-testid="button-customer-screen"
-            title={ar ? "فتح شاشة الزبون في نافذة جديدة" : "Open customer display"}
-          >
-            <Monitor className="w-3.5 h-3.5" />
-            {ar ? "شاشة الزبون" : "Customer Screen"}
-          </button>
-          )}
-          {!isEmployee && (
-          <button
-            onClick={() => setReturnMode(true)}
-            className="flex items-center gap-1.5 text-xs px-3 py-2 rounded-lg border border-orange-200 bg-orange-50 text-orange-600 hover:bg-orange-100 dark:bg-orange-950/20 dark:border-orange-800 dark:hover:bg-orange-950/40 transition-colors font-medium"
-            data-testid="button-return-mode"
-          >
-            <Undo2 className="w-3.5 h-3.5" />
-            {ar ? "مرتجعات" : "Returns"}
-          </button>
-          )}
-          <button
-            onClick={() => setExchangeMode(true)}
-            className="flex items-center gap-1.5 text-xs px-3 py-2 rounded-lg border border-blue-200 bg-blue-50 text-blue-600 hover:bg-blue-100 dark:bg-blue-950/20 dark:border-blue-800 dark:hover:bg-blue-950/40 transition-colors font-medium"
-            data-testid="button-exchange-mode"
-          >
-            <ArrowLeftRight className="w-3.5 h-3.5" />
-            {ar ? "تبديل" : "Exchange"}
-          </button>
-          <button
-            onClick={() => setAutoPrint((v) => !v)}
-            className={`flex items-center gap-1.5 text-xs px-3 py-2 rounded-lg border transition-colors font-medium ${autoPrint ? "bg-foreground text-background border-foreground shadow-sm" : "border-border text-muted-foreground hover:bg-muted"}`}
-            data-testid="button-auto-print-toggle"
-          >
-            <Printer className="w-3.5 h-3.5" />
-            {ar
-              ? autoPrint
-                ? "طباعة تلقائية ✓"
-                : "طباعة يدوية"
-              : autoPrint
-                ? "Auto-print ✓"
-                : "Manual print"}
-          </button>
-          <button
-            onClick={() => setOskEnabledPersist(!oskEnabled)}
-            className={`flex items-center gap-1.5 text-xs px-3 py-2 rounded-lg border transition-colors font-medium ${oskEnabled ? "bg-foreground text-background border-foreground shadow-sm" : "border-border text-muted-foreground hover:bg-muted"}`}
-            data-testid="button-osk-toggle"
-            title={ar ? "لوحة مفاتيح على الشاشة عند لمس أي حقل" : "On-screen keyboard on any field tap"}
-          >
-            <Keyboard className="w-3.5 h-3.5" />
-            {ar
-              ? oskEnabled
-                ? "لوحة مفاتيح ✓"
-                : "لوحة مفاتيح ✕"
-              : oskEnabled
-                ? "Keyboard ✓"
-                : "Keyboard off"}
-          </button>
-          {reportsPageEnabled && (
-            <button
-              onClick={() =>
-                setActiveTab((t) => (t === "pos" ? "dashboard" : "pos"))
-              }
-              className={`flex items-center gap-1.5 text-xs px-3 py-2 rounded-lg border transition-colors font-medium ${activeTab === "dashboard" ? "bg-foreground text-background border-foreground shadow-sm" : "border-border text-muted-foreground hover:bg-muted"}`}
-              data-testid="button-toggle-dashboard"
-            >
-              {activeTab === "dashboard" ? (
-                <>
-                  <ShoppingCart className="w-3.5 h-3.5" />
-                  {ar ? "← نقطة البيع" : "← POS"}
-                </>
-              ) : (
-                <>
-                  <BarChart3 className="w-3.5 h-3.5" />
-                  {ar ? "الإحصائيات" : "Dashboard"}
-                </>
-              )}
-            </button>
-          )}
-        </div>
-      </div>
 
       {/* Offline mode lives on the POS page only: connection banner + saved-sales panel */}
       <ConnectionBanner />
@@ -5079,13 +5029,13 @@ ${noteHtml}
             ].map((stat, i) => (
               <div
                 key={i}
-                className={`${stat.bg} border ${stat.border} p-4 rounded-xl`}
+                className={`${stat.bg} border ${stat.border} min-w-0 p-3.5 rounded-xl last:col-span-2 sm:p-4 sm:last:col-span-1`}
               >
                 <div className={`mb-2 ${stat.color}`}>{stat.icon}</div>
                 <p className="text-xs text-muted-foreground font-medium">
                   {stat.label}
                 </p>
-                <p className={`text-2xl font-bold mt-1 ${stat.color}`}>
+                <p className={`mt-1 break-words text-xl font-bold ltr-num sm:text-2xl ${stat.color}`}>
                   {stat.value}
                 </p>
               </div>
@@ -5104,7 +5054,7 @@ ${noteHtml}
                   <button
                     key={v}
                     onClick={() => setChartView(v)}
-                    className={`px-3 py-1 text-xs rounded-full border transition-colors ${chartView === v ? "bg-foreground text-background border-foreground" : "border-border hover:bg-muted"}`}
+                    className={`h-9 px-4 text-xs rounded-full border transition-colors sm:h-8 ${chartView === v ? "bg-foreground text-background border-foreground" : "border-border hover:bg-muted"}`}
                   >
                     {v === "today"
                       ? ar
@@ -5207,8 +5157,8 @@ ${noteHtml}
                   </button>
                 </div>
               </div>
-              {monthsOpen && <div className="overflow-x-auto">
-                <table className="w-full text-sm">
+              {monthsOpen && <div className="overflow-x-auto max-md:px-4">
+                <table className="phone-cards w-full text-sm">
                   <thead>
                     <tr className="border-b border-border text-xs text-muted-foreground">
                       <th className="text-start font-medium py-2 px-4">{ar ? "الشهر" : "Month"}</th>
@@ -5233,9 +5183,9 @@ ${noteHtml}
                         <td className="py-2.5 px-4 font-semibold whitespace-nowrap">
                           {new Date(`${m.month}-01T00:00:00`).toLocaleDateString(ar ? "ar-u-nu-latn" : "en", { month: "long", year: "numeric" })}
                         </td>
-                        <td className="py-2.5 px-4 text-end whitespace-nowrap"><span className="ltr-num">₪{m.cash.toFixed(2)}</span></td>
-                        <td className="py-2.5 px-4 text-end whitespace-nowrap"><span className="ltr-num">₪{m.card.toFixed(2)}</span></td>
-                        <td className="py-2.5 px-4 text-end whitespace-nowrap">
+                        <td data-label={ar ? "نقدي" : "Cash"} className="py-2.5 px-4 text-end whitespace-nowrap"><span className="ltr-num">₪{m.cash.toFixed(2)}</span></td>
+                        <td data-label={ar ? "بطاقة" : "Card"} className="py-2.5 px-4 text-end whitespace-nowrap"><span className="ltr-num">₪{m.card.toFixed(2)}</span></td>
+                        <td data-label={ar ? "طلبات التوصيل" : "Delivery orders"} className="py-2.5 px-4 text-end whitespace-nowrap">
                           <span className="ltr-num">₪{m.delivery.toFixed(2)}</span>
                           <span className="ms-2 text-xs text-muted-foreground">
                             {m.deliveryOrders} {ar ? "طلب" : m.deliveryOrders === 1 ? "order" : "orders"}
@@ -5246,8 +5196,8 @@ ${noteHtml}
                             </span>
                           )}
                         </td>
-                        <td className="py-2.5 px-4 text-end font-bold whitespace-nowrap"><span className="ltr-num">₪{m.total.toFixed(2)}</span></td>
-                        <td className="py-2.5 px-4 text-end whitespace-nowrap font-bold text-emerald-700 dark:text-emerald-300" data-testid={`text-pos-month-profit-${m.month}`}>
+                        <td data-label={ar ? "الإجمالي" : "Total"} className="py-2.5 px-4 text-end font-bold whitespace-nowrap"><span className="ltr-num">₪{m.total.toFixed(2)}</span></td>
+                        <td data-label={ar ? "الربح" : "Profit"} className="py-2.5 px-4 text-end whitespace-nowrap font-bold text-emerald-700 dark:text-emerald-300" data-testid={`text-pos-month-profit-${m.month}`}>
                           <span className="ltr-num">{posProfit ? `₪${((posMonthlyProfit ?? {})[m.month] ?? 0).toFixed(2)}` : "…"}</span>
                         </td>
                       </tr>
@@ -5406,11 +5356,12 @@ ${noteHtml}
 
       {/* ── POS TAB ────────────────────────────────────────────────── */}
       {activeTab === "pos" && (
-        <div className={`flex min-h-[calc(26rem-var(--held))] gap-4 ${posFullscreen ? "h-[calc(100dvh-6.75rem-var(--held))] sm:h-[calc(100dvh-7.75rem-var(--held))]" : "h-[calc(100dvh-10.5rem-var(--held))]"} md:h-[calc(100vh-160px-var(--held))] md:min-h-[calc(600px-var(--held))] ${heldInvoices.length > 0 ? "[--held:5.5rem]" : "[--held:0px]"}`}>
+        <>
+        <div className={`flex min-h-[calc(26rem-var(--held))] gap-3 md:min-h-[calc(30rem-var(--held))] xl:gap-4 ${posFullscreen ? "flex-1" : "h-[calc(100dvh-var(--admin-bar)-6.5rem-var(--held))] xl:h-[calc(100dvh-var(--admin-bar)-7.5rem-var(--held))] short:h-[calc(100dvh-var(--admin-bar)-4.5rem-var(--held))] short:md:min-h-[calc(26rem-var(--held))] short:xl:h-[calc(100dvh-var(--admin-bar)-5rem-var(--held))]"} ${heldInvoices.length > 0 ? "[--held:5.5rem] short:[--held:4.625rem]" : "[--held:0px]"}`}>
           {/* ── LEFT: Products ──────────────────────────────────────── */}
-          <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+          <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
             {/* Search + Barcode */}
-            <div className="flex gap-2 mb-3">
+            <div className="mb-2.5 flex shrink-0 gap-2 md:mb-3">
               {/* A phone or a tablet scans with its camera */}
               {mobileOS && (
                 <ScanButton
@@ -5423,7 +5374,7 @@ ${noteHtml}
 
               )}
               {/* Barcode input (on a phone the one search field finds barcodes too) */}
-              <div className="hidden md:flex items-stretch rounded-xl border-2 border-border bg-muted/30 overflow-hidden focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20 focus-within:bg-background transition-all shadow-sm w-48 flex-shrink-0">
+              <div className="hidden md:flex items-stretch rounded-xl border-2 border-border bg-muted/30 overflow-hidden focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20 focus-within:bg-background transition-all shadow-sm w-40 lg:w-48 flex-shrink-0">
                 <span className="flex items-center ps-3.5 text-muted-foreground">
                   <Barcode className="w-5 h-5" />
                 </span>
@@ -5447,7 +5398,7 @@ ${noteHtml}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder={mobileOS ? (ar ? "الاسم، رقم المنتج أو الباركود..." : "Name, product no. or barcode...") : ar ? "ابحث بالاسم أو رقم المنتج..." : "Search by name or product no..."}
                   enterKeyHint="search"
-                  className="bg-transparent px-2 py-3.5 text-base outline-none w-full placeholder:text-muted-foreground/60"
+                  className="min-w-0 bg-transparent px-2 py-3 text-base outline-none w-full placeholder:text-muted-foreground/60 md:py-3.5"
                   data-testid="input-search-pos"
                 />
                 {search && (
@@ -5467,7 +5418,7 @@ ${noteHtml}
                 it never has to fight the row's own horizontal scrolling for
                 position — it just always shows up in the same easy spot. */}
             <div
-              className="flex gap-2 mb-3 overflow-x-auto pb-1 pt-0.5 md:pt-0"
+              className="mb-2.5 flex shrink-0 gap-1.5 overflow-x-auto pb-1 pt-0.5 sm:gap-2 md:mb-3 md:pt-0 short:md:mb-2"
               style={{ scrollbarWidth: "none" }}
             >
               <button
@@ -5476,7 +5427,7 @@ ${noteHtml}
                   setSubcategoryFilter("all");
                   setOpenSubcategoryFor(null);
                 }}
-                className={`flex-shrink-0 px-5 py-3 rounded-full text-sm font-semibold transition-all duration-200 border-2 ${categoryFilter === "all" ? "bg-foreground text-background border-foreground shadow-md scale-105" : "bg-background border-border text-muted-foreground hover:border-foreground/40 hover:text-foreground"}`}
+                className={`flex-shrink-0 px-4 py-2 rounded-full text-[13px] sm:text-sm font-semibold transition-all duration-200 border-2 md:px-5 md:py-3 short:md:py-2 ${categoryFilter === "all" ? "bg-foreground text-background border-foreground shadow-md" : "bg-background border-border text-muted-foreground hover:border-foreground/40 hover:text-foreground"}`}
                 data-testid="button-cat-all"
               >
                 {ar ? "الكل" : "All"}
@@ -5515,7 +5466,7 @@ ${noteHtml}
                         setOpenSubcategoryFor(cat.id);
                       }
                     }}
-                    className={`group relative flex-shrink-0 flex items-center gap-1.5 px-5 py-3 rounded-full text-sm font-semibold transition-all duration-200 border-2 ${isActive ? "bg-foreground text-background border-foreground shadow-md scale-105" : "bg-background border-border text-muted-foreground hover:border-foreground/40 hover:text-foreground"}`}
+                    className={`group relative flex-shrink-0 flex items-center gap-1.5 px-4 py-2 rounded-full text-[13px] sm:text-sm font-semibold transition-all duration-200 border-2 md:px-5 md:py-3 short:md:py-2 ${isActive ? "bg-foreground text-background border-foreground shadow-md" : "bg-background border-border text-muted-foreground hover:border-foreground/40 hover:text-foreground"}`}
                     data-testid={`button-cat-${cat.id}`}
                     title={
                       catSubs.length > 0
@@ -5621,7 +5572,7 @@ ${noteHtml}
             })()}
 
             {/* Product grid */}
-            <div className="flex-1 overflow-y-auto">
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
               {filteredProducts.length === 0 ? (
                 <div className="flex flex-col items-center justify-center h-full text-muted-foreground">
                   <div className="w-16 h-16 rounded-2xl bg-muted flex items-center justify-center mb-4">
@@ -5635,7 +5586,7 @@ ${noteHtml}
                   </p>
                 </div>
               ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+                <div className="grid grid-cols-3 gap-2 pb-1 sm:gap-3 md:grid-cols-[repeat(auto-fill,minmax(clamp(7.5rem,12.5vw,13rem),1fr))]">
                   {filteredProducts.map((product, productIdx) => (
                     <PosProductCard
                       key={product.id}
@@ -5669,11 +5620,11 @@ ${noteHtml}
 
           {/* ── RIGHT: Cart (on a phone it opens over the products) ──────── */}
           <div
-            className={`flex-col overflow-hidden border-border bg-card md:static md:z-auto md:flex md:w-80 md:rounded-2xl md:border md:shadow-sm xl:w-96 ${phoneSide === "invoice" ? "fixed inset-0 z-40 flex pb-[env(safe-area-inset-bottom)] md:pb-0" : "hidden"}`}
+            className={`shrink-0 flex-col overflow-hidden border-border bg-card [@media(max-height:520px)]:overflow-y-auto md:static md:z-auto md:flex md:w-80 md:rounded-2xl md:border md:shadow-sm xl:w-96 ${phoneSide === "invoice" ? "fixed inset-0 z-40 flex pb-[env(safe-area-inset-bottom)] md:pb-0" : "hidden"}`}
             data-testid="pos-cart-panel"
           >
             {/* Cart header */}
-            <div className="flex items-center justify-between gap-2 border-b border-border bg-black px-3 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))] text-white md:px-4 md:py-3.5">
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-black px-3 pb-3 pt-[calc(0.75rem+env(safe-area-inset-top))] text-white md:px-4 md:py-3.5 short:md:py-2">
               <div className="flex min-w-0 items-center gap-2.5">
                 <button
                   type="button"
@@ -5728,12 +5679,12 @@ ${noteHtml}
             </div>
 
             {/* Cart items */}
-            <div className="flex-1 overflow-y-auto">
+            <div className="min-h-[7.5rem] flex-1 basis-0 overflow-y-auto overscroll-contain [@media(max-height:520px)]:flex-none [@media(max-height:520px)]:overflow-visible">
               {cart.length === 0 ? (
-                <div className="flex flex-col items-center justify-center h-full text-muted-foreground py-12 px-6">
-                  <div className="w-16 h-16 rounded-2xl bg-muted/60 flex items-center justify-center mb-4">
-                    <ShoppingCart className="w-7 h-7 opacity-30" />
-                  </div>
+                <div className="flex flex-col items-center justify-center h-full text-muted-foreground py-8 px-6">
+                  <span className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-muted/60">
+                    <ShoppingCart className="h-7 w-7 opacity-30" />
+                  </span>
                   <p className="text-sm font-semibold">
                     {ar ? "الفاتورة فارغة" : "Cart is empty"}
                   </p>
@@ -5779,14 +5730,14 @@ ${noteHtml}
                     return (
                       <div
                         key={idx}
-                        className="flex gap-3 p-3.5 items-start hover:bg-muted/20 transition-colors"
+                        className="flex gap-3 p-3.5 items-start hover:bg-muted/20 transition-colors short:p-2.5"
                       >
                         <button
                           onClick={() => setCartImageView({
                             src: getProductImage(item.product, item.color),
                             name: pName(item.product),
                           })}
-                          className="w-14 h-16 bg-muted overflow-hidden flex-shrink-0 rounded-xl relative group cursor-zoom-in"
+                          className="w-14 h-16 bg-muted overflow-hidden flex-shrink-0 rounded-xl relative group cursor-zoom-in short:h-14 short:w-12"
                         >
                           <img
                             src={getProductImage(item.product, item.color)}
@@ -5942,32 +5893,34 @@ ${noteHtml}
                               ₪{(item.unitPrice * item.quantity).toFixed(2)}
                             </span>
                           </p>
-                          <div className="flex items-center gap-1.5 mt-2.5">
+                          <div className="mt-2.5 flex flex-wrap items-center gap-1.5 short:mt-1.5">
                             <button
                               onClick={() => updateQty(idx, -1)}
-                              className="w-10 h-10 flex items-center justify-center border-2 border-border hover:bg-muted rounded-xl transition-colors active:scale-95"
+                              className="flex h-10 w-10 shrink-0 items-center justify-center border-2 border-border hover:bg-muted rounded-xl transition-colors active:scale-95 short:h-9 short:w-9"
+                              aria-label={ar ? "أقل" : "Less"}
                             >
                               <Minus className="w-4 h-4" />
                             </button>
-                            <span className="w-9 text-center text-sm font-bold">
+                            <span className="w-8 shrink-0 text-center text-sm font-bold">
                               {item.quantity}
                             </span>
                             <button
                               onClick={() => updateQty(idx, 1)}
                               disabled={availMore <= 0}
-                              className={`w-10 h-10 flex items-center justify-center border-2 rounded-xl transition-colors active:scale-95 ${availMore <= 0 ? "opacity-30 cursor-not-allowed border-border" : "border-border hover:bg-muted"}`}
+                              aria-label={ar ? "أكثر" : "More"}
+                              className={`h-10 w-10 shrink-0 flex items-center justify-center border-2 rounded-xl transition-colors active:scale-95 short:h-9 short:w-9 ${availMore <= 0 ? "opacity-30 cursor-not-allowed border-border" : "border-border hover:bg-muted"}`}
                             >
                               <Plus className="w-4 h-4" />
                             </button>
                             <button
                               onClick={() => updateQty(idx, 5)}
                               disabled={availMore <= 0}
-                              className={`px-3 h-10 flex items-center border-2 rounded-xl text-xs font-semibold text-muted-foreground transition-colors active:scale-95 ${availMore <= 0 ? "opacity-30 cursor-not-allowed border-border" : "border-border hover:bg-muted"}`}
+                              className={`h-10 shrink-0 px-2.5 flex items-center border-2 rounded-xl text-xs font-semibold text-muted-foreground transition-colors active:scale-95 short:h-9 ${availMore <= 0 ? "opacity-30 cursor-not-allowed border-border" : "border-border hover:bg-muted"}`}
                             >
                               +5
                             </button>
                             {availMore === 0 && (
-                              <span className="text-[10px] text-orange-500 font-semibold ms-1">
+                              <span className="whitespace-nowrap text-[10px] font-semibold text-orange-500">
                                 {ar ? "الحد الأقصى" : "Max"}
                               </span>
                             )}
@@ -5975,7 +5928,8 @@ ${noteHtml}
                         </div>
                         <button
                           onClick={() => removeItem(idx)}
-                          className="w-10 h-10 flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/5 rounded-xl transition-colors flex-shrink-0 border-2 border-transparent hover:border-destructive/20 active:scale-95"
+                          aria-label={ar ? "حذف من الفاتورة" : "Remove"}
+                          className="-me-1.5 -mt-1 w-10 h-10 flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/5 rounded-xl transition-colors flex-shrink-0 border-2 border-transparent hover:border-destructive/20 active:scale-95"
                         >
                           <X className="w-3.5 h-3.5" />
                         </button>
@@ -5989,12 +5943,14 @@ ${noteHtml}
 
             {/* Discount + Note + Totals + Checkout */}
             {cart.length > 0 && (
-              <div className="border-t border-border p-4 space-y-3 bg-muted/5">
-                {/* Note + Discount toggles row */}
-                <div className="flex gap-2">
+              <>
+              {/* On a low screen this part scrolls; the pay buttons under it stay in sight. */}
+              <div className="min-h-[5.5rem] shrink space-y-3 overflow-y-auto overscroll-contain border-t border-border bg-muted/5 p-3 md:px-4 short:space-y-2 short:py-2 [@media(max-height:520px)]:flex-none [@media(max-height:520px)]:overflow-visible" data-testid="pos-invoice-details">
+                {/* Note + Discount toggles row (on a low screen it makes way for the payment) */}
+                <div className={`flex gap-2 ${paymentMethod ? "short:hidden" : ""}`}>
                   <button
                     onClick={() => setShowNote((v) => !v)}
-                    className={`flex-1 flex items-center justify-center gap-2 text-sm font-semibold h-11 rounded-xl border-2 transition-colors active:scale-95 ${showNote ? "bg-foreground text-background border-foreground" : "border-border text-muted-foreground hover:border-foreground/40 hover:text-foreground"}`}
+                    className={`flex-1 flex items-center justify-center gap-2 text-sm font-semibold h-11 rounded-xl border-2 transition-colors active:scale-95 short:h-9 short:text-[13px] ${showNote ? "bg-foreground text-background border-foreground" : "border-border text-muted-foreground hover:border-foreground/40 hover:text-foreground"}`}
                   >
                     <span className="text-base leading-none">📝</span>
                     {ar ? "ملاحظة" : "Note"}
@@ -6009,7 +5965,7 @@ ${noteHtml}
                     }}
                     aria-pressed={isDelivery}
                     title={ar ? "بيع عن طريق الصفحة مع توصيل" : "Sold through the page, sent by delivery"}
-                    className={`flex-1 flex items-center justify-center gap-2 text-sm font-semibold h-11 rounded-xl border-2 transition-colors active:scale-95 ${isDelivery ? "bg-foreground text-background border-foreground" : "border-border text-muted-foreground hover:border-foreground/40"}`}
+                    className={`flex-1 flex items-center justify-center gap-2 text-sm font-semibold h-11 rounded-xl border-2 transition-colors active:scale-95 short:h-9 short:text-[13px] ${isDelivery ? "bg-foreground text-background border-foreground" : "border-border text-muted-foreground hover:border-foreground/40"}`}
                     data-testid="button-sale-delivery"
                   >
                     <Truck className="w-4 h-4" />
@@ -6020,7 +5976,7 @@ ${noteHtml}
                   {!isEmployee && (
                   <button
                     onClick={() => setShowDiscount((v) => !v)}
-                    className={`flex-1 flex items-center justify-center gap-2 text-sm font-semibold h-11 rounded-xl border-2 transition-colors active:scale-95 ${showDiscount ? "bg-foreground text-background border-foreground" : "border-border text-muted-foreground hover:border-foreground/40 hover:text-foreground"}`}
+                    className={`flex-1 flex items-center justify-center gap-2 text-sm font-semibold h-11 rounded-xl border-2 transition-colors active:scale-95 short:h-9 short:text-[13px] ${showDiscount ? "bg-foreground text-background border-foreground" : "border-border text-muted-foreground hover:border-foreground/40 hover:text-foreground"}`}
                     data-testid="button-discount-type"
                   >
                     <Tag className="w-4 h-4" />
@@ -6036,7 +5992,7 @@ ${noteHtml}
                     value={note}
                     onChange={(e) => setNote(e.target.value)}
                     placeholder={ar ? "مثال: هدية، استبدال..." : "e.g. gift, exchange..."}
-                    className="w-full text-sm border-2 border-border bg-background rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all"
+                    className={`w-full text-sm border-2 border-border bg-background rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all short:py-2 ${paymentMethod ? "short:hidden" : ""}`}
                     data-testid="input-sale-note"
                     autoFocus
                   />
@@ -6044,12 +6000,12 @@ ${noteHtml}
 
                 {/* Discount expanded (never editable by employees) */}
                 {showDiscount && !isEmployee && (
-                  <div className="flex gap-2 items-center">
+                  <div className={`flex gap-2 items-center ${paymentMethod ? "short:hidden" : ""}`}>
                     <Input
                       value={discountValue}
                       onChange={(e) => setDiscountValue(typedAmount(e.target.value))}
                       placeholder="0"
-                      className="h-12 text-base flex-1 rounded-xl border-2"
+                      className="h-12 min-w-0 flex-1 rounded-xl border-2 text-base short:h-10"
                       type="text"
                       inputMode="decimal"
                       data-testid="input-discount"
@@ -6077,8 +6033,8 @@ ${noteHtml}
                 )}
 
                 {/* Totals */}
-                <div className="rounded-xl bg-muted/40 border border-border p-3 space-y-1.5">
-                  <div className="flex justify-between text-xs text-foreground">
+                <div className="rounded-xl bg-muted/40 border border-border p-3 space-y-1.5 short:space-y-0.5 short:px-3 short:py-1.5">
+                  <div className={`flex justify-between text-xs text-foreground ${discountAmount > 0 ? "" : "short:hidden"}`}>
                     <span>{ar ? "المجموع الفرعي" : "Subtotal"}</span>
                     <span className="ltr-num">₪{cartSubtotal.toFixed(2)}</span>
                   </div>
@@ -6088,7 +6044,7 @@ ${noteHtml}
                       <span className="ltr-num">-₪{discountAmount.toFixed(2)}</span>
                     </div>
                   )}
-                  <div className="flex justify-between font-bold text-lg pt-1.5 border-t border-border/60 mt-1.5">
+                  <div className={`flex justify-between font-bold text-lg border-t border-border/60 pt-1.5 ${discountAmount > 0 ? "short:pt-0.5" : "short:border-0 short:pt-0"}`}>
                     <span>{ar ? "الإجمالي" : "Total"}</span>
                     <span className="text-primary ltr-num">
                       ₪{cartTotal.toFixed(2)}
@@ -6098,8 +6054,8 @@ ${noteHtml}
 
                 {/* Cash input */}
                 {paymentMethod === "cash" && (
-                  <div className="space-y-3 rounded-xl border-2 border-border p-3 bg-background">
-                    <label className="text-sm font-semibold text-muted-foreground uppercase tracking-wider">
+                  <div className="space-y-3 rounded-xl border-2 border-border p-3 bg-background short:space-y-2 short:border-0 short:p-0">
+                    <label className="text-sm font-semibold text-muted-foreground uppercase tracking-wider short:hidden">
                       {ar ? "المبلغ المستلم" : "Cash Received"}
                     </label>
                     <div className="grid grid-cols-4 gap-2">
@@ -6114,7 +6070,7 @@ ${noteHtml}
                               );
                             })
                           }
-                          className="h-12 text-sm font-bold border-2 rounded-xl transition-colors active:scale-95 border-border hover:bg-muted"
+                          className="h-12 text-sm font-bold border-2 rounded-xl transition-colors active:scale-95 border-border hover:bg-muted short:h-10"
                         >
                           <span className="ltr-num">₪{v}</span>
                         </button>
@@ -6132,31 +6088,10 @@ ${noteHtml}
                       autoFocus
                       min="0"
                       placeholder={ar ? "أدخل المبلغ..." : "Enter amount..."}
+                      aria-label={ar ? "المبلغ المستلم" : "Cash received"}
                       className="h-13 text-lg font-mono rounded-xl border-2"
                       data-testid="input-cash-received"
                     />
-                    {cashAmt > 0 && cashAmt < cartTotal && (
-                      <div className="flex justify-between items-center bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 px-3 py-2.5 rounded-lg">
-                        <span className="text-xs font-semibold text-red-700 dark:text-red-300">
-                          {ar ? "المبلغ غير كافٍ" : "Insufficient"}
-                        </span>
-                        <span className="text-sm font-bold text-red-600 dark:text-red-400 ltr-num">
-                          {ar
-                            ? `ينقص ₪${(cartTotal - cashAmt).toFixed(2)}`
-                            : `-₪${(cartTotal - cashAmt).toFixed(2)}`}
-                        </span>
-                      </div>
-                    )}
-                    {cashAmt >= cartTotal && cashAmt > 0 && (
-                      <div className="flex justify-between items-center bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-800 px-3 py-2.5 rounded-lg">
-                        <span className="text-xs font-semibold text-green-700 dark:text-green-300">
-                          {ar ? "الباقي للزبون" : "Change"}
-                        </span>
-                        <span className="text-lg font-bold text-green-600 dark:text-green-400 ltr-num">
-                          ₪{changeAmount.toFixed(2)}
-                        </span>
-                      </div>
-                    )}
                   </div>
                 )}
 
@@ -6219,9 +6154,12 @@ ${noteHtml}
                   </div>
                 )}
 
-                {/* Payment buttons */}
+              </div>
+
+              {/* Payment buttons: always in sight */}
+              <div className="shrink-0 border-t border-border bg-card p-3 md:px-4 short:py-2.5" data-testid="pos-pay">
                 {isDelivery ? (
-                  <div className="space-y-2 pt-1">
+                  <div className="space-y-2">
                     <button
                       onClick={() => void completeSale()}
                       disabled={completing}
@@ -6236,14 +6174,13 @@ ${noteHtml}
                     </p>
                   </div>
                 ) : paymentMethod === null ? (
-                  <div className="space-y-2 pt-1">
-                    <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-2 gap-2 short:grid-cols-3">
                       <button
                         onClick={() => {
                           setPaymentMethod("cash");
                           setTimeout(() => cashRef.current?.focus(), 100);
                         }}
-                        className="flex items-center justify-center gap-2 h-16 bg-foreground text-background hover:bg-foreground/90 transition-all font-bold text-base rounded-2xl shadow-sm active:scale-95"
+                        className="flex items-center justify-center gap-2 h-14 xl:h-16 short:h-12 short:xl:h-12 bg-foreground text-background hover:bg-foreground/90 transition-all font-bold text-base rounded-2xl shadow-sm active:scale-95"
                         data-testid="button-pay-cash"
                       >
                         <Banknote className="w-6 h-6" />
@@ -6251,13 +6188,12 @@ ${noteHtml}
                       </button>
                       <button
                         onClick={() => setPaymentMethod("card")}
-                        className="flex items-center justify-center gap-2 h-16 border-2 border-foreground hover:bg-muted transition-all font-bold text-base rounded-2xl active:scale-95"
+                        className="flex items-center justify-center gap-2 h-14 xl:h-16 short:h-12 short:xl:h-12 border-2 border-foreground hover:bg-muted transition-all font-bold text-base rounded-2xl active:scale-95"
                         data-testid="button-pay-card"
                       >
                         <CreditCard className="w-6 h-6" />
                         {ar ? "بطاقة" : "Card"}
                       </button>
-                    </div>
                     <button
                       onClick={() => {
                         setPaymentMethod("split");
@@ -6265,15 +6201,39 @@ ${noteHtml}
                         setCardReceived("");
                         setTimeout(() => cashRef.current?.focus(), 100);
                       }}
-                      className="w-full flex items-center justify-center gap-2 h-12 border-2 border-border hover:bg-muted text-sm font-semibold text-muted-foreground transition-colors rounded-2xl active:scale-95"
+                      className="col-span-2 flex items-center justify-center gap-2 h-11 border-2 border-border hover:bg-muted text-sm font-semibold text-muted-foreground transition-colors rounded-2xl active:scale-95 short:col-span-1 short:h-12 short:px-1"
                       data-testid="button-pay-split"
                     >
                       <Split className="w-5 h-5" />
-                      {ar ? "دفع مختلط (نقدي + بطاقة)" : "Split (Cash + Card)"}
+                      <span className="short:hidden">{ar ? "دفع مختلط (نقدي + بطاقة)" : "Split (Cash + Card)"}</span>
+                      <span className="hidden short:inline">{ar ? "مختلط" : "Split"}</span>
                     </button>
                   </div>
                 ) : (
-                  <div className="space-y-2 pt-1">
+                  <div className="flex flex-wrap gap-2">
+                    {/* What is missing, or the change to give back: beside the button that ends the sale */}
+                    {paymentMethod === "cash" && cashAmt > 0 && cashAmt < cartTotal && (
+                      <div className="flex justify-between items-center bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 px-3 py-2.5 rounded-lg w-full short:py-1.5">
+                        <span className="text-xs font-semibold text-red-700 dark:text-red-300">
+                          {ar ? "المبلغ غير كافٍ" : "Insufficient"}
+                        </span>
+                        <span className="text-sm font-bold text-red-600 dark:text-red-400 ltr-num">
+                          {ar
+                            ? `ينقص ₪${(cartTotal - cashAmt).toFixed(2)}`
+                            : `-₪${(cartTotal - cashAmt).toFixed(2)}`}
+                        </span>
+                      </div>
+                    )}
+                    {paymentMethod === "cash" && cashAmt >= cartTotal && cashAmt > 0 && (
+                      <div className="flex justify-between items-center bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-800 px-3 py-2.5 rounded-lg w-full short:py-1.5">
+                        <span className="text-xs font-semibold text-green-700 dark:text-green-300">
+                          {ar ? "الباقي للزبون" : "Change"}
+                        </span>
+                        <span className="text-lg font-bold text-green-600 dark:text-green-400 ltr-num">
+                          ₪{changeAmount.toFixed(2)}
+                        </span>
+                      </div>
+                    )}
                     <button
                       onClick={completeSale}
                       disabled={
@@ -6282,7 +6242,7 @@ ${noteHtml}
                         (paymentMethod === "split" &&
                           Math.abs(splitTotal - cartTotal) > 0.01)
                       }
-                      className="w-full h-16 bg-foreground text-background hover:bg-foreground/90 disabled:opacity-40 disabled:cursor-not-allowed font-bold text-lg flex items-center justify-center gap-3 transition-all rounded-2xl shadow-sm active:scale-95"
+                      className="w-full h-14 xl:h-16 short:h-12 short:xl:h-12 short:w-auto short:flex-1 bg-foreground text-background hover:bg-foreground/90 disabled:opacity-40 disabled:cursor-not-allowed font-bold text-lg flex items-center justify-center gap-3 transition-all rounded-2xl shadow-sm active:scale-95"
                       data-testid="button-confirm-sale"
                     >
                       {completing ? (
@@ -6298,7 +6258,7 @@ ${noteHtml}
                         setCashReceived("");
                         setCardReceived("");
                       }}
-                      className="w-full h-12 border-2 border-border hover:bg-muted text-sm font-semibold text-muted-foreground transition-colors flex items-center justify-center gap-2 rounded-2xl active:scale-95"
+                      className="w-full h-11 border-2 border-border hover:bg-muted text-sm font-semibold text-muted-foreground transition-colors flex items-center justify-center gap-2 rounded-2xl active:scale-95 short:h-12 short:w-auto short:px-4"
                       data-testid="button-cancel-payment"
                     >
                       <X className="w-5 h-5" />
@@ -6307,9 +6267,11 @@ ${noteHtml}
                   </div>
                 )}
               </div>
+              </>
             )}
           </div>
         </div>
+        </>
       )}
 
       {/* ── What to hand back ────────────────────────────────────────── */}
@@ -6325,13 +6287,13 @@ ${noteHtml}
           }}
         >
           <div
-            className="flex max-h-[94dvh] w-full flex-col overflow-hidden rounded-t-3xl bg-background shadow-2xl sm:max-w-lg sm:rounded-3xl"
+            className="flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-3xl bg-background shadow-2xl sm:max-w-lg sm:rounded-3xl"
             onClick={(e) => e.stopPropagation()}
             data-testid="pos-product-picker"
           >
             {/* Header */}
-            <div className="flex shrink-0 items-start gap-4 border-b border-border p-5">
-              <div className="w-24 h-28 bg-muted overflow-hidden flex-shrink-0 rounded-2xl shadow-sm">
+            <div className="flex shrink-0 items-start gap-3 border-b border-border p-4 sm:gap-4 sm:p-5">
+              <div className="h-24 w-20 flex-shrink-0 overflow-hidden rounded-2xl bg-muted shadow-sm sm:h-28 sm:w-24">
                 <img
                   src={getProductImage(pickerProduct, pickerColor)}
                   alt={pName(pickerProduct)}
@@ -6389,7 +6351,7 @@ ${noteHtml}
               </button>
             </div>
 
-            <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-5">
+            <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-4 sm:p-5">
               {/* Color */}
               {((pickerProduct.colorVariants as ColorVariant[] | undefined) || []).length > 1 && (
                 <div>
@@ -6530,7 +6492,7 @@ ${noteHtml}
                     </span>
                   )}
                 </div>
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-2 sm:gap-3">
                   <button
                     onClick={() => setPickerQty((q) => Math.max(1, q - 1))}
                     className="w-14 h-14 flex items-center justify-center border-2 border-border hover:bg-muted rounded-2xl transition-colors active:scale-95 flex-shrink-0"
@@ -6578,12 +6540,12 @@ ${noteHtml}
 
             </div>
 
-            {/* Confirm button: always in sight */}
-            <div className="shrink-0 border-t border-border p-4">
+            {/* Confirm button */}
+            <div className="shrink-0 border-t border-border p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:p-4">
               <button
                 onClick={confirmPicker}
                 disabled={pickerAvail <= 0 || (pickerSizes.length > 0 && !pickerSize)}
-                className={`w-full h-16 font-bold text-lg flex items-center justify-center gap-3 transition-colors disabled:opacity-40 disabled:cursor-not-allowed rounded-2xl shadow-sm active:scale-95 ${pickerIsHintSize ? "bg-violet-600 text-white hover:bg-violet-700" : "bg-foreground text-background hover:bg-foreground/90"}`}
+                className={`w-full h-14 sm:h-16 font-bold text-lg flex items-center justify-center gap-3 transition-colors disabled:opacity-40 disabled:cursor-not-allowed rounded-2xl shadow-sm active:scale-95 ${pickerIsHintSize ? "bg-violet-600 text-white hover:bg-violet-700" : "bg-foreground text-background hover:bg-foreground/90"}`}
                 data-testid="button-picker-confirm"
               >
                 <Plus className="w-6 h-6" />
@@ -6630,7 +6592,7 @@ ${noteHtml}
       {/* ── Transaction Detail Modal ─────────────────────────────────── */}
       {expandedOrder && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-2.5 sm:p-4"
           onClick={closeInvoice}
         >
           <div
@@ -6638,9 +6600,9 @@ ${noteHtml}
             onClick={(e) => e.stopPropagation()}
             data-testid="pos-order-detail-modal"
           >
-            <div className="relative max-h-[46dvh] shrink-0 overflow-y-auto border-b border-border bg-muted/30 px-5 py-4">
-              <div className="pe-10">
-                <h3 className="font-bold text-base flex items-center gap-2">
+            <div className="relative max-h-[46dvh] shrink-0 overflow-y-auto border-b border-border bg-muted/30 px-4 py-3.5 sm:px-5 sm:py-4">
+              <div className="pe-9 sm:pe-10">
+                <h3 className="font-bold text-base flex flex-wrap items-center gap-2">
                   <Receipt className="w-4 h-4" />
                   {ar
                     ? `فاتورة #${expandedOrder.id}`
@@ -6672,13 +6634,13 @@ ${noteHtml}
                     </span>
                   )}
                 </h3>
-                {getPosOrderCashierName(expandedOrder) && (
+                {getPosOrderSellerName(expandedOrder) && (
                   <p className="text-xs text-muted-foreground mt-1" data-testid="text-cashier-detail">
                     {ar ? "الكاشير: " : "Cashier: "}
-                    <span className="font-semibold text-foreground">{getPosOrderCashierName(expandedOrder)}</span>
+                    <bdi className="font-semibold text-foreground">{getPosOrderSellerName(expandedOrder)}</bdi>
                   </p>
                 )}
-                <p className="text-xs text-muted-foreground mt-0.5 flex items-center gap-1.5">
+                <div className="text-xs text-muted-foreground mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-2">
                   <Clock className="w-3 h-3" />
                   <span className="ltr-num">{format(new Date(expandedOrder.created_at || expandedOrder.createdAt || Date.now()), "yyyy-MM-dd · hh:mm a")}</span>
                   {!isPosCancelled(expandedOrder) && <span className="mx-1 hidden sm:inline">·</span>}
@@ -6895,7 +6857,7 @@ ${noteHtml}
                       </span>
                     );
                   })()}
-                </p>
+                </div>
                 {expandedOrder.note && (
                   isExchangeOrder(expandedOrder.note) && expandedOrderExchangeSummary ? (
                     <div className="mt-2 rounded-xl border border-blue-200 bg-blue-50/70 dark:bg-blue-950/20 p-2.5" data-testid="exchange-note-summary">
@@ -6973,7 +6935,7 @@ ${noteHtml}
               </div>
               <button
                 onClick={closeInvoice}
-                className="absolute top-4 end-5 w-8 h-8 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                className="absolute end-2.5 top-2.5 flex h-10 w-10 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:end-4 sm:top-3"
                 aria-label={ar ? "إغلاق تفاصيل الفاتورة" : "Close invoice details"}
               >
                 <X className="w-5 h-5" />
@@ -7194,7 +7156,7 @@ ${noteHtml}
               {renderSwapHistory(expandedOrder.swapHistory, "m-4 mt-3", "invoice-swap-history-detail")}
               <InvoiceEditsNote order={expandedOrder} products={products as unknown as Product[]} ar={ar} className="m-4 mt-3" />
             </div>
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-border bg-muted/20 px-5 py-4">
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-border bg-muted/20 px-4 py-3 sm:px-5 sm:py-4">
               {tickedOn(expandedOrder).length > 0 && (
                 <SwapTicked
                   count={tickedOn(expandedOrder).length}
@@ -7350,16 +7312,16 @@ ${noteHtml}
       {/* ── Exchange modal ──────────────────────────────────────────── */}
       {exchangeMode && (
         <div
-          className={`fixed inset-0 z-50 flex ${oskTarget ? "items-start pt-4" : "items-center"} justify-center bg-black/60 p-4 transition-[padding-top] duration-200`}
+          className={`fixed inset-0 z-50 flex ${oskTarget ? "items-start pt-4" : "items-center"} justify-center bg-black/60 p-2 sm:p-4 transition-[padding-top] duration-200`}
           onClick={closeExchange}
         >
           <div
-            className={`bg-background border border-border w-full max-w-3xl shadow-2xl rounded-xl overflow-hidden ${oskTarget ? "max-h-[52vh]" : "max-h-[92vh]"} flex flex-col transition-[max-height] duration-200`}
+            className={`bg-background border border-border w-full max-w-3xl shadow-2xl rounded-xl overflow-hidden ${oskTarget ? "max-h-[max(14rem,calc(100dvh-26rem))]" : "max-h-[94dvh]"} flex flex-col transition-[max-height] duration-200`}
             onClick={(e) => e.stopPropagation()}
             data-testid="pos-exchange-modal"
           >
             {/* Header */}
-            <div className="flex items-center justify-between px-5 py-4 border-b border-border bg-blue-50 dark:bg-blue-950/20 sticky top-0 z-10">
+            <div className="sticky top-0 z-10 flex shrink-0 items-center justify-between border-b border-border bg-blue-50 px-4 py-3.5 dark:bg-blue-950/20 sm:px-5 sm:py-4">
               <h3 className="font-bold flex items-center gap-2 text-blue-700 dark:text-blue-300">
                 <ArrowLeftRight className="w-5 h-5" />
                 {ar ? "تبديل المنتجات" : "Exchange Products"}
@@ -7373,7 +7335,7 @@ ${noteHtml}
               </button>
             </div>
 
-            <div className="p-5 space-y-4 overflow-y-auto flex-1 min-h-0">
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-3.5 sm:p-5">
               {/* Policy reminder */}
               <div className="flex items-start gap-2 bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800 rounded-lg p-3 text-xs text-amber-800 dark:text-amber-200">
                 <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
@@ -7827,7 +7789,7 @@ ${noteHtml}
 
       {returnMode && (
         <div
-          className={`fixed inset-0 z-50 flex ${oskTarget ? "items-start pt-4" : "items-center"} justify-center bg-black/50 p-4 transition-[padding-top] duration-200`}
+          className={`fixed inset-0 z-50 flex ${oskTarget ? "items-start pt-4" : "items-center"} justify-center bg-black/50 p-2.5 sm:p-4 transition-[padding-top] duration-200`}
           onClick={() => {
             setReturnMode(false);
             setReturnSearch("");
@@ -7838,7 +7800,7 @@ ${noteHtml}
             onClick={(e) => e.stopPropagation()}
             data-testid="pos-return-modal"
           >
-            <div className="sticky top-0 z-10 flex items-center justify-between px-5 py-4 border-b border-border bg-orange-50 dark:bg-orange-950">
+            <div className="sticky top-0 z-10 flex items-center justify-between border-b border-border bg-orange-50 px-4 py-3.5 dark:bg-orange-950 sm:px-5 sm:py-4">
               <h3 className="font-bold flex items-center gap-2 text-orange-700 dark:text-orange-300">
                 <Undo2 className="w-5 h-5" />
                 {ar ? "معالجة المرتجع" : "Process Return"}
@@ -8137,6 +8099,7 @@ ${noteHtml}
           </div>
         </div>
       )}
+      </div>
     </AdminLayout>
   );
 }

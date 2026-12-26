@@ -555,3 +555,45 @@ html:not(.admin-theme) video:not([controls])::-webkit-media-controls-enclosure {
   .held-invoice:hover { transform: translateY(-1px); box-shadow: 0 0 0 1.5px rgb(0 0 0 / 0.85), 0 10px 20px -12px rgb(0 0 0 / 0.45); }
   .held-invoice:hover .held-photos > img + img { margin-inline-start: -1.7rem; }
 }
+
+
+/* ── Admin report tables on a phone ──
+   Each row is a card: what it is about on top, then every number under its own name (data-label).
+   From tablets up it is an ordinary table. */
+@media (max-width: 767px) {
+  .phone-cards,
+  .phone-cards tbody {
+    display: block;
+    min-width: 0;
+  }
+  .phone-cards thead {
+    display: none;
+  }
+  .phone-cards tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.65rem 1rem;
+    padding: 0.95rem 0.25rem;
+  }
+  .phone-cards td {
+    display: block;
+    max-width: none;
+    padding: 0;
+    text-align: start;
+  }
+  .phone-cards td:not([data-label]) {
+    grid-column: 1 / -1;
+    font-size: 0.95rem;
+  }
+  .phone-cards td:empty {
+    display: none;
+  }
+  .phone-cards td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 0.15rem;
+    font-size: 0.7rem;
+    font-weight: 400;
+    color: hsl(var(--muted-foreground));
+  }
+}

@@ -116,6 +116,8 @@ export default {
     // `store:` — styles that apply on the storefront only, never inside the admin area.
     ({ addVariant }: { addVariant: (name: string, definition: string) => void }) => {
       addVariant("store", "html:not(.admin-theme) &");
+      // `short:` — a low screen (a laptop's browser, a 1366×768 till): the invoice's buttons take less of it.
+      addVariant("short", "@media (min-width: 768px) and (max-height: 820px)");
     },
   ],
 } satisfies Config;

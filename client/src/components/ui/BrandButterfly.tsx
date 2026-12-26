@@ -60,3 +60,20 @@ export function BrandButterfly({ className, style }: { className?: string; style
     </svg>
   );
 }
+
+/** The shop's name with its butterfly, as at the top of the website. Its size follows the text size it is given. */
+export function LucerneLockup({ className }: { className?: string }) {
+  return (
+    <span className={`inline-flex flex-col items-center leading-none ${className ?? ""}`} dir="ltr" role="img" aria-label="Lucerne Boutique" data-testid="lucerne-lockup">
+      <span className="flex items-end gap-[0.2em]">
+        <span className="display-latin keep-tracking font-medium leading-none" style={{ ["--tracking" as any]: "0.12em" }}>LUCERNE</span>
+        <BrandButterfly className="-mb-[0.06em] h-[1.08em] w-auto" />
+      </span>
+      <span className="mt-[0.22em] flex items-center gap-[0.4em]">
+        <span className="h-px w-[0.8em] bg-berry/60" />
+        <span className="keep-tracking text-[0.32em] font-medium uppercase text-foreground/70" style={{ ["--tracking" as any]: "0.42em", fontFamily: "var(--font-sans)" }}>Boutique</span>
+        <span className="h-px w-[0.8em] bg-berry/60" />
+      </span>
+    </span>
+  );
+}

@@ -195,10 +195,11 @@ export function AdminLayout({
 
   // Fullscreen mode (used by POS): no sidebar, no top bar — the page owns
   // the entire viewport for a clean, professional in-store checkout look.
+  // (dvh: on phones the browser's own bars come and go; the page fits what is really visible.)
   if (fullscreen) {
     return (
-      <div className="h-screen w-screen overflow-hidden bg-muted/30 flex flex-col">
-        <div className="flex-1 p-4 sm:p-6 md:p-8 overflow-auto">
+      <div className="h-[100dvh] w-full overflow-hidden bg-muted/30 flex flex-col">
+        <div className="min-h-0 flex-1 overflow-auto px-3 py-2.5 sm:px-5 sm:py-3.5 xl:px-7">
           {children}
         </div>
         {menuOpen && drawer()}
@@ -207,9 +208,10 @@ export function AdminLayout({
   }
 
   return (
-    <div className="min-h-screen bg-muted/30 flex flex-col md:flex-row">
-      {/* Desktop sidebar */}
-      <aside className="w-64 bg-card border-e border-border/60 hidden md:flex flex-col shrink-0">
+    // --admin-bar: the height of the bar on top (the till reads it).
+    <div className="min-h-screen bg-muted/30 flex flex-col [--admin-bar:3.5rem] md:flex-row">
+      {/* Desktop sidebar (beside the till it stays as tall as the screen, so the sale never scrolls away) */}
+      <aside className={`w-64 bg-card border-e border-border/60 hidden md:flex flex-col shrink-0 ${location.startsWith("/admin/pos") ? "sticky top-0 h-[100dvh]" : ""}`}>
         <SidebarContent />
       </aside>
 
