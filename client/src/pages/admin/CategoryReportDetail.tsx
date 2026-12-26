@@ -237,11 +237,11 @@ export default function CategoryReportDetail() {
             {isAr ? "الفئات الفرعية" : "Subcategories"}
           </h2>
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="phone-cards w-full text-sm">
               <thead>
                 <tr className="border-b border-border">
                   {[isAr ? "الفئة الفرعية" : "Subcategory", isAr ? "رأس المال" : "Capital", isAr ? "المنتجات" : "Products", isAr ? "القطع" : "Pieces", isAr ? "مبيعات الموقع" : "Website", isAr ? "مبيعات نقطة البيع" : "POS", isAr ? "كل المبيعات" : "All sales", isAr ? "الأرباح" : "Profit"].map((label, i) => (
-                    <th key={label} className={`${i ? "text-end" : "text-start"} whitespace-nowrap py-2 px-3 font-medium text-muted-foreground`}>{label}</th>
+                    <th key={label} className={`${i ? "text-end" : "text-start"} py-2 px-3 font-medium text-muted-foreground`}>{label}</th>
                   ))}
                 </tr>
               </thead>
@@ -252,24 +252,24 @@ export default function CategoryReportDetail() {
                       {isAr ? c.nameAr || c.name : c.name}
                       {!c.isActive && <span className="ms-2 text-xs text-muted-foreground">({isAr ? "غير مفعّلة" : "inactive"})</span>}
                     </td>
-                    <td className="py-3 px-3 text-end font-semibold text-amber-600 dark:text-amber-400">{fmt(c.capital)}</td>
-                    <td className="py-3 px-3 text-end">{c.productCount}</td>
-                    <td className="py-3 px-3 text-end">{c.totalUnits}</td>
-                    <td className="py-3 px-3 text-end text-violet-600 dark:text-violet-400">{fmt(c.webSales)}</td>
-                    <td className="py-3 px-3 text-end text-pink-600 dark:text-pink-400">{fmt(c.posSales)}</td>
-                    <td className="py-3 px-3 text-end font-semibold">{fmt(c.sales)}</td>
-                    <td className="py-3 px-3 text-end font-semibold text-emerald-600 dark:text-emerald-400">{fmt(c.profit)}</td>
+                    <td data-label={isAr ? "رأس المال" : "Capital"} className="py-3 px-3 text-end font-semibold text-amber-600 dark:text-amber-400">{fmt(c.capital)}</td>
+                    <td data-label={isAr ? "المنتجات" : "Products"} className="py-3 px-3 text-end">{c.productCount}</td>
+                    <td data-label={isAr ? "القطع" : "Pieces"} className="py-3 px-3 text-end">{c.totalUnits}</td>
+                    <td data-label={isAr ? "مبيعات الموقع" : "Website"} className="py-3 px-3 text-end text-violet-600 dark:text-violet-400">{fmt(c.webSales)}</td>
+                    <td data-label={isAr ? "مبيعات نقطة البيع" : "POS"} className="py-3 px-3 text-end text-pink-600 dark:text-pink-400">{fmt(c.posSales)}</td>
+                    <td data-label={isAr ? "كل المبيعات" : "All sales"} className="py-3 px-3 text-end font-semibold">{fmt(c.sales)}</td>
+                    <td data-label={isAr ? "الأرباح" : "Profit"} className="py-3 px-3 text-end font-semibold text-emerald-600 dark:text-emerald-400">{fmt(c.profit)}</td>
                   </tr>
                 ))}
                 <tr className="bg-muted/40 font-bold">
                   <td className="py-3 px-3">{isAr ? "المجموع (كل منتج مرة واحدة)" : "Total (each product once)"}</td>
-                  <td className="py-3 px-3 text-end text-amber-600 dark:text-amber-400">{fmt(capital.paidUpCapital)}</td>
-                  <td className="py-3 px-3 text-end">{capital.productCount}</td>
-                  <td className="py-3 px-3 text-end">{capital.totalUnits}</td>
-                  <td className="py-3 px-3 text-end text-violet-600 dark:text-violet-400">{fmt(website.revenue)}</td>
-                  <td className="py-3 px-3 text-end text-pink-600 dark:text-pink-400">{fmt(pos.revenue)}</td>
-                  <td className="py-3 px-3 text-end">{fmt(website.revenue + pos.revenue)}</td>
-                  <td className="py-3 px-3 text-end text-emerald-600 dark:text-emerald-400">{fmt((website.profit ?? 0) + (pos.profit ?? 0))}</td>
+                  <td data-label={isAr ? "رأس المال" : "Capital"} className="py-3 px-3 text-end text-amber-600 dark:text-amber-400">{fmt(capital.paidUpCapital)}</td>
+                  <td data-label={isAr ? "المنتجات" : "Products"} className="py-3 px-3 text-end">{capital.productCount}</td>
+                  <td data-label={isAr ? "القطع" : "Pieces"} className="py-3 px-3 text-end">{capital.totalUnits}</td>
+                  <td data-label={isAr ? "مبيعات الموقع" : "Website"} className="py-3 px-3 text-end text-violet-600 dark:text-violet-400">{fmt(website.revenue)}</td>
+                  <td data-label={isAr ? "مبيعات نقطة البيع" : "POS"} className="py-3 px-3 text-end text-pink-600 dark:text-pink-400">{fmt(pos.revenue)}</td>
+                  <td data-label={isAr ? "كل المبيعات" : "All sales"} className="py-3 px-3 text-end">{fmt(website.revenue + pos.revenue)}</td>
+                  <td data-label={isAr ? "الأرباح" : "Profit"} className="py-3 px-3 text-end text-emerald-600 dark:text-emerald-400">{fmt((website.profit ?? 0) + (pos.profit ?? 0))}</td>
                 </tr>
               </tbody>
             </table>
@@ -278,7 +278,7 @@ export default function CategoryReportDetail() {
       )}
 
       {/* Payment breakdown — website & POS, cash & card each shown separately */}
-      <div className="bg-card border border-border rounded-xl p-6 mb-6">
+      <div className="bg-card border border-border rounded-xl p-4 sm:p-6 mb-6">
         <h2 className="text-base font-semibold mb-1 flex items-center gap-2">
           <CreditCard className="w-4 h-4 text-sky-500" />
           {isAr ? "طريقة الدفع — الموقع ونقطة البيع" : "Payment Method — Website & POS"}
@@ -312,7 +312,7 @@ export default function CategoryReportDetail() {
       </div>
 
       {/* Monthly revenue chart */}
-      <div className="bg-card border border-border rounded-xl p-6 mb-6">
+      <div className="bg-card border border-border rounded-xl p-4 sm:p-6 mb-6">
         <h2 className="text-lg font-semibold mb-1">{isAr ? "المبيعات الشهرية" : "Monthly Revenue"}</h2>
         <p className="text-sm text-muted-foreground mb-6">{isAr ? "آخر ١٢ شهراً — الموقع مقابل نقطة البيع" : "Last 12 months — Website vs POS"}</p>
         {monthlyData.length === 0 ? (
@@ -339,7 +339,7 @@ export default function CategoryReportDetail() {
       </div>
 
       {/* Daily revenue chart */}
-      <div className="bg-card border border-border rounded-xl p-6 mb-6">
+      <div className="bg-card border border-border rounded-xl p-4 sm:p-6 mb-6">
         <h2 className="text-lg font-semibold mb-1">{isAr ? "المبيعات اليومية" : "Daily Revenue"}</h2>
         <p className="text-sm text-muted-foreground mb-6">{isAr ? "آخر ٣٠ يوماً — الموقع مقابل نقطة البيع" : "Last 30 days — Website vs POS"}</p>
         {dailyData.length === 0 ? (
@@ -366,7 +366,7 @@ export default function CategoryReportDetail() {
       </div>
 
       {/* Weekly payment-type breakdown */}
-      <div className="bg-card border border-border rounded-xl p-6 mb-6">
+      <div className="bg-card border border-border rounded-xl p-4 sm:p-6 mb-6">
         <h2 className="text-lg font-semibold mb-1 flex items-center gap-2">
           <CreditCard className="w-4 h-4 text-sky-500" />
           {isAr ? "المدفوعات الأسبوعية" : "Weekly Payments"}
@@ -402,7 +402,7 @@ export default function CategoryReportDetail() {
       </div>
 
       {/* Monthly payment-type breakdown */}
-      <div className="bg-card border border-border rounded-xl p-6 mb-6">
+      <div className="bg-card border border-border rounded-xl p-4 sm:p-6 mb-6">
         <h2 className="text-lg font-semibold mb-1 flex items-center gap-2">
           <CreditCard className="w-4 h-4 text-amber-500" />
           {isAr ? "المدفوعات الشهرية" : "Monthly Payments"}
@@ -438,7 +438,7 @@ export default function CategoryReportDetail() {
       </div>
 
       {/* Best sellers */}
-      <div className="bg-card border border-border rounded-xl p-6 mb-6">
+      <div className="bg-card border border-border rounded-xl p-4 sm:p-6 mb-6">
         <h2 className="text-base font-semibold mb-4 flex items-center gap-2">
           <Trophy className="w-4 h-4 text-amber-500" />
           {isAr ? "الأكثر مبيعاً في هذه الفئة" : "Best Sellers in this Category"}
@@ -447,7 +447,7 @@ export default function CategoryReportDetail() {
           <div className="text-center text-muted-foreground py-8 text-sm">{isAr ? "لا توجد مبيعات بعد" : "No sales yet"}</div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="phone-cards w-full text-sm">
               <thead>
                 <tr className="border-b border-border">
                   <th className="text-start py-2 px-3 font-medium text-muted-foreground">#</th>
@@ -462,17 +462,17 @@ export default function CategoryReportDetail() {
               <tbody>
                 {bestSellers.map((p, i) => (
                   <tr key={p.id} className="border-b border-border/50 hover:bg-muted/30 transition-colors" data-testid={`row-bestseller-${i}`}>
-                    <td className="py-3 px-3 text-muted-foreground">{i + 1}</td>
-                    <td className="py-3 px-3 font-medium flex items-center gap-2">
+                    <td className="py-3 px-3 text-muted-foreground max-md:!hidden">{i + 1}</td>
+                    <td className="py-3 px-3 font-medium flex items-center gap-2 max-md:!flex">
                       {p.image && <img src={p.image} alt="" className="w-8 h-8 rounded object-cover flex-shrink-0" />}
                       <span className="truncate">{itemName(p.name, p.id)}</span>
                       {i === 0 && <Trophy className="w-3.5 h-3.5 text-amber-500 flex-shrink-0" />}
                     </td>
-                    <td className="py-3 px-3 text-end text-violet-600 dark:text-violet-400">{p.webUnits}</td>
-                    <td className="py-3 px-3 text-end text-pink-600 dark:text-pink-400">{p.posUnits}</td>
-                    <td className="py-3 px-3 text-end font-medium">{p.totalUnits}</td>
-                    <td className="py-3 px-3 text-end font-semibold">{fmt(p.totalRevenue)}</td>
-                    <td className="py-3 px-3 text-end font-semibold text-emerald-600 dark:text-emerald-400">{fmt(p.profit ?? 0)}</td>
+                    <td data-label={isAr ? "قطع الموقع" : "Website Units"} className="py-3 px-3 text-end text-violet-600 dark:text-violet-400">{p.webUnits}</td>
+                    <td data-label={isAr ? "قطع نقطة البيع" : "POS Units"} className="py-3 px-3 text-end text-pink-600 dark:text-pink-400">{p.posUnits}</td>
+                    <td data-label={isAr ? "إجمالي القطع" : "Total Units"} className="py-3 px-3 text-end font-medium">{p.totalUnits}</td>
+                    <td data-label={isAr ? "المبيعات" : "Revenue"} className="py-3 px-3 text-end font-semibold">{fmt(p.totalRevenue)}</td>
+                    <td data-label={isAr ? "الأرباح" : "Profit"} className="py-3 px-3 text-end font-semibold text-emerald-600 dark:text-emerald-400">{fmt(p.profit ?? 0)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -486,13 +486,13 @@ export default function CategoryReportDetail() {
 
 function SummaryCard({ label, value, icon: Icon, color, bg, testId }: { label: string; value: string; icon: any; color: string; bg: string; testId: string }) {
   return (
-    <div className="bg-card border border-border rounded-xl p-4 flex items-center gap-3" data-testid={`card-${testId}`}>
-      <div className={`w-10 h-10 rounded-full ${bg} flex items-center justify-center flex-shrink-0`}>
+    <div className="bg-card border border-border rounded-xl p-4 flex items-center gap-3 max-sm:flex-col max-sm:items-start max-sm:gap-2 max-sm:p-3.5" data-testid={`card-${testId}`}>
+      <div className={`w-10 h-10 rounded-full ${bg} flex items-center justify-center flex-shrink-0 max-sm:h-9 max-sm:w-9`}>
         <Icon className={`w-5 h-5 ${color}`} />
       </div>
       <div className="min-w-0">
         <p className="text-xs text-muted-foreground leading-tight">{label}</p>
-        <p className="text-base font-semibold mt-0.5" data-testid={`value-${testId}`}>{value}</p>
+        <p className="text-base font-semibold mt-0.5 whitespace-nowrap" data-testid={`value-${testId}`}>{value}</p>
       </div>
     </div>
   );

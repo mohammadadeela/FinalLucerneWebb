@@ -473,7 +473,7 @@ export default function DiscountCodes() {
             value={search}
             onChange={e => setSearch(e.target.value)}
             placeholder={ar ? "ابحث عن كود..." : "Search codes..."}
-            className="rounded-none ps-9 max-w-xs"
+            className="h-11 rounded-xl ps-9 sm:h-10 sm:max-w-xs"
             data-testid="input-search-codes"
           />
         </div>
@@ -499,9 +499,9 @@ export default function DiscountCodes() {
       )}
 
       {selectedIds.size > 0 && (
-        <div className="flex items-center gap-3 mb-4 p-3 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 rounded-none" data-testid="bulk-actions-bar">
+        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-red-200 bg-red-50 p-3 dark:border-red-800 dark:bg-red-950/30" data-testid="bulk-actions-bar">
           <span className="text-sm font-medium">{ar ? `تم تحديد ${selectedIds.size} كود` : `${selectedIds.size} selected`}</span>
-          <div className="flex items-center gap-2 ms-auto">
+          <div className="flex flex-wrap items-center gap-2 sm:ms-auto">
             <Button size="sm" variant="outline" className="rounded-none text-green-700 border-green-300 hover:bg-green-50 dark:hover:bg-green-950/30 h-8 text-xs" onClick={() => handleBulkToggle(true)} disabled={bulkLoading} data-testid="button-bulk-activate">
               <ToggleRight className="w-3.5 h-3.5 me-1" />{ar ? "تفعيل" : "Activate"}
             </Button>
@@ -516,7 +516,7 @@ export default function DiscountCodes() {
       )}
 
       {showForm && (
-        <form onSubmit={handleSubmit} className="border border-border rounded-lg p-6 mb-8 space-y-5 bg-card shadow-sm" data-testid="form-discount-code">
+        <form onSubmit={handleSubmit} className="border border-border rounded-xl p-4 mb-8 space-y-5 bg-card shadow-sm sm:p-6" data-testid="form-discount-code">
           <div className="flex items-center justify-between mb-1 pb-3 border-b border-border">
             <h2 className="font-semibold text-lg flex items-center gap-2">
               <span className="w-7 h-7 rounded-md bg-gradient-to-br from-pink-500 to-rose-600 text-white flex items-center justify-center text-xs font-bold">%</span>
@@ -755,12 +755,16 @@ export default function DiscountCodes() {
           {ar ? "لا توجد أكواد خصم بعد" : "No discount codes yet"}
         </div>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm" data-testid="table-discount-codes">
-            <thead>
-              <tr className="border-b border-border text-muted-foreground">
-                <th className="py-3 px-2 w-10">
-                  <input type="checkbox" aria-label={ar ? "اختيار الكل" : "Select all"} checked={allSelected} onChange={toggleSelectAll} className="w-4 h-4 cursor-pointer" data-testid="checkbox-select-all-codes" />
+        /* On a phone each code is a card: the code and its percent, how it stands, then its buttons. */
+        <div className="md:overflow-x-auto">
+          <table className="w-full text-sm max-md:block" data-testid="table-discount-codes">
+            <thead className="max-md:block">
+              <tr className="border-b border-border text-muted-foreground max-md:block max-md:border-0 max-md:[&>th:not(:first-child)]:hidden">
+                <th className="py-3 px-2 w-10 max-md:block max-md:w-full max-md:px-0 max-md:text-start">
+                  <label className="inline-flex cursor-pointer items-center gap-3">
+                    <input type="checkbox" aria-label={ar ? "اختيار الكل" : "Select all"} checked={allSelected} onChange={toggleSelectAll} className="h-5 w-5 cursor-pointer md:h-4 md:w-4" data-testid="checkbox-select-all-codes" />
+                    <span className="font-medium md:hidden">{ar ? "تحديد الكل" : "Select all"}</span>
+                  </label>
                 </th>
                 <th className="text-start py-3 px-2 font-medium">{ar ? "الكود" : "Code"}</th>
                 <th className="text-start py-3 px-2 font-medium">{ar ? "الخصم" : "Discount"}</th>
@@ -771,10 +775,10 @@ export default function DiscountCodes() {
                 <th className="text-start py-3 px-2 font-medium"></th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="max-md:block max-md:space-y-3">
               {filteredCodes.length === 0 && (
-                <tr>
-                  <td colSpan={8} className="text-center py-8 text-muted-foreground text-sm">
+                <tr className="max-md:block">
+                  <td colSpan={8} className="max-md:block text-center py-8 text-muted-foreground text-sm">
                     {ar ? "لا توجد أكواد تطابق الفلتر" : "No codes match this filter"}
                   </td>
                 </tr>
@@ -786,20 +790,20 @@ export default function DiscountCodes() {
                 const isSelected = selectedIds.has(d.id);
                 const restrictions = getCatLabel(d);
                 return (
-                  <tr key={d.id} className={`border-b border-border/50 hover:bg-muted/50 ${isSelected ? "bg-muted/30" : ""}`} data-testid={`row-discount-${d.id}`}>
+                  <tr key={d.id} className={`border-b border-border/50 hover:bg-muted/50 max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-3 max-md:gap-y-3 max-md:rounded-2xl max-md:border max-md:bg-card max-md:p-4 max-md:[&>td]:p-0 ${isSelected ? "bg-muted/30" : ""}`} data-testid={`row-discount-${d.id}`}>
                     <td className="py-3 px-2">
-                      <input type="checkbox" aria-label={ar ? `اختيار ${d.code}` : `Select ${d.code}`} checked={isSelected} onChange={() => toggleSelect(d.id)} className="w-4 h-4 cursor-pointer" data-testid={`checkbox-select-code-${d.id}`} />
+                      <input type="checkbox" aria-label={ar ? `اختيار ${d.code}` : `Select ${d.code}`} checked={isSelected} onChange={() => toggleSelect(d.id)} className="block h-5 w-5 cursor-pointer md:h-4 md:w-4" data-testid={`checkbox-select-code-${d.id}`} />
                     </td>
-                    <td className="py-3 px-2">
+                    <td className="py-3 px-2 max-md:min-w-0 max-md:flex-1 max-md:basis-[calc(100%-6.25rem)]">
                       <div className="flex items-center gap-2">
-                        <code className="bg-muted px-2 py-0.5 text-xs font-mono font-bold tracking-widest">{d.code}</code>
-                        <button onClick={() => copyCode(d.code)} aria-label={ar ? "نسخ الكود" : "Copy code"} className="text-muted-foreground hover:text-foreground" data-testid={`button-copy-${d.id}`}>
+                        <code className="min-w-0 truncate rounded bg-muted px-2 py-0.5 font-mono text-sm font-bold tracking-widest md:text-xs">{d.code}</code>
+                        <button onClick={() => copyCode(d.code)} aria-label={ar ? "نسخ الكود" : "Copy code"} className="-m-2.5 shrink-0 p-2.5 text-muted-foreground hover:text-foreground" data-testid={`button-copy-${d.id}`}>
                           <Copy className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     </td>
-                    <td className="py-3 px-2 font-semibold">{d.discountPercent}%</td>
-                    <td className="py-3 px-2 text-xs max-w-[180px]">
+                    <td className="py-3 px-2 font-semibold max-md:text-xl max-md:font-bold"><span className="ltr-num">{d.discountPercent}%</span></td>
+                    <td className="py-3 px-2 text-xs max-w-[180px] max-md:order-3 max-md:max-w-none">
                       {restrictions && restrictions.length > 0 ? (
                         <div className="flex flex-wrap gap-1">
                           {restrictions.map((name, i) => (
@@ -809,11 +813,12 @@ export default function DiscountCodes() {
                           ))}
                         </div>
                       ) : (
-                        <span className="text-muted-foreground">{ar ? "الكل" : "All"}</span>
+                        <span className="text-muted-foreground"><span className="md:hidden">{ar ? "كل الأقسام" : "All categories"}</span><span className="max-md:hidden">{ar ? "الكل" : "All"}</span></span>
                       )}
                     </td>
-                    <td className="py-3 px-2">
-                      {d.maxUses ? `${d.usedCount || 0} / ${d.maxUses}` : `${d.usedCount || 0} / ∞`}
+                    <td className="py-3 px-2 max-md:order-2 max-md:flex max-md:items-baseline max-md:gap-1.5 max-md:text-xs">
+                      <span className="text-muted-foreground md:hidden">{ar ? "الاستخدام" : "Used"}</span>
+                      <span className="ltr-num">{d.maxUses ? `${d.usedCount || 0} / ${d.maxUses}` : `${d.usedCount || 0} / ∞`}</span>
                       {(d as any).maxUsesPerUser ? (
                         <div className="text-[10px] text-muted-foreground whitespace-nowrap">
                           {ar
@@ -822,7 +827,8 @@ export default function DiscountCodes() {
                         </div>
                       ) : null}
                     </td>
-                    <td className="py-3 px-2 text-xs">
+                    <td className={`py-3 px-2 text-xs max-md:order-4 ${d.expiresAt ? "" : "max-md:hidden"}`}>
+                      <span className="me-1.5 text-muted-foreground md:hidden">{ar ? "الانتهاء" : "Expires"}</span>
                       {d.expiresAt ? (
                         <span className={expired ? "text-red-500" : ""}>
                           {format(new Date(d.expiresAt), "yyyy-MM-dd · h:mm aa")}
@@ -831,13 +837,13 @@ export default function DiscountCodes() {
                         <span className="text-muted-foreground">—</span>
                       )}
                     </td>
-                    <td className="py-3 px-2">
+                    <td className="py-3 px-2 max-md:order-1">
                       <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${active ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400" : expired ? "bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400" : "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400"}`}>
                         {active ? (ar ? "مفعّل" : "Active") : expired ? (ar ? "منتهي" : "Expired") : (ar ? "معطّل" : "Inactive")}
                       </span>
                     </td>
-                    <td className="py-3 px-2">
-                      <div className="flex items-center gap-1">
+                    <td className="py-3 px-2 max-md:order-5 max-md:basis-full">
+                      <div className="flex items-center gap-1 max-md:justify-around max-md:rounded-xl max-md:bg-muted/50 max-md:[&>button]:flex max-md:[&>button]:h-11 max-md:[&>button]:w-14 max-md:[&>button]:items-center max-md:[&>button]:justify-center">
                         <button onClick={() => startEdit(d)} aria-label={ar ? "تعديل" : "Edit"} title={ar ? "تعديل" : "Edit"} className="p-1.5 hover:bg-muted rounded" data-testid={`button-edit-${d.id}`}><Pencil className="w-3.5 h-3.5" /></button>
                         <button onClick={() => setAskDelete([d])} aria-label={ar ? "حذف" : "Delete"} title={ar ? "حذف" : "Delete"} className="p-1.5 hover:bg-muted rounded text-destructive" data-testid={`button-delete-${d.id}`}><Trash2 className="w-3.5 h-3.5" /></button>
                         <button
@@ -1156,8 +1162,8 @@ export default function DiscountCodes() {
           <AlertDialogHeader>
             <AlertDialogTitle>
               {(askDelete?.length ?? 0) > 1
-                ? (ar ? `تحذف ${askDelete!.length} أكواد؟` : `Delete ${askDelete!.length} codes?`)
-                : (ar ? "تحذف الكود " : "Delete the code ")}
+                ? (ar ? `حذف ${askDelete!.length} أكواد؟` : `Delete ${askDelete!.length} codes?`)
+                : (ar ? "حذف الكود " : "Delete the code ")}
               {askDelete?.length === 1 && <bdi className="font-mono">{askDelete[0].code}</bdi>}
               {askDelete?.length === 1 && (ar ? "؟" : "?")}
             </AlertDialogTitle>

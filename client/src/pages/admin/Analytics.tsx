@@ -105,6 +105,12 @@ function mergeCategoryRevenue(
     .sort((a, b) => b.total - a.total);
 }
 
+/** Beside each slice of a pie: its share. (Its name is in the list under the chart, and the thinnest slices have no room for a number.) */
+const THIN = 0.02;
+const share = ({ percent }: { percent: number }) => (percent >= THIN ? `${(percent * 100).toFixed(0)}%` : "");
+const shareLine = ({ percent, points: [from, to] }: { percent: number; points: { x: number; y: number }[] }) =>
+  percent >= THIN ? <line key="line" x1={from.x} y1={from.y} x2={to.x} y2={to.y} stroke="#9ca3af" /> : <g key="line" />;
+
 export default function Analytics() {
   const { language } = useLanguage();
   const isAr = language === "ar";
@@ -395,7 +401,7 @@ export default function Analytics() {
       {/* Revenue Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
         {summaryCards.map((card) => (
-          <div key={card.label} className="bg-card border border-border rounded-xl p-6 flex items-center gap-4" data-testid={`card-analytics-${card.label}`}>
+          <div key={card.label} className="bg-card border border-border rounded-xl p-4 sm:p-6 flex items-center gap-4" data-testid={`card-analytics-${card.label}`}>
             <div className={`w-12 h-12 rounded-full ${card.bg} flex items-center justify-center flex-shrink-0`}>
               <card.icon className={`w-6 h-6 ${card.color}`} />
             </div>
@@ -410,7 +416,7 @@ export default function Analytics() {
       {/* Profit Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
         {profitCards.map((card) => (
-          <div key={card.label} className="bg-card border border-border rounded-xl p-6 flex items-center gap-4" data-testid={`card-profit-${card.label}`}>
+          <div key={card.label} className="bg-card border border-border rounded-xl p-4 sm:p-6 flex items-center gap-4" data-testid={`card-profit-${card.label}`}>
             <div className={`w-12 h-12 rounded-full ${card.bg} flex items-center justify-center flex-shrink-0`}>
               <card.icon className={`w-6 h-6 ${card.color}`} />
             </div>
@@ -425,7 +431,7 @@ export default function Analytics() {
       {/* Payment Method Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-8">
         {paymentCards.map((card) => (
-          <div key={card.label} className="bg-card border border-border rounded-xl p-6 flex items-center gap-4" data-testid={`card-payment-${card.label}`}>
+          <div key={card.label} className="bg-card border border-border rounded-xl p-4 sm:p-6 flex items-center gap-4" data-testid={`card-payment-${card.label}`}>
             <div className={`w-12 h-12 rounded-full ${card.bg} flex items-center justify-center flex-shrink-0`}>
               <card.icon className={`w-6 h-6 ${card.color}`} />
             </div>
@@ -439,7 +445,7 @@ export default function Analytics() {
       </div>
 
       {/* Monthly Revenue Chart */}
-      <div className="bg-card border border-border rounded-xl p-6 mb-6">
+      <div className="bg-card border border-border rounded-xl p-4 sm:p-6 mb-6">
         <h2 className="text-lg font-semibold mb-1">
           {isAr ? "المبيعات الشهرية" : "Monthly Revenue"}
         </h2>
@@ -471,7 +477,7 @@ export default function Analytics() {
       </div>
 
       {/* Category Revenue Chart */}
-      <div className="bg-card border border-border rounded-xl p-6 mb-6">
+      <div className="bg-card border border-border rounded-xl p-4 sm:p-6 mb-6">
         <h2 className="text-lg font-semibold mb-1">
           {isAr ? "المبيعات حسب الفئة" : "Revenue by Category"}
         </h2>
@@ -504,7 +510,7 @@ export default function Analytics() {
 
       {/* POS month by month: cash, card and delivery orders */}
       {(data?.posMonthlyPayments?.length ?? 0) > 0 && (
-        <div className="bg-card border border-border rounded-xl p-6 mb-6" data-testid="card-pos-monthly-payments">
+        <div className="bg-card border border-border rounded-xl p-4 sm:p-6 mb-6" data-testid="card-pos-monthly-payments">
           <button
             type="button"
             onClick={() => setPosMonthsOpen((v) => !v)}
@@ -527,7 +533,7 @@ export default function Analytics() {
             <ChevronDown className={`mt-1 w-5 h-5 shrink-0 text-muted-foreground transition-transform duration-200 ${posMonthsOpen ? "rotate-180" : ""}`} />
           </button>
           {posMonthsOpen && <div className="overflow-x-auto mt-4">
-            <table className="w-full text-sm">
+            <table className="phone-cards w-full text-sm">
               <thead>
                 <tr className="border-b border-border">
                   <th className="text-start py-2 px-3 font-medium text-muted-foreground">{isAr ? "الشهر" : "Month"}</th>
@@ -545,13 +551,13 @@ export default function Analytics() {
                     data-testid={`row-pos-month-${m.month}`}
                   >
                     <td className="py-3 px-3 font-semibold whitespace-nowrap">{format(new Date(m.month + "-01"), "MMMM yyyy", { locale: isAr ? ar : enUS })}</td>
-                    <td className="py-3 px-3 text-end whitespace-nowrap"><span className="ltr-num">{fmt(m.cash)}</span></td>
-                    <td className="py-3 px-3 text-end whitespace-nowrap"><span className="ltr-num">{fmt(m.card)}</span></td>
-                    <td className="py-3 px-3 text-end whitespace-nowrap">
+                    <td data-label={isAr ? "نقدي" : "Cash"} className="py-3 px-3 text-end whitespace-nowrap"><span className="ltr-num">{fmt(m.cash)}</span></td>
+                    <td data-label={isAr ? "بطاقة" : "Card"} className="py-3 px-3 text-end whitespace-nowrap"><span className="ltr-num">{fmt(m.card)}</span></td>
+                    <td data-label={isAr ? "طلبات التوصيل" : "Delivery orders"} className="py-3 px-3 text-end whitespace-nowrap">
                       <span className="ltr-num">{fmt(m.delivery)}</span>
                       <span className="ms-2 text-xs text-muted-foreground">{m.deliveryOrders} {isAr ? "طلب" : m.deliveryOrders === 1 ? "order" : "orders"}</span>
                     </td>
-                    <td className="py-3 px-3 text-end font-bold whitespace-nowrap"><span className="ltr-num">{fmt(m.total)}</span></td>
+                    <td data-label={isAr ? "الإجمالي" : "Total"} className="py-3 px-3 text-end font-bold whitespace-nowrap"><span className="ltr-num">{fmt(m.total)}</span></td>
                   </tr>
                 ))}
               </tbody>
@@ -561,7 +567,7 @@ export default function Analytics() {
       )}
 
       {/* Payment Method Section */}
-      <div className="bg-card border border-border rounded-xl p-6 mb-6">
+      <div className="bg-card border border-border rounded-xl p-4 sm:p-6 mb-6">
         <h2 className="text-lg font-semibold mb-1 flex items-center gap-2">
           <CreditCard className="w-5 h-5" />
           {isAr ? "طريقة الدفع" : "Payment Method"}
@@ -582,10 +588,10 @@ export default function Analytics() {
                 <PieChart>
                   <Pie
                     data={paymentPieData}
-                    cx="50%" cy="45%" outerRadius={90}
+                    cx="50%" cy="45%" outerRadius={80}
                     dataKey="value"
-                    label={({ percent }) => `${(percent * 100).toFixed(0)}%`}
-                    labelLine={{ stroke: "#9ca3af", strokeWidth: 1 }}
+                    label={share}
+                    labelLine={shareLine}
                   >
                     <Cell fill={CASH_COLOR} />
                     <Cell fill={CARD_COLOR} />
@@ -628,7 +634,7 @@ export default function Analytics() {
       {categoryData.length > 0 && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
           {/* Website Pie */}
-          <div className="bg-card border border-border rounded-xl p-6">
+          <div className="bg-card border border-border rounded-xl p-4 sm:p-6">
             <h2 className="text-base font-semibold mb-4 flex items-center gap-2">
               <Globe className="w-4 h-4" />
               {isAr ? "الموقع — حسب الفئة" : "Website — by Category"}
@@ -636,17 +642,17 @@ export default function Analytics() {
             {(data?.websiteCategoryRevenue?.length ?? 0) === 0 ? (
               <div className="text-center text-muted-foreground py-8 text-sm">{isAr ? "لا توجد مبيعات موقع بعد" : "No website sales yet"}</div>
             ) : (
-              <div dir="ltr"><ResponsiveContainer width="100%" height={300}>
+              <div dir="ltr"><ResponsiveContainer width="100%" height={320}>
                 <PieChart>
                   <Pie
                     data={(data?.websiteCategoryRevenue ?? []).map((r) => ({
                       name: isAr ? r.category_ar : r.category,
                       value: Number(r.revenue),
                     }))}
-                    cx="50%" cy="45%" outerRadius={90}
+                    cx="50%" cy="50%" outerRadius={80}
                     dataKey="value"
-                    label={({ percent }) => `${(percent * 100).toFixed(0)}%`}
-                    labelLine={{ stroke: "#9ca3af", strokeWidth: 1 }}
+                    label={share}
+                    labelLine={shareLine}
                   >
                     {(data?.websiteCategoryRevenue ?? []).map((_, idx) => (
                       <Cell key={idx} fill={COLORS[idx % COLORS.length]} />
@@ -660,7 +666,7 @@ export default function Analytics() {
           </div>
 
           {/* POS Pie */}
-          <div className="bg-card border border-border rounded-xl p-6">
+          <div className="bg-card border border-border rounded-xl p-4 sm:p-6">
             <h2 className="text-base font-semibold mb-4 flex items-center gap-2">
               <Monitor className="w-4 h-4" />
               {isAr ? "نقطة البيع — حسب الفئة" : "POS — by Category"}
@@ -668,17 +674,17 @@ export default function Analytics() {
             {(data?.posCategoryRevenue?.length ?? 0) === 0 ? (
               <div className="text-center text-muted-foreground py-8 text-sm">{isAr ? "لا توجد مبيعات نقطة بيع بعد" : "No POS sales yet"}</div>
             ) : (
-              <div dir="ltr"><ResponsiveContainer width="100%" height={300}>
+              <div dir="ltr"><ResponsiveContainer width="100%" height={320}>
                 <PieChart>
                   <Pie
                     data={(data?.posCategoryRevenue ?? []).map((r) => ({
                       name: isAr ? r.category_ar : r.category,
                       value: Number(r.revenue),
                     }))}
-                    cx="50%" cy="45%" outerRadius={90}
+                    cx="50%" cy="50%" outerRadius={80}
                     dataKey="value"
-                    label={({ percent }) => `${(percent * 100).toFixed(0)}%`}
-                    labelLine={{ stroke: "#9ca3af", strokeWidth: 1 }}
+                    label={share}
+                    labelLine={shareLine}
                   >
                     {(data?.posCategoryRevenue ?? []).map((_, idx) => (
                       <Cell key={idx} fill={COLORS[idx % COLORS.length]} />
@@ -698,7 +704,7 @@ export default function Analytics() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
 
           {/* Region Pie Chart */}
-          <div className="bg-card border border-border rounded-xl p-6">
+          <div className="bg-card border border-border rounded-xl p-4 sm:p-6">
             <h2 className="text-base font-semibold mb-4 flex items-center gap-2">
               <MapPin className="w-4 h-4 text-rose-500" />
               {isAr ? "الطلبات حسب منطقة التوصيل" : "Orders by Shipping Region"}
@@ -715,10 +721,10 @@ export default function Analytics() {
                   <PieChart>
                     <Pie
                       data={regionData}
-                      cx="50%" cy="50%" outerRadius={90}
+                      cx="50%" cy="50%" outerRadius={85}
                       dataKey="value"
-                      label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
-                      labelLine={{ stroke: "#9ca3af", strokeWidth: 1 }}
+                      label={share}
+                      labelLine={shareLine}
                     >
                       {regionData.map((_, idx) => (
                         <Cell key={idx} fill={COLORS[idx % COLORS.length]} />
@@ -749,7 +755,7 @@ export default function Analytics() {
           </div>
 
           {/* City Bar Chart */}
-          <div className="bg-card border border-border rounded-xl p-6">
+          <div className="bg-card border border-border rounded-xl p-4 sm:p-6">
             <h2 className="text-base font-semibold mb-4 flex items-center gap-2">
               <Building2 className="w-4 h-4 text-blue-500" />
               {isAr ? "الطلبات حسب المدينة" : "Orders by City"}
@@ -792,7 +798,7 @@ export default function Analytics() {
 
       {/* Category breakdown table */}
       {categoryData.length > 0 && (
-        <div className="bg-card border border-border rounded-xl p-6">
+        <div className="bg-card border border-border rounded-xl p-4 sm:p-6">
           <h2 className="text-base font-semibold mb-4 flex items-center gap-2">
             <ShoppingBag className="w-4 h-4" />
             {isAr ? "تفصيل الفئات" : "Category Breakdown"}
@@ -806,7 +812,7 @@ export default function Analytics() {
             </p>
           )}
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="phone-cards w-full text-sm">
               <thead>
                 <tr className="border-b border-border">
                   <th className="text-start py-2 px-3 font-medium text-muted-foreground">{isAr ? "الفئة" : "Category"}</th>
@@ -816,7 +822,7 @@ export default function Analytics() {
                   <th className="text-end py-2 px-3 font-medium text-muted-foreground">{isAr ? "بطاقة / إلكتروني" : "Card / Online"}</th>
                   <th className="text-end py-2 px-3 font-medium text-muted-foreground">{isAr ? "الإجمالي" : "Total"}</th>
                   <th className="text-end py-2 px-3 font-medium text-muted-foreground">{isAr ? "الأرباح" : "Profit"}</th>
-                  <th className="text-end py-2 px-3 font-medium text-muted-foreground">{isAr ? "رأس المال بالمخزن" : "Capital in stock"}</th>
+                  <th className="text-end py-2 px-3 font-medium text-muted-foreground md:max-xl:hidden">{isAr ? "رأس المال بالمخزن" : "Capital in stock"}</th>
                 </tr>
               </thead>
               <tbody>
@@ -839,13 +845,13 @@ export default function Analytics() {
                           </Link>
                         ) : row.name}
                       </td>
-                      <td className="py-3 px-3 text-end text-violet-600 dark:text-violet-400">{fmt(row.website)}</td>
-                      <td className="py-3 px-3 text-end text-pink-600 dark:text-pink-400">{fmt(row.pos)}</td>
-                      <td className="py-3 px-3 text-end text-amber-600 dark:text-amber-400">{fmt(cash)}</td>
-                      <td className="py-3 px-3 text-end text-sky-600 dark:text-sky-400">{fmt(card)}</td>
-                      <td className="py-3 px-3 text-end font-semibold">{fmt(row.total)}</td>
-                      <td className="py-3 px-3 text-end font-semibold text-emerald-600 dark:text-emerald-400">{fmt(profitByCategory.get(row.key) ?? 0)}</td>
-                      <td className="py-3 px-3 text-end font-semibold text-amber-600 dark:text-amber-400">
+                      <td data-label={isAr ? "الموقع" : "Website"} className="py-3 px-3 text-end text-violet-600 dark:text-violet-400">{fmt(row.website)}</td>
+                      <td data-label={isAr ? "نقطة البيع" : "POS"} className="py-3 px-3 text-end text-pink-600 dark:text-pink-400">{fmt(row.pos)}</td>
+                      <td data-label={isAr ? "دفع عند التسليم" : "Cash on Delivery"} className="py-3 px-3 text-end text-amber-600 dark:text-amber-400">{fmt(cash)}</td>
+                      <td data-label={isAr ? "بطاقة / إلكتروني" : "Card / Online"} className="py-3 px-3 text-end text-sky-600 dark:text-sky-400">{fmt(card)}</td>
+                      <td data-label={isAr ? "الإجمالي" : "Total"} className="py-3 px-3 text-end font-semibold">{fmt(row.total)}</td>
+                      <td data-label={isAr ? "الأرباح" : "Profit"} className="py-3 px-3 text-end font-semibold text-emerald-600 dark:text-emerald-400">{fmt(profitByCategory.get(row.key) ?? 0)}</td>
+                      <td data-label={isAr ? "رأس المال بالمخزن" : "Capital in stock"} className="py-3 px-3 text-end font-semibold text-amber-600 dark:text-amber-400 md:max-xl:hidden">
                         {catId && capitalOf.has(catId) ? <Link href={`/admin/reports/categories/${catId}`} className="hover:underline" data-testid={`button-view-capital-${catId}`}>{fmt(capitalOf.get(catId)!)}</Link> : "—"}
                       </td>
                     </tr>
@@ -853,17 +859,17 @@ export default function Analytics() {
                 })}
                 <tr className="bg-muted/40">
                   <td className="py-3 px-3 font-bold">{isAr ? "المجموع" : "Total"}</td>
-                  <td className="py-3 px-3 text-end font-bold text-violet-600 dark:text-violet-400">{fmt(websiteTotal)}</td>
-                  <td className="py-3 px-3 text-end font-bold text-pink-600 dark:text-pink-400">{fmt(posTotal)}</td>
-                  <td className="py-3 px-3 text-end font-bold text-amber-600 dark:text-amber-400">
+                  <td data-label={isAr ? "الموقع" : "Website"} className="py-3 px-3 text-end font-bold text-violet-600 dark:text-violet-400">{fmt(websiteTotal)}</td>
+                  <td data-label={isAr ? "نقطة البيع" : "POS"} className="py-3 px-3 text-end font-bold text-pink-600 dark:text-pink-400">{fmt(posTotal)}</td>
+                  <td data-label={isAr ? "دفع عند التسليم" : "Cash on Delivery"} className="py-3 px-3 text-end font-bold text-amber-600 dark:text-amber-400">
                     {fmt(combinedPaymentByCategory.reduce((s, r) => s + r.webCash + r.posCash, 0))}
                   </td>
-                  <td className="py-3 px-3 text-end font-bold text-sky-600 dark:text-sky-400">
+                  <td data-label={isAr ? "بطاقة / إلكتروني" : "Card / Online"} className="py-3 px-3 text-end font-bold text-sky-600 dark:text-sky-400">
                     {fmt(combinedPaymentByCategory.reduce((s, r) => s + r.webCard + r.posCard, 0))}
                   </td>
-                  <td className="py-3 px-3 text-end font-bold">{fmt(combined)}</td>
-                  <td className="py-3 px-3 text-end font-bold text-emerald-600 dark:text-emerald-400">{fmt(data?.totalProfit ?? 0)}</td>
-                  <td className="py-3 px-3 text-end font-bold text-amber-600 dark:text-amber-400">{stock ? fmt(stock.total.capital) : ""}</td>
+                  <td data-label={isAr ? "الإجمالي" : "Total"} className="py-3 px-3 text-end font-bold">{fmt(combined)}</td>
+                  <td data-label={isAr ? "الأرباح" : "Profit"} className="py-3 px-3 text-end font-bold text-emerald-600 dark:text-emerald-400">{fmt(data?.totalProfit ?? 0)}</td>
+                  <td data-label={isAr ? "رأس المال بالمخزن" : "Capital in stock"} className="py-3 px-3 text-end font-bold text-amber-600 dark:text-amber-400 md:max-xl:hidden">{stock ? fmt(stock.total.capital) : ""}</td>
                 </tr>
               </tbody>
             </table>
@@ -922,14 +928,14 @@ function InventoryTab({ stock, loading, isAr, fmt }: { stock?: Capital; loading:
         ))}
       </div>
 
-      <div className="bg-card border border-border rounded-xl p-6">
+      <div className="bg-card border border-border rounded-xl p-4 sm:p-6">
         <h2 className="text-base font-semibold mb-1 flex items-center gap-2">
           <Warehouse className="w-4 h-4 text-sky-500" />
           {isAr ? "المخزون ورأس المال لكل فئة" : "Stock and Capital by Category"}
         </h2>
         <p className="text-sm text-muted-foreground mb-5">{capitalRule(isAr, stock.inTwo)}</p>
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="phone-cards w-full text-sm">
             <thead>
               <tr className="border-b border-border">
                 <th className={`text-start ${head}`}>{isAr ? "الفئة" : "Category"}</th>
@@ -937,7 +943,7 @@ function InventoryTab({ stock, loading, isAr, fmt }: { stock?: Capital; loading:
                 <th className={`text-end ${head}`}>{L.inStock}</th>
                 <th className={`text-end ${head}`}>{L.out}</th>
                 <th className={`text-end ${head}`}>{L.units}</th>
-                <th className={`text-end ${head}`}>{L.avg}</th>
+                <th className={`text-end ${head} md:max-xl:hidden`}>{L.avg}</th>
                 <th className={`text-end ${head}`}>{L.value}</th>
                 <th className={`text-end ${head}`}>{L.capital}</th>
               </tr>
@@ -945,37 +951,37 @@ function InventoryTab({ stock, loading, isAr, fmt }: { stock?: Capital; loading:
             <tbody>
               {rows.map(({ row, under }) => (
                 <tr key={`${under}-${row.id}`} className={`border-b border-border/50 hover:bg-muted/30 transition-colors ${under ? "bg-muted/15" : ""}`} data-testid={under ? `row-stock-sub-${row.id ?? `${under}-rest`}` : `row-stock-${row.id}`}>
-                  <td className={`py-3 pe-3 ${under ? "ps-8 text-foreground/80" : "ps-3 font-medium"}`}>
+                  <td className={`py-3 px-3 ${under ? "ps-8 text-foreground/80 max-md:!ps-4" : "font-medium"}`}>
                     {under ? "↳ " : ""}
                     {under ? (isAr ? row.nameAr || row.name : row.name) : <Link href={`/admin/reports/categories/${row.id}`} className="hover:underline">{isAr ? row.nameAr || row.name : row.name}</Link>}
                   </td>
-                  <td className={cell}>{row.productCount}</td>
-                  <td className={cell}>
+                  <td data-label={L.products} className={cell}>{row.productCount}</td>
+                  <td data-label={L.inStock} className={cell}>
                     <span className="inline-flex items-center gap-1 text-teal-600 dark:text-teal-400 font-medium">
                       {row.inStockCount}
                       <span className="text-xs text-muted-foreground font-normal">({row.productCount > 0 ? Math.round((row.inStockCount / row.productCount) * 100) : 0}%)</span>
                     </span>
                   </td>
-                  <td className={cell}>
+                  <td data-label={L.out} className={cell}>
                     {row.outOfStockCount > 0
                       ? <span className="text-rose-600 dark:text-rose-400 font-medium">{row.outOfStockCount}</span>
                       : <span className="text-muted-foreground">0</span>}
                   </td>
-                  <td className={`${cell} text-sky-600 dark:text-sky-400`}>{row.totalUnits.toLocaleString("en-US")}</td>
-                  <td className={`${cell} text-muted-foreground`}>{fmt(row.avgPrice)}</td>
-                  <td className={`${cell} text-emerald-600 dark:text-emerald-400 font-medium`}>{fmt(row.sellingValue)}</td>
-                  <td className={`${cell} text-amber-600 dark:text-amber-400 font-semibold`}>{fmt(row.capital)}</td>
+                  <td data-label={L.units} className={`${cell} text-sky-600 dark:text-sky-400`}>{row.totalUnits.toLocaleString("en-US")}</td>
+                  <td data-label={L.avg} className={`${cell} text-muted-foreground md:max-xl:hidden`}>{fmt(row.avgPrice)}</td>
+                  <td data-label={L.value} className={`${cell} text-emerald-600 dark:text-emerald-400 font-medium`}>{fmt(row.sellingValue)}</td>
+                  <td data-label={L.capital} className={`${cell} text-amber-600 dark:text-amber-400 font-semibold`}>{fmt(row.capital)}</td>
                 </tr>
               ))}
               <tr className="bg-muted/40 font-bold border-t-2 border-border">
                 <td className="py-3 px-3">{isAr ? "المجموع (كل منتج مرة واحدة)" : "Total (each product once)"}</td>
-                <td className={cell}>{total.productCount}</td>
-                <td className={`${cell} text-teal-600 dark:text-teal-400`}>{total.inStockCount}</td>
-                <td className={`${cell} text-rose-600 dark:text-rose-400`}>{total.outOfStockCount}</td>
-                <td className={`${cell} text-sky-600 dark:text-sky-400`}>{total.totalUnits.toLocaleString("en-US")}</td>
-                <td className={`${cell} text-muted-foreground`}>{fmt(total.avgPrice)}</td>
-                <td className={`${cell} text-emerald-600 dark:text-emerald-400`}>{fmt(total.sellingValue)}</td>
-                <td className={`${cell} text-amber-600 dark:text-amber-400`} data-testid="value-stock-capital">{fmt(total.capital)}</td>
+                <td data-label={L.products} className={cell}>{total.productCount}</td>
+                <td data-label={L.inStock} className={`${cell} text-teal-600 dark:text-teal-400`}>{total.inStockCount}</td>
+                <td data-label={L.out} className={`${cell} text-rose-600 dark:text-rose-400`}>{total.outOfStockCount}</td>
+                <td data-label={L.units} className={`${cell} text-sky-600 dark:text-sky-400`}>{total.totalUnits.toLocaleString("en-US")}</td>
+                <td data-label={L.avg} className={`${cell} text-muted-foreground md:max-xl:hidden`}>{fmt(total.avgPrice)}</td>
+                <td data-label={L.value} className={`${cell} text-emerald-600 dark:text-emerald-400`}>{fmt(total.sellingValue)}</td>
+                <td data-label={L.capital} className={`${cell} text-amber-600 dark:text-amber-400`} data-testid="value-stock-capital">{fmt(total.capital)}</td>
               </tr>
             </tbody>
           </table>

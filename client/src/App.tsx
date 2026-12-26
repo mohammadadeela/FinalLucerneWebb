@@ -20,6 +20,7 @@ languageStore.subscribe((state, prev) => {
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { OrderBell } from "@/components/pos/OrderBell";
 import { useAbandonedCartReminder } from "@/hooks/use-abandoned-cart-reminder";
 import { useSessionWatcher } from "@/hooks/use-auth";
 import { usePreloadProductImages } from "@/hooks/use-products";
@@ -432,6 +433,7 @@ function App() {
           <DismissTarget />
           <CartDrawer />
           <Toaster />
+          <OrderBell />
           <ButterflyIntro />
         </TooltipProvider>
       </QueryClientProvider>

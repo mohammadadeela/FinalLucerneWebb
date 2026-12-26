@@ -146,6 +146,7 @@ const POS_TOOL_LOOK = {
   plain: "border-border bg-card text-foreground/75 hover:bg-muted",
   orange: "border-orange-200 bg-orange-50 text-orange-700 hover:bg-orange-100 dark:bg-orange-950/20 dark:border-orange-800 dark:hover:bg-orange-950/40",
   green: "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/20 dark:border-emerald-800 dark:hover:bg-emerald-950/40",
+  rose: "border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 dark:bg-rose-950/20 dark:border-rose-800 dark:hover:bg-rose-950/40",
   blue: "border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-950/20 dark:border-blue-800 dark:hover:bg-blue-950/40",
   purple: "border-purple-200 bg-purple-50 text-purple-700 hover:bg-purple-100 dark:bg-purple-950/20 dark:border-purple-800 dark:hover:bg-purple-950/40",
   purpleOn: "border-purple-400 bg-purple-100 text-purple-800 animate-pulse dark:bg-purple-950/50 dark:border-purple-600",
@@ -4836,7 +4837,7 @@ ${noteHtml}
       testId: "button-cash-count",
       title: ar ? "طباعة فواتير اليوم والسحوبات والمبلغ المفترض وجوده في الدرج" : "Prints today's invoices, the cash taken out and what should be in the drawer",
     },
-    { key: "withdraw", label: ar ? "سحب نقدي" : "Take cash", icon: HandCoins, onClick: () => setCashOpen(true), look: "green", testId: "button-withdrawals" },
+    { key: "withdraw", label: ar ? "سحوبات" : "Withdrawals", icon: HandCoins, onClick: () => setCashOpen(true), look: "rose", testId: "button-withdrawals" },
     {
       key: "print",
       label: autoPrint ? (ar ? "طباعة تلقائية ✓" : "Auto-print ✓") : ar ? "طباعة يدوية" : "Manual print",

@@ -47,6 +47,10 @@ import {
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from "@/components/ui/dialog";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { ToastAction } from "@/components/ui/toast";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { cn, optimizeCloudinaryUrl } from "@/lib/utils";
 import { R2MediaUploader } from "@/components/admin/R2MediaUploader";
@@ -840,21 +844,37 @@ function Lightbox({ images, index, setIndex, onClose }: {
   );
 }
 
+/** Every photo that already has a product card here (its AI work is done and saved). */
+const photosWithCards = (list: GeneratedProduct[]) =>
+  new Set(list.flatMap(p => [p.imageUrl, ...p.variants.map(v => v.mainImage || ""), ...(p.extraImages || [])]).filter(Boolean));
+/** «3 منتجات»; after a verb («تم حذف…») two of them are «منتجين». */
+const countOfProducts = (n: number, after = false) =>
+  tx(n > 10 || n === 0 ? `${n} ${n ? "منتجًا" : "منتج"}` : counted(n, "منتج واحد", after ? "منتجين" : "منتجان", "منتجات"), `${n} ${n === 1 ? "product" : "products"}`);
+
 /* ══════════════════════════════════════════════
    ProductRow — one product after the AI. What is typed for every product (how many of each
    size, and the price) is in the row; what the AI has already filled in waits under its name.
    ══════════════════════════════════════════════ */
 const fieldLabel = "mb-1.5 block text-xs font-semibold text-muted-foreground";
+/** The box that is ticked to choose a product (or all of them: a line in it when only some are). */
+const TickBox = ({ on, some = false }: { on: boolean; some?: boolean }) => (
+  <span className={cn("flex h-[1.375rem] w-[1.375rem] shrink-0 items-center justify-center rounded-md border-2 shadow-sm transition-colors", on || some ? "border-foreground bg-foreground text-background" : "border-foreground/30 bg-background/95 group-hover/tick:border-foreground")}>
+    {on ? <Check className="h-3.5 w-3.5" strokeWidth={3.5} /> : some ? <span className="h-0.5 w-2.5 rounded-full bg-current" /> : null}
+  </span>
+);
 const ProductRow = memo(function ProductRow({
-  product, idx, categories, subcategories, onUpdate, onRemove, onPhoto,
+  product, idx, categories, subcategories, chosen, onUpdate, onChoose, onRemove, onPhoto,
   usedImageUrls, usedVideoUrls, getSizesForCategory,
 }: {
   product: GeneratedProduct;
   idx: number;
   categories: any[];
   subcategories: any[];
+  chosen: boolean;
   onUpdate: (idx: number, patch: Partial<GeneratedProduct>) => void;
-  onRemove: (idx: number) => void;
+  /** A product is known by its photo. */
+  onChoose: (imageUrl: string) => void;
+  onRemove: (imageUrls: string[]) => void;
   onPhoto: (idx: number) => void;
   usedImageUrls?: Set<string>;
   usedVideoUrls?: Set<string>;
@@ -865,7 +885,6 @@ const ProductRow = memo(function ProductRow({
   const [paletteOpen, setPaletteOpen] = useState<string | null>(null);
   const [mediaOpen, setMediaOpen] = useState(false);
   const [videoPreviewOpen, setVideoPreviewOpen] = useState(false);
-  const [confirmRemove, setConfirmRemove] = useState(false);
   const noName = !product.name.trim(), noPrice = !(Number(product.price) > 0);
 
   const updV = (vIdx: number, patch: Partial<ColorVariant>) =>
@@ -901,12 +920,17 @@ const ProductRow = memo(function ProductRow({
   const dot = (code: string) => <span className={cn("h-3.5 w-3.5 shrink-0 rounded-full border", isLight(code) ? "border-gray-300" : "border-transparent")} style={{ backgroundColor: code }} />;
 
   return (
-    <article className={cn("scroll-mt-24 rounded-2xl border bg-card", noName ? "border-amber-400" : "border-border")}
+    <article className={cn("scroll-mt-24 rounded-2xl border transition-colors", chosen ? "border-foreground bg-muted/50" : noName ? "border-amber-400 bg-card" : "border-border bg-card")}
       data-row data-testid={`bulk-row-${idx}`} data-missing={noName || noPrice || undefined}>
-      <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] items-center gap-3 p-3 lg:grid-cols-[4.5rem_9rem_minmax(0,1fr)_8rem] lg:gap-x-4 2xl:grid-cols-[4.5rem_12rem_minmax(0,1fr)_auto] 2xl:gap-x-5">
-        <button type="button" tabIndex={-1} onClick={() => onPhoto(idx)} className="h-[4.5rem] w-[4.5rem] overflow-hidden rounded-xl bg-muted" aria-label={tx("تكبير الصورة", "Enlarge the photo")} data-testid={`button-bulk-photo-${idx}`}>
-          <img src={optimizeCloudinaryUrl(product.imageUrl, 200) || product.imageUrl} alt="" className="h-full w-full object-cover transition-transform duration-200 hover:scale-105" loading="lazy" />
-        </button>
+      <div className="grid grid-cols-[4.5rem_minmax(0,1fr)_2.5rem] items-center gap-3 p-3 lg:grid-cols-[4.5rem_9rem_minmax(0,1fr)_8rem_2.25rem] 2xl:grid-cols-[4.5rem_12rem_minmax(0,1fr)_auto_2.5rem] 2xl:gap-x-5">
+        <div className="relative h-[4.5rem] w-[4.5rem]">
+          <button type="button" tabIndex={-1} onClick={() => onPhoto(idx)} className="h-full w-full overflow-hidden rounded-xl bg-muted" aria-label={tx("تكبير الصورة", "Enlarge the photo")} data-testid={`button-bulk-photo-${idx}`}>
+            <img src={optimizeCloudinaryUrl(product.imageUrl, 200) || product.imageUrl} alt="" className="h-full w-full object-cover transition-transform duration-200 hover:scale-105" loading="lazy" />
+          </button>
+          <button type="button" role="checkbox" aria-checked={chosen} tabIndex={-1} onClick={() => onChoose(product.imageUrl)} className="group/tick absolute -start-1.5 -top-1.5 flex h-10 w-10 items-start justify-start p-2.5" aria-label={tx("تحديد", "Select")} data-testid={`checkbox-bulk-${idx}`}>
+            <TickBox on={chosen} />
+          </button>
+        </div>
 
         <button type="button" tabIndex={-1} onClick={() => setOpen(v => !v)} aria-expanded={open} className="group min-w-0 text-start" data-testid={`button-bulk-details-${idx}`}>
           <span className={cn("line-clamp-2 text-[15px] font-bold leading-snug", noName && "text-amber-600")}>{product.name || tx("بدون اسم", "No name yet")}</span>
@@ -921,7 +945,12 @@ const ProductRow = memo(function ProductRow({
           </span>
         </button>
 
-        <div className="space-y-3 max-lg:order-2 max-lg:col-span-2">
+        <button type="button" tabIndex={-1} onClick={() => onRemove([product.imageUrl])} className="flex h-10 w-10 items-center justify-center self-center rounded-xl text-muted-foreground transition-colors hover:bg-red-50 hover:text-red-600 lg:order-last lg:w-9 2xl:w-10 dark:hover:bg-red-950/30"
+          aria-label={tx("حذف المنتج من القائمة", "Remove from the list")} title={tx("حذف المنتج من القائمة", "Remove from the list")} data-testid={`button-bulk-remove-${idx}`}>
+          <Trash2 className="h-[1.125rem] w-[1.125rem]" />
+        </button>
+
+        <div className="space-y-3 max-lg:order-2 max-lg:col-span-3">
           {product.variants.map((variant, vIdx) => (
             <div key={vIdx} className={cn(product.variants.length > 1 && "flex flex-col gap-2 lg:flex-row lg:items-center")}>
               {product.variants.length > 1 && (
@@ -937,7 +966,7 @@ const ProductRow = memo(function ProductRow({
           ))}
         </div>
 
-        <div className="max-lg:order-1 max-lg:col-span-2">
+        <div className="max-lg:order-1 max-lg:col-span-3">
           <div className="flex gap-2 lg:flex-col lg:gap-1.5 2xl:flex-row 2xl:gap-3">
             {moneyField(tx("التكلفة", "Cost"), "$", product.costPrice || "", costPrice => onUpdate(idx, { costPrice }), `input-bulk-cost-${idx}`)}
             {moneyField(tx("السعر", "Price"), "₪", product.price, price => onUpdate(idx, { price }), `input-bulk-price-${idx}`, noPrice)}
@@ -1087,13 +1116,6 @@ const ProductRow = memo(function ProductRow({
                 })()}
               </div>
             </div>
-          </div>
-
-          <div className="flex justify-end lg:col-span-2">
-            <Button type="button" variant={confirmRemove ? "destructive" : "outline"} size="sm" className="h-9 shrink-0 gap-1.5"
-              onClick={() => { if (confirmRemove) return onRemove(idx); setConfirmRemove(true); setTimeout(() => setConfirmRemove(false), 4000); }} data-testid={`button-bulk-remove-${idx}`}>
-              <Trash2 className="h-4 w-4" />{confirmRemove ? tx("اضغط مرة أخرى للحذف", "Press again to remove") : tx("حذف المنتج من القائمة", "Remove from the list")}
-            </Button>
           </div>
         </div>
       )}
@@ -1382,10 +1404,6 @@ export function BulkUploadTab() {
     aiGenerated: false,
   });
 
-  /** Every photo that already has a product card here (its AI work is done and saved). */
-  const photosWithCards = (list: GeneratedProduct[]) =>
-    new Set(list.flatMap(p => [p.imageUrl, ...p.variants.map(v => v.mainImage || ""), ...(p.extraImages || [])]).filter(Boolean));
-
   /** Turns one AI answer into a product card. */
   const toProduct = (r: { url: string; success: boolean; data?: any }): GeneratedProduct => {
     const aiColors: string[] = r.data?.colors || [];
@@ -1471,7 +1489,7 @@ export function BulkUploadTab() {
         if (selectedImages.size) {
           toast({
             title: tx("هذه الصور لها منتجات جاهزة", "These photos already have products"),
-            description: tx("لم يُرسل شيء للذكاء الاصطناعي من جديد. لإعادة صورة، احذف بطاقتها أولاً.", "Nothing was sent to the AI again. To redo a photo, remove its card first."),
+            description: tx("لم يُرسل شيء للذكاء الاصطناعي من جديد. لإعادة صورة، احذف بطاقتها ثم اختر الصورة من جديد.", "Nothing was sent to the AI again. To redo a photo, remove its card, then choose the photo again."),
           });
           setStep(4);
         }
@@ -1528,7 +1546,7 @@ export function BulkUploadTab() {
         }
         if (!res) {
           toast({ title: tx("تعذّر الاتصال", "Connection problem"),
-            description: tx("بقيت صور بدون تفاصيل، تقدر تكملها من البطاقات.", "Some photos were left without details; you can fill them in on their cards."),
+            description: tx("بقيت صور بدون تفاصيل، ويمكن إكمالها من البطاقات.", "Some photos were left without details; you can fill them in on their cards."),
             variant: "destructive" });
           record(batch.map(makeBlank), batch);
           continue;
@@ -1851,7 +1869,7 @@ export function BulkUploadTab() {
       const failedIndexes = new Set(result.errors.map((e: any) => Number(e?.index)));
       const published = new Set(toPublish.filter((_, index) => !failedIndexes.has(index)).map(p => p.imageUrl));
       setGeneratedProducts(prev => prev.filter(p => !published.has(p.imageUrl)));
-      toast({ title: tx(`تم نشر ${productCount(result.created, true)}`, `${result.created} products published`), description: result.errors.length ? tx(`لم يُنشر ${productCount(result.errors.length)}، وبقي في القائمة.`, `${result.errors.length} failed and stay in the list.`) : undefined });
+      toast({ title: tx(`تم نشر ${countOfProducts(result.created, true)}`, `${result.created} products published`), description: result.errors.length ? tx(`لم يُنشر ${countOfProducts(result.errors.length)}، وبقي في القائمة.`, `${result.errors.length} failed and stay in the list.`) : undefined });
     } catch (err: any) {
       toast({ title: tx("تعذّر النشر", "Publish failed"), description: err.message, variant: "destructive" });
     } finally { setPublishing(false); }
@@ -1894,8 +1912,45 @@ export function BulkUploadTab() {
   // The same functions from one drawing to the next, so typing in one row does not draw the others again.
   const updateProduct = useCallback((idx: number, patch: Partial<GeneratedProduct>) =>
     setGeneratedProducts(prev => prev.map((p,i) => i===idx ? {...p,...patch} : p)), [setGeneratedProducts]);
-  const removeProduct = useCallback((idx: number) =>
-    setGeneratedProducts(prev => prev.filter((_,i) => i!==idx)), [setGeneratedProducts]);
+
+  /* A product stays in the list until it is published or taken off it. What was taken off can be put back for a few seconds. */
+  const [chosen, setChosen] = useState<Set<string>>(new Set());
+  const [askRemoveAll, setAskRemoveAll] = useState(false);
+  const chooseProduct = useCallback((imageUrl: string) => setChosen(prev => {
+    const next = new Set(prev);
+    if (!next.delete(imageUrl)) next.add(imageUrl);
+    return next;
+  }), []);
+  const removeProducts = useCallback((imageUrls: string[]) => {
+    const gone = new Set(imageUrls);
+    const taken = r2BulkDraft.get<GeneratedProduct[]>("products").map((product, at) => ({ product, at })).filter(({ product }) => gone.has(product.imageUrl));
+    if (!taken.length) return;
+    // Its photos are no longer chosen either: the next photos sent to the AI never bring it back.
+    const photos = photosWithCards(taken.map(t => t.product));
+    const photosChosen = Array.from(r2BulkDraft.get<Set<string>>("selected")).filter(u => photos.has(u));
+    setGeneratedProducts(prev => prev.filter(p => !gone.has(p.imageUrl)));
+    setSelectedImages(prev => new Set(Array.from(prev).filter(u => !photos.has(u))));
+    setChosen(prev => new Set(Array.from(prev).filter(u => !gone.has(u))));
+    if (!r2BulkDraft.get<GeneratedProduct[]>("products").length) {
+      // Nothing left to review: back to choosing photos.
+      setPublishResults(null);
+      setStep(r2BulkDraft.get<any[]>("images").length ? 2 : 1);
+    }
+    const putBack = () => {
+      setGeneratedProducts(prev => {
+        const next = prev.slice(), have = new Set(prev.map(p => p.imageUrl));
+        for (const { product, at } of taken) if (!have.has(product.imageUrl)) next.splice(Math.min(at, next.length), 0, product);
+        return next;
+      });
+      setSelectedImages(prev => new Set([...Array.from(prev), ...photosChosen]));
+      setStep(4);
+    };
+    toast({
+      title: tx(`تم حذف ${countOfProducts(taken.length, true)}`, `${countOfProducts(taken.length)} removed`),
+      action: <ToastAction altText={tx("تراجع", "Undo")} onClick={putBack} className="h-10 rounded-xl px-4 font-bold" data-testid="button-bulk-put-back">{tx("تراجع", "Undo")}</ToastAction>,
+      duration: 10_000,
+    });
+  }, [setGeneratedProducts, setSelectedImages, setPublishResults, setStep, toast]);
   const latestSizes = useRef(getSizesForCategory);
   latestSizes.current = getSizesForCategory;
   const sizesForCategory = useCallback((catId: string | number) => latestSizes.current(catId), []);
@@ -1912,10 +1967,8 @@ export function BulkUploadTab() {
     })));
     toast({ title: tx("تم تطبيق المقاسات والكميات على جميع المنتجات", "The sizes and quantities are on every product"), duration: 2500 });
   };
-  const productCount = (n: number, after = false) =>
-    tx(n > 10 || n === 0 ? `${n} ${n ? "منتجًا" : "منتج"}` : counted(n, "منتج واحد", after ? "منتجين" : "منتجان", "منتجات"), `${n} ${n === 1 ? "product" : "products"}`);
-
   const readyCount = generatedProducts.filter(isReady).length;
+  const chosenCount = generatedProducts.filter(p => chosen.has(p.imageUrl)).length, allChosen = chosenCount > 0 && chosenCount === generatedProducts.length;
 
   /* ── Render ── */
   return (
@@ -2479,7 +2532,7 @@ export function BulkUploadTab() {
                 : "bg-emerald-50 border-emerald-200 text-emerald-800 dark:bg-emerald-950/20 dark:border-emerald-800/40 dark:text-emerald-300")}>
               <Check className="w-5 h-5 shrink-0" />
               <div>
-                <p className="font-semibold">{tx(`تم نشر ${productCount(publishResults.created, true)}`, `${publishResults.created} products published`)}</p>
+                <p className="font-semibold">{tx(`تم نشر ${countOfProducts(publishResults.created, true)}`, `${publishResults.created} products published`)}</p>
                 {publishResults.errors?.length > 0 && <p className="text-sm">{tx(`لم يُنشر: ${publishResults.errors.length}`, `${publishResults.errors.length} failed`)}</p>}
               </div>
               <Button variant="ghost" size="sm" className="ms-auto" onClick={() => r2BulkDraft.clear()}>{tx("البدء من جديد", "Start over")}</Button>
@@ -2565,11 +2618,34 @@ export function BulkUploadTab() {
           })()}
 
           {/* The products, one under the other */}
+          {generatedProducts.length > 0 && (
+            <div className="flex items-center justify-between gap-3 px-3">
+              <button type="button" role="checkbox" aria-checked={allChosen ? true : chosenCount ? "mixed" : false} onClick={() => setChosen(allChosen ? new Set() : new Set(generatedProducts.map(p => p.imageUrl)))} className="group/tick flex h-11 items-center gap-2.5 text-sm font-semibold" data-testid="checkbox-bulk-all">
+                <TickBox on={allChosen} some={chosenCount > 0} />{tx("تحديد الكل", "Select all")}
+              </button>
+              <button type="button" onClick={() => setAskRemoveAll(true)} className="-me-3 flex h-11 items-center gap-1.5 rounded-xl px-3 text-sm font-semibold text-red-600 transition-colors hover:bg-red-50 dark:hover:bg-red-950/30" data-testid="button-bulk-remove-all">
+                <Trash2 className="h-4 w-4" />{tx("حذف الكل", "Remove all")}
+              </button>
+            </div>
+          )}
+          <AlertDialog open={askRemoveAll} onOpenChange={setAskRemoveAll}>
+            <AlertDialogContent className="w-[calc(100%-1.5rem)] max-w-sm rounded-2xl sm:rounded-2xl" data-testid="dialog-bulk-remove-all">
+              <AlertDialogHeader className="text-start sm:text-start">
+                <AlertDialogTitle>{tx(`حذف ${countOfProducts(generatedProducts.length, true)} من القائمة؟`, `Remove ${countOfProducts(generatedProducts.length)} from the list?`)}</AlertDialogTitle>
+                <AlertDialogDescription>{tx("تبقى الصور محفوظة في مكتبة الصور.", "The photos stay in the photo library.")}</AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter className="flex-row gap-2 sm:space-x-0">
+                <AlertDialogCancel className="mt-0 h-11 flex-1 rounded-xl">{tx("إلغاء", "Cancel")}</AlertDialogCancel>
+                <AlertDialogAction onClick={() => removeProducts(generatedProducts.map(p => p.imageUrl))} className="h-11 flex-1 rounded-xl border-red-600 bg-red-600 font-bold text-white hover:bg-red-700" data-testid="button-bulk-remove-all-yes">{tx("حذف الكل", "Remove all")}</AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
           <div className="space-y-2.5">
             {generatedProducts.map((product, idx) => (
               <ProductRow key={product.imageUrl} product={product} idx={idx}
                 categories={categories as any[]} subcategories={subcategories as any[]}
-                onUpdate={updateProduct} onRemove={removeProduct} onPhoto={setPhotoShown}
+                chosen={chosen.has(product.imageUrl)} onChoose={chooseProduct}
+                onUpdate={updateProduct} onRemove={removeProducts} onPhoto={setPhotoShown}
                 getSizesForCategory={sizesForCategory}
                 usedImageUrls={usedImageUrls} usedVideoUrls={usedVideoUrls} />
             ))}
@@ -2586,20 +2662,32 @@ export function BulkUploadTab() {
           {/* Always in sight: how many are ready, and publishing them */}
           {generatedProducts.length > 0 && (
             <div className="sticky bottom-3 z-30 flex items-center gap-2.5 rounded-2xl border border-border bg-background/95 p-2.5 ps-4 shadow-[0_12px_40px_-12px_rgba(0,0,0,0.35)] backdrop-blur" data-sticky-bar data-testid="bulk-publish-bar">
-              <p className="min-w-0 flex-1 text-sm font-bold leading-snug">
-                {productCount(generatedProducts.length)}
-                {generatedProducts.length > readyCount && (
-                  <button type="button" onClick={() => document.querySelector("[data-missing]")?.scrollIntoView({ behavior: "smooth", block: "center" })}
-                    className="ms-2 font-semibold text-amber-600 underline-offset-4 hover:underline" data-testid="button-bulk-missing">
-                    {tx(`${generatedProducts.length - readyCount} بدون اسم أو سعر`, `${generatedProducts.length - readyCount} without a name or price`)}
-                  </button>
-                )}
-              </p>
-              <Button variant="outline" onClick={() => setStep(2)} className="h-11 shrink-0 rounded-xl max-sm:hidden" data-testid="button-bulk-back">{tx("رجوع", "Back")}</Button>
-              <Button onClick={handlePublish} disabled={publishing || readyCount === 0} className="h-11 shrink-0 gap-2 rounded-xl px-5 text-sm font-bold" data-testid="button-bulk-publish">
-                {publishing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
-                {tx(`نشر ${productCount(readyCount, true)}`, `Publish ${productCount(readyCount)}`)}
-              </Button>
+              {chosenCount > 0 ? (
+                <>
+                  <p className="min-w-0 flex-1 text-sm font-bold leading-snug" data-testid="text-bulk-chosen">{tx(`تم تحديد ${countOfProducts(chosenCount, true)}`, `${countOfProducts(chosenCount)} selected`)}</p>
+                  <Button variant="outline" onClick={() => setChosen(new Set())} className="h-11 shrink-0 rounded-xl" data-testid="button-bulk-choose-none">{tx("إلغاء", "Cancel")}</Button>
+                  <Button onClick={() => removeProducts(Array.from(chosen))} className="h-11 shrink-0 gap-2 rounded-xl border-red-600 bg-red-600 px-5 text-sm font-bold text-white hover:bg-red-700" data-testid="button-bulk-remove-chosen">
+                    <Trash2 className="h-4 w-4" />{tx("حذف المحدد", "Remove")}
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <p className="min-w-0 flex-1 text-sm font-bold leading-snug">
+                    {countOfProducts(generatedProducts.length)}
+                    {generatedProducts.length > readyCount && (
+                      <button type="button" onClick={() => document.querySelector("[data-missing]")?.scrollIntoView({ behavior: "smooth", block: "center" })}
+                        className="ms-2 font-semibold text-amber-600 underline-offset-4 hover:underline" data-testid="button-bulk-missing">
+                        {tx(`${generatedProducts.length - readyCount} بدون اسم أو سعر`, `${generatedProducts.length - readyCount} without a name or price`)}
+                      </button>
+                    )}
+                  </p>
+                  <Button variant="outline" onClick={() => setStep(2)} className="h-11 shrink-0 rounded-xl max-sm:hidden" data-testid="button-bulk-back">{tx("رجوع", "Back")}</Button>
+                  <Button onClick={handlePublish} disabled={publishing || readyCount === 0} className="h-11 shrink-0 gap-2 rounded-xl px-5 text-sm font-bold" data-testid="button-bulk-publish">
+                    {publishing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+                    {tx(`نشر ${countOfProducts(readyCount, true)}`, `Publish ${countOfProducts(readyCount)}`)}
+                  </Button>
+                </>
+              )}
             </div>
           )}
         </div>

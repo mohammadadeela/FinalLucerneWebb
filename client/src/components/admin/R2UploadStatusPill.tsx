@@ -31,7 +31,7 @@ export function R2UploadStatusPill() {
 
   const label = left.length
     ? paused
-      ? ar ? `الرفع متوقف مؤقتاً (${done} من ${total})، يكمل وحده` : `Upload paused (${done} of ${total}), resumes by itself`
+      ? ar ? `الرفع متوقف مؤقتاً (${done} من ${total})، سيُستأنف تلقائياً` : `Upload paused (${done} of ${total}), resumes by itself`
       : ar ? `جاري الرفع إلى R2: ${done} من ${total}` : `Uploading to R2: ${done} of ${total}`
     : ar ? `${failed} ملف لم يُرفع، اضغط للمتابعة` : `${failed} file(s) not uploaded, tap to see`;
 

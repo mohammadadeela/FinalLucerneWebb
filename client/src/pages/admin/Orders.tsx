@@ -22,7 +22,7 @@ import {
 import { format } from "date-fns";
 import { useToast } from "@/hooks/use-toast";
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
-import { Link } from "wouter";
+import { Link, useSearch } from "wouter";
 import {
   Eye,
   Search,
@@ -78,6 +78,8 @@ import { escapeHtml } from "@/lib/escapeHtml";
 import { apiRequest } from "@/lib/queryClient";
 import { describePrintFailure } from "@/lib/print-errors";
 import { printPage } from "@/lib/printPage";
+import { isTillApp } from "@/lib/till";
+import { printedByHand } from "@/lib/tillOrders";
 
 const STATUSES = [
   "All",
@@ -596,7 +598,7 @@ export default function Orders() {
     }
   };
 
-  /** One order's paper, for the till's printer (server/orderPaper.ts). */
+  /** One order's paper: the one the till prints by itself when the order comes. */
   const [printingId, setPrintingId] = useState<number | null>(null);
   const printOrder = async (id: number) => {
     setPrintingId(id);
@@ -604,7 +606,10 @@ export default function Orders() {
       const { paper } = await (await apiRequest("GET", `/api/orders/${id}/paper`)).json();
       const failed = await printPage(paper);
       if (failed) toast({ ...describePrintFailure(failed, isAr, { invoiceSaved: false }), variant: "destructive" });
-      else if ((window as any).electronPOS) toast({ title: isAr ? `جارٍ طباعة الطلب #${id}` : `Printing order #${id}` });
+      else if (isTillApp()) {
+        printedByHand(id);
+        toast({ title: isAr ? `جارٍ طباعة الطلب #${id}` : `Printing order #${id}` });
+      }
     } catch {
       toast({ title: isAr ? "تعذّرت طباعة الطلب. يرجى المحاولة مرة أخرى." : "The order could not be printed. Try again.", variant: "destructive" });
     } finally {
@@ -618,12 +623,12 @@ export default function Orders() {
   };
 
   // A link from elsewhere in the admin opens one order: /admin/orders?open=123
-  // (e.g. a website order in a product's sales window on the POS).
+  // (e.g. a website order in a product's sales window on the POS, or the card of a new order).
+  const address = useSearch();
   useEffect(() => {
-    const id = Number(new URLSearchParams(window.location.search).get("open"));
+    const id = Number(new URLSearchParams(address).get("open"));
     if (Number.isInteger(id) && id > 0) handleViewDetails(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [address]);
 
   const handleStatusChange = async (id: number, status: string) => {
     try {
@@ -810,7 +815,7 @@ export default function Orders() {
  : "bg-amber-100 text-amber-800";
     return (
       <span
-        className={`inline-block px-2 py-1 rounded-full text-xs font-semibold ${cls}`}
+        className={`inline-block whitespace-nowrap px-2 py-1 rounded-full text-xs font-semibold ${cls}`}
       >
         {(t.orderStatus as any)?.[status] || status}
       </span>
@@ -1280,7 +1285,7 @@ export default function Orders() {
       )}
 
       {/* Desktop table */}
-      <div className="hidden md:block bg-card border border-border overflow-hidden">
+      <div className="hidden overflow-hidden rounded-xl border border-border bg-card md:block max-xl:[&_td]:px-2.5 max-xl:[&_th]:px-2.5 max-lg:[&_td]:px-1.5 max-lg:[&_th]:px-1.5">
         <Table>
           <TableHeader className="bg-secondary/50">
             <TableRow>
@@ -1469,10 +1474,10 @@ export default function Orders() {
                     return;
                   toggleSelect(o.id, index, e.shiftKey);
                 }}
-                className={`bg-card border p-4 space-y-3 transition-colors cursor-pointer select-none border-s-[3px] ${
+                className={`cursor-pointer select-none space-y-3 rounded-xl border bg-card p-4 transition-colors ${
                   isSelected
-                    ? "border-s-primary bg-primary/5 border-border"
-                    : "border-s-transparent border-border hover:bg-muted/30"
+                    ? "border-primary bg-primary/5 ring-1 ring-primary"
+                    : "border-border hover:bg-muted/30"
                 }`}
                 data-testid={`card-order-${o.id}`}
               >

@@ -393,11 +393,11 @@ export default function AdminCategories() {
                   {/* Text — fills rest, clicking expands */}
                   <button
                     type="button"
-                    className="flex-1 px-4 py-4 text-end hover:bg-muted/20 transition-colors min-w-0"
+                    className="flex-1 px-4 py-4 text-start lg:text-end hover:bg-muted/20 transition-colors min-w-0"
                     onClick={() => setExpandedCat(isExpanded ? null : cat.id)}
                     data-testid={`label-category-${cat.id}`}
                   >
-                    <div className="flex items-center gap-2 justify-end">
+                    <div className="flex items-center gap-2 justify-end max-lg:flex-row-reverse">
                       {(cat as any).showOnHome && <Home className="w-3.5 h-3.5 text-blue-500 flex-shrink-0" />}
                       <p className="font-semibold text-sm sm:text-base leading-snug">{displayName}</p>
                     </div>
@@ -410,7 +410,7 @@ export default function AdminCategories() {
                   {/* Edit button */}
                   <button
                     type="button"
-                    className="flex items-center justify-center w-10 self-stretch hover:bg-muted/30 transition-colors text-muted-foreground hover:text-foreground flex-shrink-0"
+                    className="flex items-center justify-center w-12 lg:w-10 self-stretch hover:bg-muted/30 transition-colors text-muted-foreground hover:text-foreground flex-shrink-0"
                     onClick={e => { e.stopPropagation(); openEditCat(cat); }}
                     data-testid={`button-edit-cat-${cat.id}`}
                     title={isAr ? "تعديل الفئة" : "Edit category"}
@@ -422,7 +422,7 @@ export default function AdminCategories() {
                 {/* Expanded section */}
                 {isExpanded && (
                   <div className="border-t border-border bg-muted/5 px-4 sm:px-6 py-5 space-y-5">
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
                       <Button
                         variant="ghost"
                         size="sm"
@@ -434,7 +434,7 @@ export default function AdminCategories() {
                         <Trash2 className="w-3.5 h-3.5 me-1" />
                         {isAr ? "حذف الفئة" : "Delete Category"}
                       </Button>
-                      <div className="flex items-center gap-4 flex-wrap justify-end">
+                      <div className="flex items-center gap-x-4 gap-y-3 flex-wrap justify-end max-sm:w-full max-sm:justify-between">
                         {/* Generate this category's photo (same clean theme as the rest of the site) */}
                         <AIGenerateImageButton
                           getPrompt={() => `women's ${cat.name || (cat as any).nameAr || ""}`}
@@ -460,7 +460,7 @@ export default function AdminCategories() {
                             {isAr ? "عرض في الرئيسية" : "Show on home"}
                           </span>
                         </div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 max-sm:w-full max-sm:justify-between">
                           <p className="text-sm font-medium">{isAr ? "التصنيفات الفرعية" : "Subcategories"}</p>
                           <Button size="sm" onClick={() => openAddSub(cat.id)} className="h-8" data-testid={`button-add-sub-${cat.id}`}>
                             <Plus className="w-3.5 h-3.5 me-1" />
@@ -477,7 +477,7 @@ export default function AdminCategories() {
                     ) : (
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                         {catSubs.map(sub => (
-                          <div key={sub.id} className="border border-border p-3 flex items-center gap-3 bg-background" data-testid={`subcategory-card-${sub.id}`}>
+                          <div key={sub.id} className="border border-border p-3 flex flex-wrap items-center gap-3 bg-background 2xl:flex-nowrap" data-testid={`subcategory-card-${sub.id}`}>
                             <button
                               type="button"
                               className="relative w-16 h-16 rounded-full overflow-hidden border border-border bg-muted/20 flex-shrink-0 group cursor-pointer"
@@ -510,15 +510,15 @@ export default function AdminCategories() {
                                 onChange={e => handleSubCardImageUpload(sub.id, e)}
                               />
                             </button>
-                            <div className="flex-1 min-w-0 text-end">
-                              <div className="flex items-center gap-1.5 justify-end">
+                            <div className="flex-1 min-w-0 text-start 2xl:text-end">
+                              <div className="flex items-center gap-1.5 justify-end max-2xl:flex-row-reverse">
                                 {(sub as any).showOnHome && <Home className="w-3 h-3 text-blue-500 flex-shrink-0" />}
                                 <p className="font-medium text-sm truncate">{isAr ? (sub.nameAr || sub.name) : sub.name}</p>
                               </div>
                               <p className="text-xs text-muted-foreground truncate">{isAr ? sub.name : (sub.nameAr || "")}</p>
                             </div>
-                            <div className="flex items-center gap-1.5 flex-shrink-0">
-                              <div className="flex flex-col items-center gap-0.5">
+                            <div className="flex items-center gap-1.5 flex-shrink-0 max-2xl:basis-full max-2xl:gap-3 max-2xl:border-t max-2xl:border-border/70 max-2xl:pt-3">
+                              <div className="flex items-center gap-1.5 2xl:flex-col 2xl:gap-0.5">
                                 <button
                                   type="button"
                                   onClick={() => handleToggleActive(sub)}
@@ -528,9 +528,9 @@ export default function AdminCategories() {
                                 >
                                   <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-all ${sub.isActive ? "end-0.5" : "start-0.5"}`} />
                                 </button>
-                                <span className="text-[9px] text-muted-foreground leading-none">{isAr ? "مفعّل" : "Active"}</span>
+                                <span className="text-xs 2xl:text-[9px] text-muted-foreground leading-none">{isAr ? "مفعّل" : "Active"}</span>
                               </div>
-                              <div className="flex flex-col items-center gap-0.5">
+                              <div className="flex items-center gap-1.5 2xl:flex-col 2xl:gap-0.5">
                                 <button
                                   type="button"
                                   onClick={() => handleToggleShowOnHome(sub)}
@@ -540,12 +540,12 @@ export default function AdminCategories() {
                                 >
                                   <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-all ${(sub as any).showOnHome ? "end-0.5" : "start-0.5"}`} />
                                 </button>
-                                <span className="text-[9px] text-muted-foreground leading-none">{isAr ? "رئيسية" : "Home"}</span>
+                                <span className="text-xs 2xl:text-[9px] text-muted-foreground leading-none">{isAr ? "رئيسية" : "Home"}</span>
                               </div>
-                              <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openEditSub(sub)} data-testid={`button-edit-sub-${sub.id}`}>
+                              <Button variant="ghost" size="icon" className="h-9 w-9 max-2xl:ms-auto 2xl:h-7 2xl:w-7" onClick={() => openEditSub(sub)} data-testid={`button-edit-sub-${sub.id}`}>
                                 <Edit2 className="w-3.5 h-3.5" />
                               </Button>
-                              <Button variant="ghost" size="icon" className="h-7 w-7 text-red-500" onClick={() => handleDeleteSub(sub.id)} data-testid={`button-delete-sub-${sub.id}`}>
+                              <Button variant="ghost" size="icon" className="h-9 w-9 text-red-500 max-2xl:-ms-2 2xl:h-7 2xl:w-7" onClick={() => handleDeleteSub(sub.id)} data-testid={`button-delete-sub-${sub.id}`}>
                                 <Trash2 className="w-3.5 h-3.5" />
                               </Button>
                             </div>
@@ -670,19 +670,19 @@ export default function AdminCategories() {
           </DialogHeader>
           <form onSubmit={handleSubmitSub} className="space-y-4 mt-2">
             <div className="space-y-1.5">
-              <label className="text-sm font-medium block text-end">{isAr ? "الاسم (إنجليزي) *" : "Name (English) *"}</label>
+              <label className="text-sm font-medium block text-start sm:text-end">{isAr ? "الاسم (إنجليزي) *" : "Name (English) *"}</label>
               <Input required value={subForm.name} onChange={e => setSubForm({ ...subForm, name: e.target.value })} dir="ltr" className="text-start" data-testid="input-sub-name" />
             </div>
             <div className="space-y-1.5">
-              <label className="text-sm font-medium block text-end">{isAr ? "الاسم (عربي)" : "Name (Arabic)"}</label>
+              <label className="text-sm font-medium block text-start sm:text-end">{isAr ? "الاسم (عربي)" : "Name (Arabic)"}</label>
               <Input value={subForm.nameAr} onChange={e => setSubForm({ ...subForm, nameAr: e.target.value })} dir="rtl" data-testid="input-sub-name-ar" />
             </div>
             <div className="space-y-1.5">
-              <label className="text-sm font-medium block text-end">{isAr ? "الرابط (slug)" : "Slug"}</label>
+              <label className="text-sm font-medium block text-start sm:text-end">{isAr ? "الرابط (slug)" : "Slug"}</label>
               <Input value={subForm.slug} onChange={e => setSubForm({ ...subForm, slug: e.target.value })} dir="ltr" className="font-mono text-sm text-start" data-testid="input-sub-slug" />
             </div>
             <div className="space-y-1.5">
-              <label className="text-sm font-medium block text-end">{isAr ? "الصورة" : "Image"}</label>
+              <label className="text-sm font-medium block text-start sm:text-end">{isAr ? "الصورة" : "Image"}</label>
               <div className="flex items-center gap-3">
                 <div className="flex-1 space-y-2">
                   <Input value={subForm.image} onChange={e => setSubForm({ ...subForm, image: e.target.value })} placeholder={isAr ? "رابط الصورة" : "Image URL"} className="text-xs" dir="ltr" data-testid="input-sub-image-url" />
@@ -738,7 +738,7 @@ export default function AdminCategories() {
               {confirm.title}
             </DialogTitle>
           </DialogHeader>
-          <p className="text-sm text-muted-foreground mt-2 text-end">{confirm.message}</p>
+          <p className="text-sm text-muted-foreground mt-2 text-start sm:text-end">{confirm.message}</p>
           <div className="flex gap-3 mt-4">
             <Button variant="outline" className="flex-1 rounded-none" onClick={closeConfirm}>{isAr ? "إلغاء" : "Cancel"}</Button>
             <Button variant="destructive" className="flex-1 rounded-none" onClick={confirm.onConfirm}>{isAr ? "حذف" : "Delete"}</Button>

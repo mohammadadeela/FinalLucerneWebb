@@ -35,7 +35,7 @@ function statusText(job: UploadJob) {
           <PauseCircle className="h-3 w-3" />
           {job.error === "signin"
             ? tx("سجّل الدخول ليكمل", "Sign in to continue")
-            : tx("متوقف مؤقتاً، يكمل وحده", "Paused, resumes by itself")}
+            : tx("متوقف مؤقتاً، سيُستأنف تلقائياً", "Paused, resumes by itself")}
         </span>
       );
     case "done":
@@ -147,7 +147,7 @@ export function R2MediaUploader({ onUploaded }: { onUploaded?: (items: R2Uploade
         {tx("اسحب الصور والفيديوهات وأفلتها هنا، أو استعمل الأزرار.", "Drag and drop photos and videos here, or use the buttons above.")}
         <span className="block mt-1 text-[11px]">
           {tx(
-            "الصورة حتى 25 ميغا والفيديو حتى 500 ميغا. تقدر تترك الصفحة: الرفع يكمل، وإذا أُغلق المتصفح يكمل وحده عند الرجوع.",
+            "الصورة حتى 25 ميغا والفيديو حتى 500 ميغا. يمكن مغادرة الصفحة أثناء الرفع، وإذا أُغلق المتصفح يُستأنف الرفع تلقائياً عند الرجوع.",
             "Images up to 25 MB, videos up to 500 MB. You can leave this page: uploads keep going, and resume by themselves if the browser closes.",
           )}
         </span>

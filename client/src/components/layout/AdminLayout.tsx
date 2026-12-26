@@ -121,7 +121,7 @@ export function AdminLayout({
           )}
         </div>
       </div>
-      <nav className="flex-1 py-4 px-3 space-y-0.5 overflow-y-auto">
+      <nav className="min-h-0 flex-1 py-3 px-3 space-y-0.5 overflow-y-auto">
         {navItems.map((item) => {
           const isActive = location === item.href || (item.href !== "/admin" && location.startsWith(item.href));
           return (
@@ -208,22 +208,22 @@ export function AdminLayout({
   }
 
   return (
-    // --admin-bar: the height of the bar on top (the till reads it).
-    <div className="min-h-screen bg-muted/30 flex flex-col [--admin-bar:3.5rem] md:flex-row">
-      {/* Desktop sidebar (beside the till it stays as tall as the screen, so the sale never scrolls away) */}
-      <aside className={`w-64 bg-card border-e border-border/60 hidden md:flex flex-col shrink-0 ${location.startsWith("/admin/pos") ? "sticky top-0 h-[100dvh]" : ""}`}>
+    // --admin-bar: the height of the bar on top (what sticks under it reads it too).
+    <div className="flex min-h-screen flex-col bg-muted/30 [--admin-bar:3.5rem] lg:flex-row">
+      {/* The menu stands beside the page on computers; on tablets and phones it slides in, so the page has the whole width. */}
+      <aside className="sticky top-0 h-[100dvh] w-64 bg-card border-e border-border/60 hidden lg:flex flex-col shrink-0">
         <SidebarContent />
       </aside>
 
       {/* Mobile drawer */}
-      {(mobileOpen || menuOpen) && drawer("md:hidden")}
+      {(mobileOpen || menuOpen) && drawer("lg:hidden")}
 
       <main className="flex-1 flex flex-col min-w-0">
         {/* Top bar */}
-        <div className="h-14 bg-card/95 backdrop-blur border-b border-border/60 flex items-center px-4 sm:px-6 justify-between sticky top-0 z-30">
+        <div className="sticky top-0 z-30 flex h-[var(--admin-bar)] shrink-0 items-center justify-between gap-3 border-b border-border/60 bg-card/95 px-4 backdrop-blur sm:px-6">
           <div className="flex items-center gap-3 min-w-0">
             <button
-              className="md:hidden p-2 -ms-2 rounded-md hover:bg-muted text-muted-foreground"
+              className="lg:hidden p-2.5 -ms-2.5 rounded-md hover:bg-muted text-muted-foreground"
               onClick={() => setMobileOpen(true)}
               data-testid="button-mobile-menu"
               aria-label="Open menu"
@@ -237,22 +237,25 @@ export function AdminLayout({
               </div>
             )}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             {isAdmin && <AdminUndoButton />}
             <Button
               variant="outline"
               size="sm"
               className="gap-2"
               onClick={toggleLanguage}
+              aria-label={language === "ar" ? "English" : "العربية"}
+              title={language === "ar" ? "English" : "العربية"}
               data-testid="button-language-toggle"
             >
               <Globe className="w-4 h-4" />
-              <span className="hidden sm:inline">{language === "ar" ? "English" : "العربية"}</span>
+              <span className="hidden xl:inline">{language === "ar" ? "English" : "العربية"}</span>
             </Button>
-            <Link href="/">
-              <Button variant="outline" size="sm" className="gap-2" data-testid="link-goto-website">
+            {/* (On a phone the way to the shop is in the menu.) */}
+            <Link href="/" className="hidden sm:block">
+              <Button variant="outline" size="sm" className="gap-2" aria-label={language === "ar" ? "الموقع" : "Website"} title={language === "ar" ? "الموقع" : "Website"} data-testid="link-goto-website">
                 <ExternalLink className="w-4 h-4" />
-                <span className="hidden sm:inline">{language === "ar" ? "الموقع" : "Website"}</span>
+                <span className="hidden xl:inline">{language === "ar" ? "الموقع" : "Website"}</span>
               </Button>
             </Link>
             <Button
@@ -260,16 +263,18 @@ export function AdminLayout({
               size="sm"
               className="dark-red-zone gap-2 text-destructive hover:text-destructive hover:bg-destructive/10"
               onClick={() => logout.mutate()}
+              aria-label={t.admin.logout}
+              title={t.admin.logout}
               data-testid="button-admin-signout-top"
             >
               <LogOut className="w-4 h-4" />
-              <span className="hidden sm:inline">{t.admin.logout}</span>
+              <span className="hidden xl:inline">{t.admin.logout}</span>
             </Button>
           </div>
         </div>
 
-        {/* (A page with a bar kept in sight at the bottom, like the bulk upload's, scrolls with the window, not in a box of its own.) */}
-        <div className="flex-1 p-4 sm:p-6 md:p-8 overflow-auto has-[[data-sticky-bar]]:overflow-visible">
+        {/* (Clipped, not a scroll box of its own: what a page keeps in sight while it scrolls needs that.) */}
+        <div className="flex-1 overflow-x-clip p-4 sm:p-6 xl:p-8">
           {children}
         </div>
       </main>

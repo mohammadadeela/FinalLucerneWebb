@@ -1,5 +1,7 @@
 import "dotenv/config";
 import { TRUSTED_PROXIES } from "./clientIp";
+import { ensureTillOrderTables } from "./tillOrders";
+import { TILL_ORDERS_PATH } from "@shared/tillOrders";
 import { startAutoViews } from "./autoViews";
 import express, { type Request, Response, NextFunction } from "express";
 import cors from "cors";
@@ -235,7 +237,9 @@ app.use((req, res, next) => {
 
   res.on("finish", () => {
     const duration = Date.now() - start;
-    if (path.startsWith("/api") && !path.startsWith("/api/m/")) {
+    // The till asks about website orders every few seconds: "nothing new" is not worth a line.
+    const nothingNew = path === TILL_ORDERS_PATH && res.statusCode === 204;
+    if (path.startsWith("/api") && !path.startsWith("/api/m/") && !nothingNew) {
       let logLine = `${req.method} ${path} ${res.statusCode} in ${duration}ms`;
       if (!isProdLogger && capturedJsonResponse) {
         const s = JSON.stringify(capturedJsonResponse);
@@ -595,6 +599,13 @@ async function ensureProductSchemaAndLegacyData() {
     `));
   } catch (e) {
     console.error("[startup] order bookkeeping migration failed:", e);
+  }
+
+  // Which till printed which website order (tillOrders.ts). New empty tables only.
+  try {
+    await withRetry(ensureTillOrderTables);
+  } catch (e) {
+    console.error("[startup] till orders migration failed:", e);
   }
 
   // Ensure product_events table exists (auto-migration for production)

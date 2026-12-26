@@ -84,10 +84,10 @@ export default function BulkAIGenerate({ items, label: labelProp, note }: { item
         className="flex w-full items-center justify-between gap-3 px-4 py-3 text-start"
         data-testid="button-bulk-ai-toggle"
       >
-        <span className="text-xs text-muted-foreground">{open ? tx("إخفاء", "Hide") : tx(`${items.length} صورة`, `${items.length} images`)}</span>
+        <span className="shrink-0 text-xs text-muted-foreground">{open ? tx("إخفاء", "Hide") : tx(`${items.length} صورة`, `${items.length} images`)}</span>
         <span className="flex items-center gap-2 text-sm font-semibold text-primary">
           {label}
-          <Bot className="h-4 w-4" />
+          <Bot className="h-4 w-4 shrink-0" />
         </span>
       </button>
       {open && (

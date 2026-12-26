@@ -298,7 +298,7 @@ export default function Dashboard() {
     URL.revokeObjectURL(url);
   };
 
-  const selectCls = "h-9 text-sm rounded-md border border-border bg-background px-2.5 focus:outline-none focus:ring-2 focus:ring-ring";
+  const selectCls = "h-10 min-w-0 text-sm rounded-md sm:h-9 border border-border bg-background px-2.5 focus:outline-none focus:ring-2 focus:ring-ring";
   const dayLabel = (d: Date) => {
     const now = new Date();
     if (isSameDay(d, now)) return ar ? "اليوم" : "Today";
@@ -333,9 +333,9 @@ export default function Dashboard() {
 
       {/* Period */}
       <div className="flex flex-wrap items-center gap-2 mb-4">
-        <div className="flex items-center gap-1 p-1 rounded-lg bg-muted/60">
+        <div className="grid w-full grid-cols-5 gap-1 p-1 rounded-lg bg-muted/60 sm:flex sm:w-auto sm:items-center">
           {([["today", ar ? "اليوم" : "Today"], ["yesterday", ar ? "أمس" : "Yesterday"], ["7d", ar ? "7 أيام" : "7 days"], ["30d", ar ? "30 يوم" : "30 days"], ["custom", ar ? "مخصص" : "Custom"]] as [Preset, string][]).map(([k, label]) => (
-            <button key={k} onClick={() => setPreset(k)} className={`px-3.5 py-1.5 rounded-md text-sm font-medium transition-colors ${preset === k ? "bg-background shadow-sm text-foreground" : "text-muted-foreground hover:text-foreground"}`} data-testid={`activity-period-${k}`}>
+            <button key={k} onClick={() => setPreset(k)} className={`h-9 whitespace-nowrap rounded-md px-1 text-[13px] font-medium transition-colors sm:px-3.5 sm:text-sm ${preset === k ? "bg-background shadow-sm text-foreground" : "text-muted-foreground hover:text-foreground"}`} data-testid={`activity-period-${k}`}>
               {label}
             </button>
           ))}
@@ -400,21 +400,21 @@ export default function Dashboard() {
       </div>
 
       {/* Filters */}
-      <div className="flex flex-wrap items-center gap-2 mb-3">
-        <Filter className="w-4 h-4 text-muted-foreground" />
-        <select value={groupFilter} onChange={(e) => setGroupFilter(e.target.value as any)} className={selectCls} data-testid="select-activity-group">
+      <div className="mb-3 grid grid-cols-2 items-center gap-2 sm:flex sm:flex-wrap">
+        <Filter className="hidden w-4 h-4 text-muted-foreground sm:block" />
+        <select value={groupFilter} onChange={(e) => setGroupFilter(e.target.value as any)} className={selectCls} aria-label={ar ? "نوع الإجراء" : "Kind of action"} data-testid="select-activity-group">
           <option value="all">{ar ? "كل الإجراءات" : "All actions"}</option>
           <option value="attention">{ar ? "⚠ يستحق الانتباه" : "⚠ Needs attention"}</option>
           {(Object.keys(GROUP_LABEL) as Group[]).map((g) => <option key={g} value={g}>{ar ? GROUP_LABEL[g].ar : GROUP_LABEL[g].en}</option>)}
         </select>
-        <select value={userFilter} onChange={(e) => setUserFilter(e.target.value === "all" ? "all" : Number(e.target.value))} className={selectCls} data-testid="select-activity-user">
+        <select value={userFilter} onChange={(e) => setUserFilter(e.target.value === "all" ? "all" : Number(e.target.value))} className={selectCls} aria-label={ar ? "عضو الفريق" : "Who"} data-testid="select-activity-user">
           <option value="all">{ar ? "كل الفريق" : "All staff"}</option>
           {staff.map((u) => <option key={u.id} value={u.id}>{u.fullName || u.email}</option>)}
         </select>
-        <div className="relative ms-auto">
+        <div className="relative col-span-2 sm:ms-auto">
           <Search className="absolute start-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
-          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={ar ? "ابحث: اسم، فاتورة، منتج…" : "Search: name, invoice, product…"} className="h-9 ps-8 w-64 text-sm" data-testid="input-activity-search" />
-          {search && <button onClick={() => setSearch("")} className="absolute end-2 top-1/2 -translate-y-1/2 text-muted-foreground"><X className="w-3 h-3" /></button>}
+          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={ar ? "ابحث: اسم، فاتورة، منتج…" : "Search: name, invoice, product…"} className="h-10 w-full ps-8 text-sm sm:h-9 sm:w-64" data-testid="input-activity-search" />
+          {search && <button onClick={() => setSearch("")} className="absolute end-0 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center text-muted-foreground" aria-label={ar ? "مسح" : "Clear"}><X className="w-3.5 h-3.5" /></button>}
         </div>
         <span className="text-xs text-muted-foreground ltr-num">{filtered.length} / {rows.length}</span>
       </div>
@@ -432,7 +432,7 @@ export default function Dashboard() {
         <div className="space-y-6">
           {byDay.map((g) => (
             <div key={g.day.toISOString()}>
-              <div className="sticky top-0 z-10 bg-background/95 backdrop-blur py-1.5 mb-2 flex items-center gap-2">
+              <div className="sticky top-[var(--admin-bar)] z-10 bg-background/95 backdrop-blur py-1.5 mb-2 flex items-center gap-2">
                 <span className="text-sm font-bold">{dayLabel(g.day)}</span>
                 <span className="text-[11px] text-muted-foreground">{actionCount(g.rows.length, ar)}</span>
                 <span className="flex-1 h-px bg-border" />

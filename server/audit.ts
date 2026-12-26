@@ -96,6 +96,8 @@ const IGNORED = [
   /^\/api\/lahza/, /^\/api\/loyalty/, /^\/api\/exchange-requests$/, /^\/api\/reviews/, /^\/api\/wishlist/,
   // Saved work in progress (the R2 upload), written every few seconds while the admin works.
   /^\/api\/admin\/drafts\//,
+  // The till asking about website orders, every few seconds.
+  /^\/api\/pos\/website-orders$/,
   /^\/api\/auth\/(firebase|phone|twilio|wa-|send-signup|verify-signup|forgot|reset|verify-reset|register)/,
 ];
 

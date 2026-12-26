@@ -140,9 +140,9 @@ export function AdminUndoButton() {
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!revertingId) setOpen(next); }}>
       <DialogTrigger asChild>
-        <Button type="button" variant="outline" size="sm" className="gap-2" data-testid="button-admin-undo-history">
+        <Button type="button" variant="outline" size="sm" className="gap-2" aria-label={ar ? "التراجع عن تعديل" : "Undo changes"} title={ar ? "التراجع عن تعديل" : "Undo changes"} data-testid="button-admin-undo-history">
           <History className="w-4 h-4" />
-          <span className="hidden sm:inline">{ar ? "التراجع عن تعديل" : "Undo changes"}</span>
+          <span className="hidden xl:inline">{ar ? "التراجع عن تعديل" : "Undo changes"}</span>
         </Button>
       </DialogTrigger>
       <DialogContent className="w-[calc(100%-1.5rem)] sm:max-w-lg rounded-lg max-h-[88vh] overflow-hidden flex flex-col" dir={ar ? "rtl" : "ltr"}>

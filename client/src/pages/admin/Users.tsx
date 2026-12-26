@@ -48,6 +48,9 @@ import {
 } from "@/components/ui/dialog";
 import { format } from "date-fns";
 import { useOrder, useUpdateOrderStatus } from "@/hooks/use-orders";
+import { useBelow } from "@/hooks/use-mobile";
+import { AccountsList } from "./users/AccountsList";
+import { Confirm, type Question } from "./users/Confirm";
 
 type AdminUser = {
   id: number;
@@ -149,6 +152,9 @@ export default function AdminUsers() {
   const [selectedOrderId, setSelectedOrderId] = useState<number | null>(null);
   const [showOrderDetail, setShowOrderDetail] = useState(false);
   const [orderFilter, setOrderFilter] = useState<"all" | "Pending" | "OnTheWay" | "Delivered" | "Cancelled">("all");
+  // Phones and tablets get the list made for them; the wide table is for computers.
+  const compact = useBelow(1280);
+  const [question, setQuestion] = useState<Question | null>(null);
 
   const { data: users = [], isLoading } = useQuery<AdminUser[]>({
     queryKey: ["/api/admin/users"],
@@ -389,9 +395,89 @@ export default function AdminUsers() {
     ).length,
   };
 
+  const filterCards = [
+    {
+      key: "all",
+      short: isAr ? "الكل" : "All",
+      label: t.admin.totalUsers,
+      value: stats.total,
+      icon: Users,
+      color: "text-blue-600",
+      bg: "bg-blue-50",
+      ring: "ring-blue-400",
+      activeBorder: "border-blue-400",
+    },
+    {
+      key: "active",
+      short: isAr ? "النشطون" : "Active",
+      label: t.admin.activeUsers,
+      value: stats.active,
+      icon: UserCheck,
+      color: "text-green-600",
+      bg: "bg-green-50",
+      ring: "ring-green-400",
+      activeBorder: "border-green-400",
+    },
+    {
+      key: "blocked",
+      short: isAr ? "المحظورون" : "Blocked",
+      label: t.admin.blockedUsers,
+      value: stats.blocked,
+      icon: UserX,
+      color: "text-red-600",
+      bg: "bg-red-50",
+      ring: "ring-red-400",
+      activeBorder: "border-red-400",
+    },
+    {
+      key: "employees",
+      short: isAr ? "الموظفون" : "Employees",
+      label: language === "ar" ? "الموظفون" : "Employees",
+      value: stats.employees,
+      icon: Receipt,
+      color: "text-amber-600",
+      bg: "bg-amber-50",
+      ring: "ring-amber-400",
+      activeBorder: "border-amber-400",
+    },
+    {
+      key: "admins",
+      short: isAr ? "المديرون" : "Admins",
+      label: t.admin.adminUsers,
+      value: stats.admins,
+      icon: Shield,
+      color: "text-purple-600",
+      bg: "bg-purple-50",
+      ring: "ring-purple-400",
+      activeBorder: "border-purple-400",
+    },
+    {
+      key: "highCancel",
+      short: isAr ? "إلغاء +2 مرات" : "Cancelled +2×",
+      label: language === "ar" ? "إلغاء +2 مرات" : "Cancelled +2×",
+      value: stats.highCancel,
+      icon: PackageX,
+      color: "text-orange-600",
+      bg: "bg-orange-50",
+      ring: "ring-orange-400",
+      activeBorder: "border-orange-400",
+    },
+    {
+      key: "bestCustomers",
+      short: isAr ? "أفضل الزبائن" : "Best Customers",
+      label: language === "ar" ? "أفضل الزبائن" : "Best Customers",
+      value: stats.bestCustomers,
+      icon: Crown,
+      color: "text-yellow-600",
+      bg: "bg-yellow-50",
+      ring: "ring-yellow-400",
+      activeBorder: "border-yellow-400",
+    },
+  ] as const;
+
   return (
     <AdminLayout>
-      <div style={{ zoom: 0.8 }}>
+      <div style={compact ? undefined : { zoom: 0.8 }}>
       <AdminPageHeader
         title={t.admin.users}
         description={t.admin.manageUsers}
@@ -400,82 +486,35 @@ export default function AdminUsers() {
         testId="text-users-title"
       />
 
+      {compact ? (
+        <AccountsList
+          everyone={users}
+          list={filtered}
+          loading={isLoading}
+          search={search}
+          onSearch={setSearch}
+          filters={filterCards.map((card) => ({ key: card.key, label: card.short, value: card.value }))}
+          filter={filterType}
+          onFilter={setFilterType}
+          meId={currentUser?.id}
+          highlightId={highlightUserId}
+          busy={updateMutation.isPending || deleteMutation.isPending || bulkPending}
+          selected={selectedIds}
+          onSelect={setSelectedIds}
+          onBulk={handleBulkAction}
+          onBulkDelete={handleBulkDelete}
+          onOrders={(user) => { setOrderFilter("all"); setViewingUser(user); }}
+          onSales={setSalesEmployee}
+          onBlock={handleBlock}
+          onRole={handleRoleChange}
+          onDelete={handleDelete}
+          ask={setQuestion}
+        />
+      ) : (
+      <>
       {/* Stats — clickable filter cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3 mb-6">
-        {(
-          [
-            {
-              key: "all",
-              label: t.admin.totalUsers,
-              value: stats.total,
-              icon: Users,
-              color: "text-blue-600",
-              bg: "bg-blue-50",
-              ring: "ring-blue-400",
-              activeBorder: "border-blue-400",
-            },
-            {
-              key: "active",
-              label: t.admin.activeUsers,
-              value: stats.active,
-              icon: UserCheck,
-              color: "text-green-600",
-              bg: "bg-green-50",
-              ring: "ring-green-400",
-              activeBorder: "border-green-400",
-            },
-            {
-              key: "blocked",
-              label: t.admin.blockedUsers,
-              value: stats.blocked,
-              icon: UserX,
-              color: "text-red-600",
-              bg: "bg-red-50",
-              ring: "ring-red-400",
-              activeBorder: "border-red-400",
-            },
-            {
-              key: "employees",
-              label: language === "ar" ? "الموظفون" : "Employees",
-              value: stats.employees,
-              icon: Receipt,
-              color: "text-amber-600",
-              bg: "bg-amber-50",
-              ring: "ring-amber-400",
-              activeBorder: "border-amber-400",
-            },
-            {
-              key: "admins",
-              label: t.admin.adminUsers,
-              value: stats.admins,
-              icon: Shield,
-              color: "text-purple-600",
-              bg: "bg-purple-50",
-              ring: "ring-purple-400",
-              activeBorder: "border-purple-400",
-            },
-            {
-              key: "highCancel",
-              label: language === "ar" ? "إلغاء +2 مرات" : "Cancelled +2×",
-              value: stats.highCancel,
-              icon: PackageX,
-              color: "text-orange-600",
-              bg: "bg-orange-50",
-              ring: "ring-orange-400",
-              activeBorder: "border-orange-400",
-            },
-            {
-              key: "bestCustomers",
-              label: language === "ar" ? "أفضل الزبائن" : "Best Customers",
-              value: stats.bestCustomers,
-              icon: Crown,
-              color: "text-yellow-600",
-              bg: "bg-yellow-50",
-              ring: "ring-yellow-400",
-              activeBorder: "border-yellow-400",
-            },
-          ] as const
-        ).map((card) => {
+        {filterCards.map((card) => {
           const isActive = filterType === card.key;
           return (
             <button
@@ -981,6 +1020,10 @@ export default function AdminUsers() {
           </table>
         )}
       </div>
+      </>
+      )}
+
+      <Confirm question={question} onClose={() => setQuestion(null)} />
 
       {/* Employee POS sales dialog */}
       <EmployeeSalesDialog user={salesEmployee} onClose={() => setSalesEmployee(null)} />
@@ -990,9 +1033,9 @@ export default function AdminUsers() {
         open={!!viewingUser}
         onOpenChange={(o) => !o && setViewingUser(null)}
       >
-        <DialogContent className="w-[calc(100%-1rem)] sm:max-w-3xl max-h-[85vh] overflow-hidden flex flex-col">
+        <DialogContent className="flex max-h-[85dvh] w-[calc(100%-1rem)] flex-col overflow-hidden sm:max-w-3xl">
           <DialogHeader className="shrink-0">
-            <DialogTitle className="flex items-center gap-3">
+            <DialogTitle className="flex items-center gap-3 max-sm:text-start max-sm:leading-snug">
               <div className="w-9 h-9 rounded-full bg-primary/10 flex items-center justify-center text-sm font-bold text-primary shrink-0">
                 {viewingUser
                   ? getInitials(viewingUser.fullName, viewingUser.email)
@@ -1073,8 +1116,8 @@ export default function AdminUsers() {
                 </p>
               </div>
             ) : (
-              <table className="w-full text-sm">
-                <thead className="sticky top-0 bg-card z-10">
+              <table className="w-full text-sm max-sm:block">
+                <thead className="sticky top-0 bg-card z-10 max-sm:hidden">
                   <tr className="border-b border-border bg-muted/40 text-muted-foreground text-xs uppercase tracking-wide">
                     <th className="px-4 py-2.5 text-start">
                       {isAr ? "رقم الطلب" : "Order #"}
@@ -1093,7 +1136,7 @@ export default function AdminUsers() {
                     </th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody className="max-sm:block">
                   {[...userOrders]
                     .filter((order) => {
                       if (orderFilter === "all") return true;
@@ -1108,13 +1151,13 @@ export default function AdminUsers() {
                       <tr
                         key={order.id}
                         onClick={() => handleViewOrder(order.id)}
-                        className="border-b border-border last:border-0 hover:bg-primary/5 cursor-pointer transition-colors group"
+                        className="border-b border-border last:border-0 hover:bg-primary/5 cursor-pointer transition-colors group max-sm:grid max-sm:grid-cols-[1fr_auto] max-sm:gap-x-3 max-sm:gap-y-1.5 max-sm:px-1 max-sm:py-3 max-sm:[&>td]:p-0"
                         data-testid={`row-user-order-${order.id}`}
                       >
                         <td className="px-4 py-3 font-mono font-semibold group-hover:text-primary transition-colors">
                           <span className="ltr-num">#{order.id.toString().padStart(6, "0")}</span>
                         </td>
-                        <td className="px-4 py-3 text-muted-foreground text-xs">
+                        <td className="px-4 py-3 text-muted-foreground text-xs max-sm:order-3">
                           <span className="ltr-num">{order.createdAt
                             ? format(
                                 new Date(order.createdAt),
@@ -1122,10 +1165,10 @@ export default function AdminUsers() {
                               )
                             : "—"}</span>
                         </td>
-                        <td className="px-4 py-3 text-muted-foreground">
+                        <td className="px-4 py-3 text-muted-foreground max-sm:order-4 max-sm:text-end max-sm:text-xs">
                           {order.city}
                         </td>
-                        <td className="px-4 py-3 text-center">
+                        <td className="px-4 py-3 text-center max-sm:order-5 max-sm:text-start">
                           <span
                             className={`inline-flex px-2 py-0.5 rounded-full text-xs font-semibold ${STATUS_COLORS[order.status] || "bg-muted text-muted-foreground"}`}
                           >
@@ -1133,7 +1176,7 @@ export default function AdminUsers() {
                               order.status}
                           </span>
                         </td>
-                        <td className="px-4 py-3 text-end font-semibold">
+                        <td className="px-4 py-3 text-end font-semibold max-sm:order-2">
                           <span className="ltr-num">₪{parseFloat(order.totalAmount).toFixed(2)}</span>
                         </td>
                       </tr>

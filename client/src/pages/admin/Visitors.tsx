@@ -354,7 +354,7 @@ export default function AdminVisitors() {
           <div className={`${card} mt-4`} data-testid="card-visitors-recent">
             <h2 className={cardTitle}>{tr("آخر الزيارات", "Latest visits")}</h2>
             <div className="mt-2 overflow-x-auto">
-              <table className="w-full min-w-[560px] text-sm">
+              <table className="phone-cards w-full min-w-[560px] text-sm">
                 <thead>
                   <tr className="border-b border-border/60 text-xs text-muted-foreground">
                     <th className="py-2 text-start font-medium">{tr("الوقت", "Time")}</th>
@@ -370,7 +370,7 @@ export default function AdminVisitors() {
                       <td className="whitespace-nowrap py-2 pe-3 tabular-nums text-muted-foreground">
                         {new Intl.DateTimeFormat(isAr ? "ar-EG-u-nu-latn" : "en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(v.at))}
                       </td>
-                      <td className="py-2 pe-3">
+                      <td data-label={tr("المصدر", "Source")} className="py-2 pe-3">
                         <span className="flex items-center gap-2 text-foreground">
                           <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: colorOf(v.source) }} />
                           {v.source === "ai" || v.source === "referral" || v.source === "social" || v.source === "search" ? (v.detail || sourceName(v.source)) : sourceName(v.source)}
@@ -378,9 +378,9 @@ export default function AdminVisitors() {
                           {v.ordered && <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700">{tr("طلب", "Ordered")}</span>}
                         </span>
                       </td>
-                      <td className="max-w-[220px] truncate py-2 pe-3 text-muted-foreground"><bdi dir="ltr" className="inline-block">{v.landing}</bdi></td>
-                      <td className="whitespace-nowrap py-2 pe-3 text-muted-foreground">{deviceName(v.device)}{v.country ? ` · ${countryName(v.country)}` : ""}</td>
-                      <td className="py-2 text-end tabular-nums text-foreground">{number.format(v.pageviews)}</td>
+                      <td data-label={tr("أول صفحة", "First page")} className="max-w-[220px] truncate py-2 pe-3 text-muted-foreground"><bdi dir="ltr" className="inline-block">{v.landing}</bdi></td>
+                      <td data-label={tr("الجهاز", "Device")} className="whitespace-nowrap py-2 pe-3 text-muted-foreground">{deviceName(v.device)}{v.country ? ` · ${countryName(v.country)}` : ""}</td>
+                      <td data-label={tr("صفحات", "Pages")} className="py-2 text-end tabular-nums text-foreground">{number.format(v.pageviews)}</td>
                     </tr>
                   ))}
                 </tbody>

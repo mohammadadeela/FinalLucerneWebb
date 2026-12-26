@@ -287,10 +287,24 @@ export default function DatabaseAdmin() {
       />
 
       {/* Body */}
-      <div className="flex gap-4 h-[calc(100vh-14rem)] min-h-[500px]">
+      <div className="flex flex-col gap-3 h-[calc(100dvh-15.5rem)] min-h-[500px] md:flex-row md:gap-4 md:h-[calc(100vh-14rem)]">
+
+        {/* On a phone the tables are one list to pick from, so the rows have the whole width */}
+        <select
+          value={selectedTable ?? ""}
+          onChange={(e) => e.target.value && selectTable(e.target.value)}
+          className="h-11 w-full shrink-0 rounded-xl border border-border bg-background px-3 font-mono text-sm md:hidden"
+          aria-label={ar ? "الجداول" : "Tables"}
+          data-testid="select-table"
+        >
+          <option value="">{ar ? "اختر جدولاً من القائمة" : "Select a table to browse its data"}</option>
+          {tables.map((t) => (
+            <option key={t.name} value={t.name}>{t.name} ({t.count.toLocaleString("en-US")})</option>
+          ))}
+        </select>
 
         {/* ── Table list sidebar ───────────────────────────────────── */}
-        <div className="w-52 shrink-0 flex flex-col bg-muted/20 border border-border rounded-xl overflow-hidden">
+        <div className="hidden w-52 shrink-0 flex-col bg-muted/20 border border-border rounded-xl overflow-hidden md:flex">
           <div className="px-3 py-2.5 border-b border-border">
             <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
               <Table className="w-3.5 h-3.5" />
@@ -332,7 +346,7 @@ export default function DatabaseAdmin() {
         </div>
 
         {/* ── Main panel ──────────────────────────────────────────── */}
-        <div className="flex-1 flex flex-col min-w-0 border border-border rounded-xl overflow-hidden bg-background">
+        <div className="flex-1 flex flex-col min-w-0 min-h-0 border border-border rounded-xl overflow-hidden bg-background">
           {!selectedTable ? (
             /* Empty state */
             <div className="flex-1 flex flex-col items-center justify-center gap-3 text-muted-foreground">
@@ -343,7 +357,7 @@ export default function DatabaseAdmin() {
             <>
               {/* Panel header */}
               <div className="flex items-center gap-3 px-4 py-3 border-b border-border bg-muted/20 flex-wrap gap-y-2">
-                <span className="font-mono font-bold text-sm">{selectedTable}</span>
+                <span className="hidden font-mono font-bold text-sm md:inline">{selectedTable}</span>
                 <span className="text-xs text-muted-foreground">
                   {tableData ? `${tableData.total.toLocaleString("en-US")} ${ar ? "صف" : "rows"}` : ""}
                 </span>
@@ -386,13 +400,13 @@ export default function DatabaseAdmin() {
                 <>
                   {/* Search + Add row bar */}
                   <div className="flex items-center gap-2 px-4 py-2 border-b border-border">
-                    <div className="flex items-center gap-2 flex-1 bg-muted/40 border border-border rounded-lg px-3 py-1.5">
+                    <div className="flex min-w-0 items-center gap-2 flex-1 bg-muted/40 border border-border rounded-lg px-3 py-1.5">
                       <Search className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
                       <input
                         value={search}
                         onChange={(e) => setSearch(e.target.value)}
                         placeholder={ar ? "بحث في النصوص..." : "Search text columns..."}
-                        className="flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+                        className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
                         data-testid="input-db-search"
                       />
                       {search && (
@@ -403,7 +417,7 @@ export default function DatabaseAdmin() {
                     </div>
                     <button
                       onClick={() => { setShowInsertRow(true); setInsertValues({}); }}
-                      className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-foreground text-background hover:opacity-90 transition-opacity font-medium"
+                      className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs px-3 py-1.5 rounded-lg bg-foreground text-background hover:opacity-90 transition-opacity font-medium"
                       data-testid="button-insert-row"
                     >
                       <Plus className="w-3.5 h-3.5" />
@@ -593,7 +607,7 @@ export default function DatabaseAdmin() {
                                 ) : (
                                   <button
                                     onClick={() => setDeleteConfirmId(row.id)}
-                                    className="p-1.5 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors opacity-0 group-hover:opacity-100"
+                                    className="p-1.5 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
                                     data-testid={`button-delete-row-${row.id}`}
                                     title={ar ? "حذف الصف" : "Delete row"}
                                   >

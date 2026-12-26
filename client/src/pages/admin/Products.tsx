@@ -26,6 +26,7 @@ import {
   useDeleteProduct,
 } from "@/hooks/use-products";
 import { useCategories } from "@/hooks/use-categories";
+import { useBelow } from "@/hooks/use-mobile";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -1339,6 +1340,9 @@ export default function Products() {
     }
     return "table";
   });
+  // The table is ten columns wide: a screen without room for it gets the cards.
+  const narrow = useBelow(1360);
+  const shownAs = viewMode === "table" && narrow ? "grid" : viewMode;
   const setViewMode = (mode: "table" | "grid" | "bulk-upload") => {
     setViewModeState(mode);
     try {
@@ -4617,7 +4621,7 @@ export default function Products() {
                 </span>
               )}
             </button>
-            <div className="ms-auto inline-flex h-10 items-center rounded-md border border-input bg-background p-0.5 shadow-sm">
+            <div className="ms-auto hidden h-10 items-center rounded-md border border-input bg-background p-0.5 shadow-sm min-[1360px]:inline-flex">
               <button
                 onClick={() => setViewMode("table")}
                 className={`flex items-center justify-center w-8 h-8 rounded transition-all ${viewMode === "table" ? "bg-foreground text-background shadow-sm" : "text-muted-foreground hover:text-foreground hover:bg-muted"}`}
@@ -4836,7 +4840,7 @@ export default function Products() {
                 }}
               >
                 <SelectTrigger
-                  className="h-8 w-[145px] sm:w-[180px] rounded-md border-amber-300 bg-background text-xs shadow-none"
+                  className="h-10 w-full rounded-md border-amber-300 bg-background text-xs shadow-none sm:h-8 sm:w-[180px]"
                   data-testid="select-low-stock-category"
                 >
                   <SelectValue />
@@ -4863,7 +4867,7 @@ export default function Products() {
                 }}
               >
                 <SelectTrigger
-                  className="h-8 w-[160px] sm:w-[200px] rounded-md border-amber-300 bg-background text-xs shadow-none"
+                  className="h-10 w-full rounded-md border-amber-300 bg-background text-xs shadow-none sm:h-8 sm:w-[200px]"
                   data-testid="select-low-stock-subcategory"
                 >
                   <SelectValue />
@@ -4965,14 +4969,16 @@ export default function Products() {
             )}
 
             {lowStockProducts.length > 0 && (
-              <div className="border border-amber-200 dark:border-amber-800 rounded-md bg-white dark:bg-background overflow-x-auto">
-                <table className="w-full min-w-[1050px] text-xs">
-                  <thead>
-                    <tr className="border-b border-amber-200 dark:border-amber-800 bg-amber-100/60 dark:bg-amber-900/20">
-                      <th className="px-3 py-2.5 text-start font-semibold text-amber-800 dark:text-amber-300 w-8">
+              /* On phones and tablets each product is a card instead of a row */
+              <div className="border border-amber-200 dark:border-amber-800 rounded-md bg-white dark:bg-background lg:overflow-x-auto">
+                <table className="w-full text-xs max-lg:block lg:min-w-[1050px]">
+                  <thead className="max-lg:block">
+                    <tr className="border-b border-amber-200 dark:border-amber-800 bg-amber-100/60 dark:bg-amber-900/20 max-lg:block max-lg:[&>th:not(:first-child)]:hidden">
+                      <th className="px-3 py-2.5 text-start font-semibold text-amber-800 dark:text-amber-300 w-8 max-lg:block max-lg:w-full">
+                        <label className="inline-flex cursor-pointer items-center gap-3">
                         <input
                           type="checkbox"
-                          className="accent-amber-500"
+                          className="accent-amber-500 max-lg:h-5 max-lg:w-5"
                           checked={
                             selectedLowStockIds.size === lowStockProducts.length &&
                             lowStockProducts.length > 0
@@ -4986,6 +4992,8 @@ export default function Products() {
                           }
                           aria-label={language === "ar" ? "تحديد الكل" : "Select all"}
                         />
+                        <span className="lg:hidden">{language === "ar" ? "تحديد الكل" : "Select all"}</span>
+                        </label>
                       </th>
                       <th className="px-2 py-2.5 text-start font-semibold text-amber-800 dark:text-amber-300 w-16">
                         {language === "ar" ? "الصورة" : "Photo"}
@@ -5013,7 +5021,7 @@ export default function Products() {
                       </th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody className="max-lg:block">
                     {lowStockProducts.map((p) => {
                       const imgs = getProductImages(p);
                       const thumb = imgs[0];
@@ -5024,7 +5032,7 @@ export default function Products() {
                       return (
                         <tr
                           key={p.id}
-                          className={`border-b border-amber-100 dark:border-amber-900/30 transition-colors ${
+                          className={`border-b border-amber-100 dark:border-amber-900/30 transition-colors max-lg:flex max-lg:flex-wrap max-lg:items-center max-lg:gap-x-3 max-lg:gap-y-2 max-lg:p-3 max-lg:last:border-0 max-lg:[&>td]:p-0 ${
                             selectedLowStockIds.has(p.id)
                               ? "bg-amber-100/70 dark:bg-amber-900/20"
                               : "hover:bg-amber-50/80 dark:hover:bg-amber-900/10"
@@ -5034,7 +5042,7 @@ export default function Products() {
                           <td className="px-3 py-2.5 align-middle">
                             <input
                               type="checkbox"
-                              className="accent-amber-500"
+                              className="accent-amber-500 max-lg:block max-lg:h-5 max-lg:w-5"
                               checked={selectedLowStockIds.has(p.id)}
                               onChange={(e) =>
                                 setSelectedLowStockIds((prev) => {
@@ -5082,7 +5090,7 @@ export default function Products() {
                             </button>
                           </td>
 
-                          <td className="px-3 py-2.5 align-middle">
+                          <td className="px-3 py-2.5 align-middle max-lg:min-w-0 max-lg:flex-1 max-lg:basis-[calc(100%-10.5rem)] max-lg:text-sm">
                             <div className="font-semibold text-foreground leading-snug line-clamp-2">
                               {pName(p)}
                             </div>
@@ -5091,11 +5099,11 @@ export default function Products() {
                             </div>
                           </td>
 
-                          <td className="px-3 py-2.5 align-middle">
+                          <td className="px-3 py-2.5 align-middle max-lg:order-2">
                             <button
                               type="button"
                               onClick={(e) => openCategoryEditPopup(e, p.id, p.categoryId ?? null)}
-                              className="group inline-flex max-w-[170px] items-center gap-1.5 rounded-md border border-transparent px-2 py-1.5 text-start hover:border-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30 transition-colors"
+                              className="group inline-flex max-w-[170px] items-center gap-1.5 rounded-md border border-transparent max-lg:border-amber-200 px-2 py-1.5 text-start hover:border-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30 transition-colors"
                               title={language === "ar" ? "تعديل الفئة" : "Edit category"}
                               data-testid={`button-low-stock-category-${p.id}`}
                             >
@@ -5104,11 +5112,11 @@ export default function Products() {
                                   ? language === "ar" ? category.nameAr || category.name : category.name
                                   : language === "ar" ? "بدون فئة" : "No category"}
                               </span>
-                              <Pencil className="w-3 h-3 shrink-0 opacity-0 group-hover:opacity-70" />
+                              <Pencil className="w-3 h-3 shrink-0 opacity-0 group-hover:opacity-70 max-lg:opacity-60" />
                             </button>
                           </td>
 
-                          <td className="px-3 py-2.5 align-middle">
+                          <td className="px-3 py-2.5 align-middle max-lg:order-2 max-lg:min-w-0 max-lg:flex-1 max-lg:basis-[55%]">
                             <button
                               type="button"
                               onClick={(e) =>
@@ -5119,7 +5127,7 @@ export default function Products() {
                                   (p as any).subcategoryId ?? null,
                                 )
                               }
-                              className="group inline-flex max-w-[190px] items-center gap-1.5 rounded-md border border-transparent px-2 py-1.5 text-start hover:border-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30 transition-colors"
+                              className="group inline-flex max-w-[190px] items-center gap-1.5 rounded-md border border-transparent max-lg:border-amber-200 px-2 py-1.5 text-start hover:border-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30 transition-colors"
                               title={language === "ar" ? "تعديل التصنيف الفرعي" : "Edit subcategory"}
                               data-testid={`button-low-stock-subcategory-${p.id}`}
                             >
@@ -5128,11 +5136,11 @@ export default function Products() {
                                   ? language === "ar" ? subcategory.nameAr || subcategory.name : subcategory.name
                                   : language === "ar" ? "بدون تصنيف فرعي" : "No subcategory"}
                               </span>
-                              <Pencil className="w-3 h-3 shrink-0 opacity-0 group-hover:opacity-70" />
+                              <Pencil className="w-3 h-3 shrink-0 opacity-0 group-hover:opacity-70 max-lg:opacity-60" />
                             </button>
                           </td>
 
-                          <td className="px-3 py-2.5 text-center align-middle">
+                          <td className="px-3 py-2.5 text-center align-middle max-lg:order-1">
                             <span
                               className={`inline-flex min-w-14 items-center justify-center rounded-full px-2 py-1 font-bold tabular-nums ${
                                 p.stockQuantity === 0
@@ -5146,13 +5154,13 @@ export default function Products() {
                             </span>
                           </td>
 
-                          <td className="px-3 py-2.5 align-middle text-muted-foreground whitespace-nowrap">
+                          <td className={`px-3 py-2.5 align-middle text-muted-foreground whitespace-nowrap max-lg:order-3 max-lg:text-sm ${(p as any).discountPrice ? "max-lg:line-through" : ""}`}>
                             ₪{parseFloat(String(p.price || 0)).toFixed(2)}
                           </td>
 
-                          <td className="px-3 py-2.5 align-middle whitespace-nowrap">
+                          <td className={`px-3 py-2.5 align-middle whitespace-nowrap max-lg:order-3 max-lg:text-sm ${(p as any).discountPrice ? "" : "max-lg:hidden"}`}>
                             {(p as any).discountPrice ? (
-                              <div>
+                              <div className="max-lg:flex max-lg:items-baseline max-lg:gap-1.5">
                                 <span className="text-green-600 dark:text-green-400 font-semibold">
                                   ₪{parseFloat(String((p as any).discountPrice)).toFixed(2)}
                                 </span>
@@ -5173,8 +5181,8 @@ export default function Products() {
                             )}
                           </td>
 
-                          <td className="px-3 py-2.5 align-middle">
-                            <div className="flex items-center justify-center gap-1">
+                          <td className="px-3 py-2.5 align-middle max-lg:order-3 max-lg:ms-auto">
+                            <div className="flex items-center justify-center gap-1 max-lg:[&>button]:h-10 max-lg:[&>button]:w-10">
                               {imgs.length > 0 && (
                                 <button
                                   type="button"
@@ -5704,11 +5712,11 @@ export default function Products() {
 
       {selectedIds.size > 0 && (
         <div
-          className="flex flex-wrap items-center gap-2 mb-3 p-3 bg-primary/5 border border-primary/20 rounded-md"
+          className="flex items-center gap-2 mb-3 p-3 bg-primary/5 border border-primary/20 rounded-md lg:flex-wrap max-lg:sticky max-lg:top-[calc(var(--admin-bar)+0.5rem)] max-lg:z-20 max-lg:overflow-x-auto max-lg:bg-background/95 max-lg:p-2.5 max-lg:shadow-lg max-lg:backdrop-blur max-lg:[scrollbar-width:none] max-lg:[&>*]:shrink-0"
           data-testid="bulk-actions-bar"
         >
           <span
-            className="text-sm font-medium"
+            className="text-sm font-medium max-lg:order-first"
             data-testid="text-selected-count"
           >
             {language === "ar"
@@ -5887,7 +5895,7 @@ export default function Products() {
             variant="ghost"
             size="sm"
             onClick={() => setSelectedIds(new Set())}
-            className="rounded text-xs"
+            className="rounded text-xs max-lg:-order-1 max-lg:border max-lg:border-border"
             data-testid="button-clear-selection"
           >
             {language === "ar" ? "إلغاء التحديد" : "Clear"}
@@ -7056,7 +7064,7 @@ export default function Products() {
               </div>
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-3 mt-1">
+          <div className="grid grid-cols-1 gap-3 mt-1 sm:grid-cols-2">
             <div className="space-y-1.5">
               <label className="text-xs font-medium text-muted-foreground">
                 {language === "ar" ? "التصنيف" : "Category"}
@@ -7241,8 +7249,8 @@ export default function Products() {
       </Dialog>
 
       {/* Table View */}
-      {viewMode === "table" && (
-        <div className="bg-card border border-border rounded-md overflow-hidden">
+      {shownAs === "table" && (
+        <div className="bg-card border border-border rounded-md overflow-hidden max-2xl:[&_td]:px-2.5 max-2xl:[&_th]:px-2.5">
           <Table>
             <TableHeader className="bg-secondary/50">
               <TableRow>
@@ -7608,7 +7616,7 @@ export default function Products() {
       {viewMode === "bulk-upload" && <BulkUploadTab />}
 
       {/* Grid View */}
-      {viewMode === "grid" && (
+      {shownAs === "grid" && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
           {isLoading ? (
             <div className="col-span-full py-8 flex justify-center">
@@ -7737,17 +7745,17 @@ export default function Products() {
                         title={language === "ar" ? "انقر للتعديل" : "Click to edit"}
                       >
                         {p.discountPrice ? (
-                          <>
-                            <span className="text-destructive">
+                          <span className="inline-flex items-baseline gap-2">
+                            <span className="text-destructive ltr-num">
                               ₪
                               {parseFloat(p.discountPrice.toString()).toFixed(
                                 2,
                               )}
                             </span>
-                            <span className="text-muted-foreground line-through text-xs ms-2">
+                            <span className="text-muted-foreground line-through text-xs font-normal ltr-num">
                               ₪{parseFloat(p.price.toString()).toFixed(2)}
                             </span>
-                          </>
+                          </span>
                         ) : (
                           <>₪{parseFloat(p.price.toString()).toFixed(2)}</>
                         )}
@@ -7771,7 +7779,7 @@ export default function Products() {
                       </div>
                     </div>
                   </div>
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2.5">
                     <div
                       className="flex flex-wrap gap-1"
                       onClick={(e) => e.stopPropagation()}
@@ -7795,7 +7803,7 @@ export default function Products() {
                                   p.categoryId ?? undefined,
                                 )
                               }
-                              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium cursor-pointer transition-opacity hover:opacity-75 ${variantTotal > 0 ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"}`}
+                              className={`inline-flex min-h-8 items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-medium cursor-pointer transition-opacity hover:opacity-75 sm:min-h-6 sm:px-1.5 sm:text-[10px] ${variantTotal > 0 ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"}`}
                               title={
                                 language === "ar"
                                   ? "انقر لتعديل الكمية"
@@ -7815,7 +7823,7 @@ export default function Products() {
                       )}
                     </div>
                     <div
-                      className="flex gap-1"
+                      className="ms-auto flex gap-1 max-sm:[&>button]:h-10 max-sm:[&>button]:w-10"
                       onClick={(e) => e.stopPropagation()}
                     >
                       <Button
@@ -10767,7 +10775,7 @@ export default function Products() {
                 );
               }
               return (
-                <div className="flex flex-wrap gap-3">
+                <div className="flex flex-wrap gap-2.5 sm:gap-3">
                   {buildGroupedRows(allWithBarcode).map((row) => {
                     if (row.kind === "category") {
                       return (
@@ -10795,12 +10803,11 @@ export default function Products() {
                           selected ? next.delete(p.id) : next.add(p.id);
                           setSelectedBarcodeIds(next);
                         }}
-                        className={`cursor-pointer border-2 rounded-md p-2 flex flex-col items-center gap-1 transition-all select-none ${
+                        className={`w-[calc(50%-0.3125rem)] cursor-pointer border-2 rounded-md p-2 flex flex-col items-center gap-1 transition-all select-none sm:w-[175px] ${
                           selected
                             ? "border-primary bg-primary/5 shadow-sm"
                             : "border-border hover:border-primary/50"
                         }`}
-                        style={{ width: "175px" }}
                         data-testid={`card-barcode-${p.id}`}
                       >
                         <div className="flex items-center justify-between w-full mb-0.5">

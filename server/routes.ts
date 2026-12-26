@@ -56,6 +56,7 @@ import { registerSocialImageRoutes } from "./socialImage";
 import { verifyGuestOrderToken, generateUniquePickupCode, canonicalPhone } from "./checkoutHelpers";
 import { registerGuestVerifyRoutes } from "./guestVerify";
 import { getShippingRates, registerCheckoutRoutes } from "./checkout";
+import { registerTillOrdersRoute } from "./tillOrders";
 import { registerOrderPaperRoute } from "./orderPaper";
 import { registerWithdrawalRoutes } from "./withdrawals";
 import { registerCartSuggestionRoutes } from "./cartSuggestions";
@@ -1219,6 +1220,7 @@ export async function registerRoutes(
 
 
   registerCheckoutRoutes(app);
+  registerTillOrdersRoute(app);
   registerOrderPaperRoute(app);
 
   // Firebase social login (Google / Facebook). Google's signature on the token is checked first.
@@ -3597,6 +3599,48 @@ export async function registerRoutes(
     res.json(safeUsers);
   });
 
+  // (Before the routes for one account: otherwise "bulk" is read as an account's number.)
+  app.patch("/api/admin/users/bulk", async (req, res) => {
+    if (!req.isAuthenticated() || (req.user as any).role !== "admin") {
+      return res.status(401).json({ message: "Unauthorized" });
+    }
+    const currentUser = req.user as any;
+    const schema = z.object({
+      ids: z.array(z.number()),
+      action: z.enum(["block", "unblock", "make-admin", "make-customer"]),
+    });
+    const input = schema.safeParse(req.body);
+    if (!input.success) return res.status(400).json({ message: "Validation error" });
+    const { ids, action } = input.data;
+    const safeIds = ids.filter(id => id !== currentUser.id);
+    if (safeIds.length === 0) return res.status(400).json({ message: "Cannot modify your own account" });
+    const update =
+      action === "block" ? { isBlocked: true } :
+      action === "unblock" ? { isBlocked: false } :
+      action === "make-admin" ? { role: "admin" } :
+      { role: "customer" };
+    await Promise.all(safeIds.map(id => storage.updateUser(id, update as any)));
+    if (action === "block") {
+      await Promise.all(safeIds.map(id => destroyUserSessions(id)));
+    }
+    res.json({ updated: safeIds.length });
+  });
+
+  app.delete("/api/admin/users/bulk", async (req, res) => {
+    if (!req.isAuthenticated() || (req.user as any).role !== "admin") {
+      return res.status(401).json({ message: "Unauthorized" });
+    }
+    const currentUser = req.user as any;
+    const schema = z.object({ ids: z.array(z.number()) });
+    const input = schema.safeParse(req.body);
+    if (!input.success) return res.status(400).json({ message: "Validation error" });
+    const safeIds = input.data.ids.filter(id => id !== currentUser.id);
+    if (safeIds.length === 0) return res.status(400).json({ message: "Cannot delete your own account" });
+    await Promise.all(safeIds.map(id => storage.deleteUser(id)));
+    await Promise.all(safeIds.map(id => destroyUserSessions(id)));
+    res.json({ deleted: safeIds.length });
+  });
+
   app.patch("/api/admin/users/:id", async (req, res) => {
     if (!req.isAuthenticated() || (req.user as any).role !== "admin") {
       return res.status(401).json({ message: "Unauthorized" });
@@ -3637,47 +3681,6 @@ export async function registerRoutes(
     // Deleting must also kick the user off the site immediately.
     await destroyUserSessions(id);
     res.json({ success: true });
-  });
-
-  app.patch("/api/admin/users/bulk", async (req, res) => {
-    if (!req.isAuthenticated() || (req.user as any).role !== "admin") {
-      return res.status(401).json({ message: "Unauthorized" });
-    }
-    const currentUser = req.user as any;
-    const schema = z.object({
-      ids: z.array(z.number()),
-      action: z.enum(["block", "unblock", "make-admin", "make-customer"]),
-    });
-    const input = schema.safeParse(req.body);
-    if (!input.success) return res.status(400).json({ message: "Validation error" });
-    const { ids, action } = input.data;
-    const safeIds = ids.filter(id => id !== currentUser.id);
-    if (safeIds.length === 0) return res.status(400).json({ message: "Cannot modify your own account" });
-    const update =
-      action === "block" ? { isBlocked: true } :
-      action === "unblock" ? { isBlocked: false } :
-      action === "make-admin" ? { role: "admin" } :
-      { role: "customer" };
-    await Promise.all(safeIds.map(id => storage.updateUser(id, update as any)));
-    if (action === "block") {
-      await Promise.all(safeIds.map(id => destroyUserSessions(id)));
-    }
-    res.json({ updated: safeIds.length });
-  });
-
-  app.delete("/api/admin/users/bulk", async (req, res) => {
-    if (!req.isAuthenticated() || (req.user as any).role !== "admin") {
-      return res.status(401).json({ message: "Unauthorized" });
-    }
-    const currentUser = req.user as any;
-    const schema = z.object({ ids: z.array(z.number()) });
-    const input = schema.safeParse(req.body);
-    if (!input.success) return res.status(400).json({ message: "Validation error" });
-    const safeIds = input.data.ids.filter(id => id !== currentUser.id);
-    if (safeIds.length === 0) return res.status(400).json({ message: "Cannot delete your own account" });
-    await Promise.all(safeIds.map(id => storage.deleteUser(id)));
-    await Promise.all(safeIds.map(id => destroyUserSessions(id)));
-    res.json({ deleted: safeIds.length });
   });
 
   // --- Reviews ---

@@ -170,14 +170,14 @@ export function CashWithdrawals({ ar, user, userName, lifted, onClose, onTaken }
       <div
         role="dialog"
         aria-modal="true"
-        aria-label={t("سحب من الصندوق", "Take cash out")}
+        aria-label={t("سحوبات", "Withdrawals")}
         className={`flex w-full flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-2xl ${lifted ? "max-h-[max(11rem,calc(100dvh-25.5rem))] max-w-xl" : "max-h-[96dvh] max-w-4xl"}`}
         onClick={(e) => e.stopPropagation()}
         dir={ar ? "rtl" : "ltr"}
         data-testid="withdrawals"
       >
         <div className={`flex shrink-0 items-center justify-between gap-3 border-b border-border pe-2 ps-4 ${lifted ? "h-11" : "h-14"}`}>
-          <h3 className="flex min-w-0 items-center gap-2 text-base font-bold"><HandCoins className="h-[18px] w-[18px] shrink-0" />{t("سحب من الصندوق", "Take cash out")}</h3>
+          <h3 className="flex min-w-0 items-center gap-2 text-base font-bold"><HandCoins className="h-[18px] w-[18px] shrink-0" />{t("سحوبات", "Withdrawals")}</h3>
           <button type="button" onClick={onClose} disabled={saving} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" aria-label={t("إغلاق", "Close")} data-testid="button-withdrawals-close"><X className="h-5 w-5" /></button>
         </div>
 
