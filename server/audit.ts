@@ -45,6 +45,8 @@ const ROUTE_ACTIONS: { re: RegExp; method?: string; action: string; entity?: str
   { re: /^\/api\/pos\/orders\/\d+\/return$/, action: "pos.return", entity: "invoice" },
   { re: /^\/api\/pos\/orders\/\d+\/return\/undo$/, action: "pos.return_undo", entity: "invoice" },
   { re: /^\/api\/pos\/orders\/\d+$/, action: "pos.update_invoice", entity: "invoice" },
+  { re: /^\/api\/pos\/withdrawals$/, action: "pos.withdraw", entity: "withdrawal" },
+  { re: /^\/api\/pos\/withdrawals\/\d+\/cancel$/, action: "pos.withdraw_cancel", entity: "withdrawal" },
 
   { re: /^\/api\/products$/, method: "POST", action: "product.create", entity: "product" },
   { re: /^\/api\/products\/bulk-edit$/, action: "product.bulk_edit", entity: "product" },
@@ -190,6 +192,11 @@ function summarize(action: string, method: string, path: string, body: any, resu
       entityName = idFromPath != null ? `#${idFromPath}` : null;
       break;
     }
+    case "pos.withdraw":
+    case "pos.withdraw_cancel":
+      details.total = result?.amount ?? null;
+      details.reason = result?.reason ?? null;
+      break;
     case "pos.delete_invoices":
       details.ids = Array.isArray(body?.ids) ? body.ids.slice(0, 50) : null;
       details.count = Array.isArray(body?.ids) ? body.ids.length : null;

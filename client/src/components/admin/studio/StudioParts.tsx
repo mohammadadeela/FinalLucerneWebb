@@ -2,6 +2,7 @@
 // settings controls, the job list and the library cards.
 import { itemName, productLabel } from "@/lib/productNames";
 import { isProductNumber } from "@/lib/productNumber";
+import { useScannedSearch } from "@/lib/scanner";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AlertCircle, Check, Clock, Film, Loader2, Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -146,6 +147,9 @@ export function ProductPicker({
   const [categoryId, setCategoryId] = useState<number | "all">("all");
   const [videoFilter, setVideoFilter] = useState<"all" | "without" | "with">("all");
   const [shown, setShown] = useState(40);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const find = (typed: string) => { setSearch(typed); setShown(40); };
+  useScannedSearch(searchRef, find);
   const tr = (ar: string, en: string) => (isAr ? ar : en);
 
   const rows = useMemo(
@@ -222,8 +226,9 @@ export function ProductPicker({
         <div className="relative min-w-[12rem] flex-1">
           <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
+            ref={searchRef}
             value={search}
-            onChange={(e) => { setSearch(e.target.value); setShown(40); }}
+            onChange={(e) => find(e.target.value)}
             placeholder={tr("بحث بالاسم أو الباركود أو رقم المنتج", "Search by name, barcode or product no.")}
             className="h-10 ps-9"
             data-testid="input-studio-search"

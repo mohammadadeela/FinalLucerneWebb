@@ -417,7 +417,7 @@ function SalesWindow({
                             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
                               <span>{when(r.createdAt)}</span>
                               {(r.customer || r.city) && <span>· {[r.customer, r.city].filter(Boolean).join("، ")}</span>}
-                              {r.seller && <span>· {ar ? "البايع" : "By"} {r.seller}</span>}
+                              {r.seller && <span>· {ar ? "البائع" : "By"} {r.seller}</span>}
                             </div>
                             <div className="mt-2 flex flex-wrap items-center gap-1.5">
                               {r.size && (

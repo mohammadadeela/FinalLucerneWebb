@@ -1,11 +1,10 @@
-import { useEffect, useRef } from "react";
 import { Package } from "lucide-react";
 import type { ColorVariant, Product } from "@shared/schema";
 import { isProductNumber } from "@/lib/productNumber";
 import { optimizeCloudinaryUrl, sortSizes } from "@/lib/utils";
 
 /* What the windows of an invoice need to know about a piece: its colours and sizes, how many there are of
-   each, its photo and its price, and the scanner. */
+   each, its photo and its price. */
 
 export const variantsOf = (p: Product | null | undefined) => ((p?.colorVariants as ColorVariant[] | undefined) || []);
 
@@ -149,68 +148,4 @@ export function getPosSizeHints(existingSizes: string[]): string[] {
   }
 
   return [];
-}
-
-/* ── On-screen touch keyboard ──────────────────────────────────────────
-   Kiosk/touchscreen POS hardware often can't auto-invoke the Windows/OS
-   on-screen keyboard for a packaged Electron app, so tapping a field does
-   nothing. This renders our own keyboard the instant any text field gets
-   focus — no separate keyboard icon to hunt for first. Fullscreen/kiosk
-   sizing is completely untouched; this only adds a floating bottom panel. */
-export function setNativeInputValue(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
-  const proto =
-    el.tagName === "TEXTAREA"
-      ? window.HTMLTextAreaElement.prototype
-      : window.HTMLInputElement.prototype;
-  const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
-  if (setter) setter.call(el, value);
-  else el.value = value;
-  // Dispatching a real "input" event is what makes React's onChange (and
-  // therefore controlled state) pick up the programmatic change.
-  el.dispatchEvent(new Event("input", { bubbles: true }));
-}
-
-/**
- * The barcode scanner while a window is open. It types very fast and ends with Enter, so it is told apart
- * from a person by the gap between keys. What it typed into a field on the way is taken out again.
- */
-export function useScanned(onScan: (code: string) => void) {
-  const latest = useRef(onScan);
-  latest.current = onScan;
-  useEffect(() => {
-    const SCAN_GAP_MS = 45;
-    const MIN_SCAN_LENGTH = 3;
-    let buffer = "";
-    let lastTime = 0;
-    let field: HTMLInputElement | HTMLTextAreaElement | null = null;
-    let was = "";
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) {
-        buffer = "";
-        return;
-      }
-      const gap = e.timeStamp - lastTime; // when the key was pressed, not when a busy page got to it
-      lastTime = e.timeStamp;
-      if (e.key === "Enter") {
-        const scanned = buffer;
-        buffer = "";
-        if (scanned.length < MIN_SCAN_LENGTH) return;
-        e.preventDefault();
-        e.stopPropagation();
-        if (field?.isConnected && field.value !== was) setNativeInputValue(field, was);
-        latest.current(scanned);
-        return;
-      }
-      if (e.key.length !== 1) return;
-      if (gap <= SCAN_GAP_MS && buffer) buffer += e.key;
-      else {
-        buffer = e.key;
-        const active = document.activeElement;
-        field = active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement ? active : null;
-        was = field?.value ?? "";
-      }
-    };
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, []);
 }

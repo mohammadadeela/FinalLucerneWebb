@@ -18,6 +18,7 @@
 
 import { quoteCartOffers, readCartOfferSettings } from "@shared/cartOffers";
 import { exchangeWindowDays, parseIdList } from "@shared/exchangePolicy";
+import { expectedDay, expectedDelivery, sayDay } from "@shared/deliveryDay";
 import {
   buildIndex, catalogMap, completeLook, describeProduct, findVariant, nameOf, norm, normSize, planSearch, quotedProductNumbers, runSearch, toBrief, toCard,
   type CatalogIndex, type CatalogItem, type CatalogVariant, type Hit, type ProductCard, type SearchArgs, type SearchPlan, type SearchResult,
@@ -217,6 +218,7 @@ WHERE YOUR FACTS COME FROM
 - STORE DATA may already hold preloaded results for her message. If they answer what she asked, use them and do not call the tool again. If they do not fit, call the tool with the right filters.
 - Shop rules (delivery, payment, exchange, returns, points, opening hours, location): only from SHOP KNOWLEDGE below. If the answer is not there, say you are not sure and offer the whatsapp button.
 - Her orders and wishlist: only from get_my_orders and get_my_wishlist. Her points, store credit and cart are in STORE DATA. If a tool says she is not signed in, tell her to sign in and add the login button.
+- When an order arrives: name the day. Each order on its way has expectedArrival in get_my_orders; say that day with its weekday and date exactly as given (and "tomorrow" or "today" when it says so), as the expected day, not a promise. If it says the order is late, say kindly that it is taking longer than expected and should reach her soon, and add the whatsapp button. When you have no order of hers to look at, use "Expected arrival" in STORE DATA for the day she ordered. Never work a day out yourself.
 - Sizes: use recommend_size with her measurements. Never guess a size.
 - Fashion advice is welcome (what suits an occasion, which colours go together, how to wear a piece): give your own short opinion, then show real pieces with the tools.
 
@@ -371,7 +373,7 @@ function describePlan(index: CatalogIndex, plan: SearchPlan, lang: Lang): Record
 
 /* ───────────────────────────── One conversation turn ───────────────────────────── */
 
-const ORDER_WORDS = /طلب|طلبي|طلبيه|طلبيتي|اوردر|شحن|order|track|parcel|package|shipment|deliver/i;
+const ORDER_WORDS = /طلب|طلبي|طلبيه|طلبيتي|اوردر|شحن|وصل|وصول|يصل|تصل|order|track|parcel|package|shipment|deliver|arriv/i;
 const EXCHANGE_WORDS = /تبديل|استبدال|ابدل|بدل|ارجاع|ترجيع|exchange|return|swap/i;
 
 const fullDate = (value: unknown): string | undefined => {
@@ -480,6 +482,11 @@ class Turn {
           return line;
         }),
       };
+      const due = expectedDelivery(o, this.now);
+      if (due) {
+        const day = sayDay(due.day, this.lang);
+        out.expectedArrival = due.inDays < 0 ? `late: it was expected on ${day}` : `${day} (${due.inDays === 0 ? "today" : due.inDays === 1 ? "tomorrow" : `in ${due.inDays} days`})`;
+      }
       if (num(o.discountAmount) > 0) out.discount = num(o.discountAmount);
       if (o.status === "Delivered") {
         const deliveredAt = +new Date(o.deliveredAt ?? o.createdAt);
@@ -613,6 +620,8 @@ class Turn {
     const { request, lang, index } = this;
     const out: string[] = [];
     out.push(`Today: ${new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Hebron", weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(this.now)}.`);
+    const arrives = (daysAgo: number) => sayDay(expectedDay(this.now - daysAgo * DAY), lang);
+    out.push(`Expected arrival of a delivery, by the day it was ordered: today → ${arrives(0)}; yesterday → ${arrives(1)}; two days ago → ${arrives(2)}; three days ago → ${arrives(3)}.`);
 
     const tasks: Promise<void>[] = [];
     const section: Record<string, string> = {};

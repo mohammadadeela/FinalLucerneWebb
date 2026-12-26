@@ -79,6 +79,22 @@ const fails = (order: any, change: (ask: EditRequest) => Partial<EditRequest> | 
   assert.deepEqual(r.event.pieces.map((p) => [p.from?.productId, p.to?.productId]), [[4, undefined], [undefined, 3]]);
 }
 
+// The wrong product was rung up: the line is the right one, in its place, and the invoice notes one for the other.
+{
+  const order = sale([line(1, 100, "38", "أسود", 1, { barcode: "111" }), line(4, 60)], { cashAmount: "200.00" });
+  const r = run(order, (ask) => { Object.assign(ask.items[0], { productId: 2, size: "38", color: "بني", price: 200 }); });
+  assert.deepEqual(short(r.order.items), ["2/38/بني ×1 ₪200.00", "4/-/- ×1 ₪60.00"]);
+  assert.deepEqual([r.order.items[0].name, r.order.items[0].barcode, r.order.totalAmount, r.order.cashAmount], ["بوت", null, "260.00", "260.00"]); // its own name and barcode
+  assert.deepEqual([r.left(1, "أسود", "38"), r.left(2, "بني", "38"), r.products.get(4)!.sheet.stockQuantity], [3, 2, 2]);
+  assert.deepEqual(r.event.pieces.map((p) => [p.from?.productId, p.to?.productId]), [[1, 2]]);
+  // Two of them, of which one is there: nothing moves.
+  fails(order, (ask) => { Object.assign(ask.items[0], { productId: 1, size: "39", quantity: 2 }); }, "STOCK_ERROR:1|كعب · 39 · أسود");
+  // Another product in the size that line 2 gives back: the two lines trade places.
+  const both = sale([line(1, 100, "37", "أسود"), line(5, 40, "37")]), t = run(both, (ask) => { const [a, b] = ask.items; return { items: [{ ...b, index: a.index }, { ...a, index: b.index }] }; });
+  assert.deepEqual(short(t.order.items), ["5/37/- ×1 ₪40.00", "1/37/أسود ×1 ₪100.00"]);
+  assert.deepEqual([t.left(1, "أسود", "37"), t.left(5, "", "37")], [0, 1]);
+}
+
 // More of a piece: only the ones that came on top leave the stock, and never more than there are.
 {
   const order = sale([line(1, 100, "38", "أسود")]);
@@ -179,7 +195,8 @@ const fails = (order: any, change: (ask: EditRequest) => Partial<EditRequest> | 
   fails(order, (ask) => { ask.items[0].color = "أزرق"; }, "EDIT_COLOR_REQUIRED");
   fails(order, (ask) => { ask.items[0].size = ""; }, "EDIT_SIZE_REQUIRED");
   fails(order, (ask) => ({ items: [ask.items[0], ask.items[0]] }), "EDIT_CHANGED");
-  fails(order, (ask) => { ask.items[0].productId = 2; }, "EDIT_CHANGED");
+  fails(order, (ask) => { ask.items[0].productId = 2; }, "EDIT_COLOR_REQUIRED"); // another product has colours of its own
+  fails(order, (ask) => { ask.items[0].productId = 99; }, "EDIT_PRODUCT_NOT_FOUND");
   fails(order, (ask) => { ask.items[0].index = 9; }, "EDIT_CHANGED");
   fails({ ...order, cancelledAt: AT }, () => ({ discount: 5 }), "EDIT_CANCELLED");
   fails({ ...order, exchangeHistory: [{ exchangedAt: AT, returnedItems: [line(1, 100, "38", "أسود")] }] }, () => ({ discount: 5 }), "EDIT_LINKED");

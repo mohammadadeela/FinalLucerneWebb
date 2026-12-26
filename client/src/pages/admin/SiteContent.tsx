@@ -1,9 +1,10 @@
 import { itemName, productLabel } from "@/lib/productNames";
 import { tx, useLanguage } from "@/i18n";
-import { useEffect, useState, useRef, useCallback } from "react";
+import { useEffect, useState, useRef, useCallback, type CSSProperties, type ReactNode } from "react";
 import BulkAIGenerate from "@/components/admin/BulkAIGenerate";
 import ImageCropDialog from "@/components/admin/ImageCropDialog";
 import AIGenerateImageButton from "@/components/admin/AIGenerateImageButton";
+import { FocusPoint, MediaButton, MediaSlot, type MediaView } from "@/components/admin/MediaSlot";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Save, Upload, Image, ChevronDown, ChevronUp, Move, Megaphone, Eye, EyeOff, Languages, Type, Truck, Plus, Trash2, CreditCard, Video, X, Search, Gift, ImageIcon, Repeat, BarChart2, Smartphone, UserRound, Store, LayoutDashboard, House, Shirt, Footprints, BadgePercent, CircleHelp, MessageSquareText, ListFilter, Crop, Bot, Sparkles } from "lucide-react";
  import { SEASONS, getActiveTheme } from "@/lib/seasonal";
@@ -94,18 +95,6 @@ const POSITION_PRESETS = [
   { value: "100% 50%", labelAr: "يمين", labelEn: "Right" },
 ];
 
-const GRID_9_POSITIONS = [
-  { value: "0% 0%",    labelAr: "أعلى يسار",   labelEn: "Top left",      col: 0, row: 0 },
-  { value: "50% 0%",   labelAr: "أعلى وسط",    labelEn: "Top centre",    col: 1, row: 0 },
-  { value: "100% 0%",  labelAr: "أعلى يمين",   labelEn: "Top right",     col: 2, row: 0 },
-  { value: "0% 50%",   labelAr: "وسط يسار",    labelEn: "Middle left",   col: 0, row: 1 },
-  { value: "50% 50%",  labelAr: "المركز",       labelEn: "Centre",        col: 1, row: 1 },
-  { value: "100% 50%", labelAr: "وسط يمين",    labelEn: "Middle right",  col: 2, row: 1 },
-  { value: "0% 100%",  labelAr: "أسفل يسار",   labelEn: "Bottom left",   col: 0, row: 2 },
-  { value: "50% 100%", labelAr: "أسفل وسط",    labelEn: "Bottom centre", col: 1, row: 2 },
-  { value: "100% 100%",labelAr: "أسفل يمين",   labelEn: "Bottom right",  col: 2, row: 2 },
-];
-
 function normalizePosition(pos: string): string {
   if (!pos) return "50% 50%";
   if (pos === "top") return "50% 0%";
@@ -122,68 +111,59 @@ type SlotShape = {
   /** Name of the slot for the photo generator (it adds this slot's composition rule). */
   slot?: string;
   /** `photoShare`: the photo fills only this part of the frame's width (the rest is the name side). */
-  views: { label: string; aspect: number; width: string; photoShare?: number }[];
+  views: { on?: "desktop" | "phone"; aspect: number; photoShare?: number }[];
 };
-/** English names of the preview shapes (their Arabic names are the keys used below). */
-const VIEW_LABEL_EN: Record<string, string> = {
-  "كمبيوتر": "Desktop",
-  "هاتف": "Phone",
-  "بطاقة القائمة": "Menu card",
-  "البطاقة العريضة (الأخيرة)": "Wide card (the last one)",
-};
-const viewLabel = (label: string) => (isArNow() ? label : VIEW_LABEL_EN[label] ?? label);
 
 const SLOT_SHAPES: Record<string, SlotShape> = {
-  homeHero: { slot: "homeHero", crop: 2.3, views: [{ label: "كمبيوتر", aspect: 2.3, width: "100%" }, { label: "هاتف", aspect: 1.25, width: "42%" }] },
-  pageHero: { slot: "pageHero", crop: 2.9, views: [{ label: "كمبيوتر", aspect: 2.9, width: "100%" }, { label: "هاتف", aspect: 1.8, width: "48%" }] },
-  editorialCenter: { slot: "editorialCenter", crop: 1.23, views: [{ label: "كمبيوتر", aspect: 1.23, width: "62%" }, { label: "هاتف", aspect: 0.43, width: "20%" }] },
-  editorialTile: { slot: "editorialTile", crop: 1.77, views: [{ label: "كمبيوتر", aspect: 1.77, width: "100%" }, { label: "هاتف", aspect: 0.63, width: "34%" }] },
-  pill: { slot: "pill", crop: 1.37, views: [{ label: "كمبيوتر", aspect: 2.44, width: "62%", photoShare: 0.56 }, { label: "هاتف", aspect: 1.9, width: "30%", photoShare: 0.42 }] },
-  promo: { slot: "promo", crop: 4, views: [{ label: "كمبيوتر", aspect: 4, width: "100%" }, { label: "هاتف", aspect: 1.78, width: "46%" }] },
-  menu: { slot: "menu", crop: 1, views: [{ label: "بطاقة القائمة", aspect: 0.85, width: "44%" }, { label: "البطاقة العريضة (الأخيرة)", aspect: 1.8, width: "92%" }] },
-  strip: { crop: 15, views: [{ label: "كمبيوتر", aspect: 15, width: "100%" }] },
-  stripPhone: { crop: 4.6, views: [{ label: "هاتف", aspect: 4.6, width: "60%" }] },
+  homeHero: { slot: "homeHero", crop: 2.3, views: [{ on: "desktop", aspect: 2.3 }, { on: "phone", aspect: 1.25 }] },
+  pageHero: { slot: "pageHero", crop: 2.9, views: [{ on: "desktop", aspect: 2.9 }, { on: "phone", aspect: 1.8 }] },
+  editorialCenter: { slot: "editorialCenter", crop: 1.23, views: [{ on: "desktop", aspect: 1.23 }, { on: "phone", aspect: 0.43 }] },
+  editorialTile: { slot: "editorialTile", crop: 1.77, views: [{ on: "desktop", aspect: 1.77 }, { on: "phone", aspect: 0.63 }] },
+  pill: { slot: "pill", crop: 1.37, views: [{ on: "desktop", aspect: 2.44, photoShare: 0.56 }, { on: "phone", aspect: 1.9, photoShare: 0.42 }] },
+  promo: { slot: "promo", crop: 4, views: [{ on: "desktop", aspect: 4 }, { on: "phone", aspect: 1.78 }] },
+  // The menu's cards, and its last one, which is wide.
+  menu: { slot: "menu", crop: 1, views: [{ aspect: 0.85 }, { aspect: 1.8 }] },
 };
 
-/** Shows the photo cropped to each real shape of its slot, the same way the storefront crops it. */
-function SlotPreviews({ src, position, shape }: { src: string; position?: string; shape: SlotShape }) {
-  useLanguage(); // re-render when the admin language changes
-  if (!src) return null;
-  return (
-    <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3" data-testid="slot-previews">
-      <p className="text-[11px] font-semibold text-muted-foreground text-start">{tx("كيف تظهر للزبونة", "How customers see it")}</p>
-      <div className="flex flex-wrap items-end justify-end gap-3">
-        {shape.views.map((v) => (
-          <div key={v.label} style={{ width: v.width }} className="min-w-[64px]">
-            {v.photoShare ? (
-              /* The whole button as on the site: photo on one side, the name on the other */
-              <div className="flex overflow-hidden rounded-2xl border border-border bg-blush" dir="rtl" style={{ aspectRatio: String(v.aspect) }}>
-                <div className="h-full shrink-0 overflow-hidden" style={{ width: `${v.photoShare * 100}%` }}>
-                  <img src={src} alt="" className="h-full w-full object-cover" style={{ objectPosition: position || "50% 50%" }} />
-                </div>
-                <div className="flex flex-1 items-center justify-center text-[10px] text-foreground/70">{tx("الاسم", "Name")}</div>
-              </div>
-            ) : (
-              <div className="overflow-hidden rounded-md border border-border bg-muted" style={{ aspectRatio: String(v.aspect) }}>
-                <img src={src} alt="" className="h-full w-full object-cover" style={{ objectPosition: position || "50% 50%" }} />
-              </div>
-            )}
-            <p className="mt-1 text-center text-[10px] text-muted-foreground">{viewLabel(v.label)}</p>
-          </div>
-        ))}
+/** Draws the photo or the clip with the given classes. */
+type Media = (className: string, style?: CSSProperties) => ReactNode;
+const photoOf = (src: string, position = "50% 50%"): Media => (className, style) => <img src={src} alt="" className={className} style={{ objectPosition: position, ...style }} />;
+const clipOf = (src: string, position = "50% 50%"): Media => (className, style) => <video src={src} className={className} style={{ objectPosition: position, ...style }} muted playsInline loop autoPlay />;
+
+/** The slot's shapes with the photo (or the clip) in them, cropped the way the site crops it. */
+const slotViews = (shape: SlotShape, media: Media, name?: string): MediaView[] =>
+  shape.views.map((v) => ({
+    aspect: v.aspect,
+    on: v.on,
+    draw: v.photoShare ? (
+      /* The whole button as on the site: photo on one side, the name on the other */
+      <div className="flex h-full w-full bg-blush" dir="rtl">
+        <div className="h-full shrink-0 overflow-hidden" style={{ width: `${v.photoShare * 100}%` }}>{media("h-full w-full object-cover")}</div>
+        <div className="flex min-w-0 flex-1 items-center justify-center px-1 text-center text-[11px] font-medium leading-tight text-foreground/70">{name || tx("الاسم", "Name")}</div>
       </div>
-    </div>
+    ) : (
+      media("h-full w-full object-cover")
+    ),
+  }));
+
+/** Says that what is seen here is the site's own choice, showing until something is picked. */
+function DefaultBadge() {
+  return (
+    <span className="absolute start-1 top-1 whitespace-nowrap rounded-full bg-white/95 px-1.5 py-0.5 text-[10px] font-semibold text-foreground shadow-sm ring-1 ring-black/10" data-testid="badge-default">
+      {tx("الافتراضي", "Default")}
+    </span>
   );
 }
+
+/** The generate button among the others of a slot. */
+const AI_BUTTON = "h-9 rounded-lg !border-border px-2.5 text-foreground hover:bg-muted hover:text-foreground";
 
 function ImageUploadField({
   value,
   position,
   onChangeImage,
   onChangePosition,
-  withCrop = false,
   promptContext,
-  cropAspect,
   originalValue,
   onChangeOriginal,
   shape,
@@ -192,30 +172,22 @@ function ImageUploadField({
   position: string;
   onChangeImage: (url: string) => void;
   onChangePosition: (pos: string) => void;
-  withCrop?: boolean;
   /** Description used to build the AI-generation prompt, e.g. "Home page hero banner". */
   promptContext?: string;
-  /** Fixed crop ratio (width / height) when the slot has its own shape; the preview uses it too. */
-  cropAspect?: number;
   /** URL of the untouched photo, kept so it can be cropped again later. */
   originalValue?: string;
   onChangeOriginal?: (url: string) => void;
-  /** The slot's real shapes: sets the crop frame and shows a preview per shape. */
-  shape?: SlotShape;
+  /** The slot's real shapes: sets the crop frame, and the photo is shown in each. */
+  shape: SlotShape;
 }) {
   useLanguage(); // re-render when the admin language changes
-  if (shape && !cropAspect) cropAspect = shape.crop;
   const [uploading, setUploading] = useState(false);
-  const [showCropper, setShowCropper] = useState(false);
+  const [placing, setPlacing] = useState(false);
   const [pendingCrop, setPendingCrop] = useState<{ file: File; resolve: (f: File) => void } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const cropperRef = useRef<HTMLDivElement>(null);
   const { toast } = useToast();
 
-  const requestCrop = useCallback((file: File): Promise<File> => {
-    if (!withCrop) return Promise.resolve(file);
-    return new Promise((resolve) => setPendingCrop({ file, resolve }));
-  }, [withCrop]);
+  const requestCrop = useCallback((file: File): Promise<File> => new Promise((resolve) => setPendingCrop({ file, resolve })), []);
 
   const [lastOriginal, setLastOriginal] = useState<File | null>(null);
 
@@ -223,8 +195,9 @@ function ImageUploadField({
     const formData = new FormData();
     formData.append("images", file);
     const res = await fetch("/api/upload", { method: "POST", body: formData });
-    const data = await res.json();
-    return data.urls?.[0] || "";
+    const url = (await res.json()).urls?.[0];
+    if (!url) throw new Error("upload failed");
+    return url;
   };
 
   const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -235,12 +208,9 @@ function ImageUploadField({
     setUploading(true);
     try {
       // Keep the untouched photo too, so "re-crop" can start from it again later.
-      if (withCrop && onChangeOriginal) {
-        const originalUrl = await uploadOne(file);
-        if (originalUrl) onChangeOriginal(originalUrl);
-      }
-      const url = await uploadOne(cropped);
-      if (url) onChangeImage(url);
+      const original = onChangeOriginal ? await uploadOne(file) : "";
+      onChangeImage(await uploadOne(cropped));
+      onChangeOriginal?.(original);
     } catch {
       toast({ title: tx("فشل رفع الصورة", "Image upload failed"), variant: "destructive" });
     } finally {
@@ -261,8 +231,7 @@ function ImageUploadField({
       }
       const cropped = await requestCrop(source);
       setUploading(true);
-      const url = await uploadOne(cropped);
-      if (url) onChangeImage(url);
+      onChangeImage(await uploadOne(cropped));
     } catch {
       toast({ title: tx("تعذّر فتح الصورة للقص، يرجى رفعها من جديد", "Could not open the image for cropping — upload it again"), variant: "destructive" });
     } finally {
@@ -271,203 +240,49 @@ function ImageUploadField({
   };
 
   const normalizedPos = normalizePosition(position);
-  const [px, py] = normalizedPos.split(" ").map(v => parseFloat(v));
-
-  const handleCropperClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = Math.round(((e.clientX - rect.left) / rect.width) * 100);
-    const y = Math.round(((e.clientY - rect.top) / rect.height) * 100);
-    const clampedX = Math.max(0, Math.min(100, x));
-    const clampedY = Math.max(0, Math.min(100, y));
-    onChangePosition(`${clampedX}% ${clampedY}%`);
+  const choose = () => fileRef.current?.click();
+  // Another photo, or none: the untouched copy of the one before goes with it.
+  const replace = (url: string) => {
+    setLastOriginal(null);
+    onChangeOriginal?.("");
+    onChangeImage(url);
   };
 
   return (
-    <div className="space-y-3">
-      {value ? (
-        <>
-          <div className="relative rounded-lg overflow-hidden border border-border bg-muted/30 group">
-            <div className={`relative w-full overflow-hidden ${cropAspect ? "" : "h-40"}`} style={cropAspect ? { aspectRatio: String(cropAspect) } : undefined}>
-              <img
-                src={value}
-                alt="hero preview"
-                className="w-full h-full object-cover"
-                style={{ objectPosition: normalizedPos }}
-              />
-              <div className="absolute inset-0 bg-black/25 opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none" />
-              <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none">
-                <p className="text-white text-xs font-medium bg-black/50 px-2 py-1 rounded">{tx("معاينة كبانر", "Banner preview")}</p>
-              </div>
-            </div>
-          </div>
-          {shape ? (
-            <SlotPreviews src={value} position={normalizedPos} shape={shape} />
-          ) : (
-            <p className="text-[10px] text-muted-foreground">{tx("هذه هي الصورة الفعلية بدون تعديل — مرري الفأرة فوقها لرؤية تسمية المعاينة", "This is the actual image, unedited — hover over it to see the preview label")}</p>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setShowCropper(!showCropper)}
-            className="text-xs text-primary hover:underline flex items-center gap-1"
-            data-testid="button-toggle-cropper"
-          >
-            <Move className="w-3.5 h-3.5" />
-            {showCropper ? tx("إخفاء أداة التموضع", "Hide the positioning tool") : tx("تعديل موضع الصورة (اضغط على الصورة)", "Adjust the image position (click the image)")}
-          </button>
-
-          {showCropper && (
-            <div className="space-y-3">
-              <div
-                ref={cropperRef}
-                className="relative rounded-lg overflow-hidden border-2 border-primary/30 cursor-crosshair select-none"
-                onClick={handleCropperClick}
-                data-testid="image-cropper"
-              >
-                <img
-                  src={value}
-                  alt="crop selector"
-                  className="w-full object-contain pointer-events-none"
-                  style={{ display: "block", maxHeight: "320px" }}
-                  draggable={false}
-                />
-                <div
-                  className="absolute w-5 h-5 border-2 border-white rounded-full shadow-lg transform -translate-x-1/2 -translate-y-1/2 pointer-events-none"
-                  style={{
-                    left: `${px}%`,
-                    top: `${py}%`,
-                    background: "rgba(139, 92, 246, 0.8)",
-                    boxShadow: "0 0 0 3px rgba(139, 92, 246, 0.3), 0 2px 8px rgba(0,0,0,0.3)",
-                  }}
-                />
-                <div className="absolute bottom-2 left-1/2 -translate-x-1/2 bg-black/60 text-white text-[10px] px-2 py-0.5 rounded-full pointer-events-none">
-                  {tx("اضغط لتحديد نقطة التركيز", "Click to set the focus point")}
-                </div>
-              </div>
-
-              <div className="flex items-start gap-3">
-                <div>
-                  <p className="text-xs text-muted-foreground mb-1.5">{tx("اختصارات الموضع:", "Position shortcuts:")}</p>
-                  <div className="inline-grid grid-cols-3 gap-1 p-2 bg-background rounded-xl border border-border shadow-sm">
-                    {GRID_9_POSITIONS.map((pos) => {
-                      const active = normalizedPos === pos.value;
-                      return (
-                        <button
-                          key={pos.value}
-                          type="button"
-                          onClick={() => onChangePosition(pos.value)}
-                          title={tx(pos.labelAr, pos.labelEn)}
-                          data-testid={`button-position-${pos.value.replace(/\s|%/g, "")}`}
-                          className={`w-8 h-8 rounded-lg flex items-center justify-center transition-all ${
-                            active
-                              ? "bg-foreground shadow-sm scale-95"
-                              : "hover:bg-muted border border-transparent hover:border-border"
-                          }`}
-                        >
-                          <div className={`w-2 h-2 rounded-full transition-all ${active ? "bg-background scale-110" : "bg-muted-foreground/40"}`} />
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-                <div className="flex-1 pt-5">
-                  <code className="bg-muted text-[11px] px-2 py-1 rounded font-mono text-foreground block text-center border border-border">
-                    {normalizedPos}
-                  </code>
-                </div>
-              </div>
-            </div>
-          )}
-        </>
-      ) : (
-        <div className="flex items-center justify-center w-full h-32 rounded-lg border-2 border-dashed border-border bg-muted/20 text-muted-foreground">
-          <div className="text-center space-y-1">
-            <Image className="w-8 h-8 mx-auto opacity-40" />
-            <p className="text-xs">{tx("لا توجد صورة", "No image")}</p>
-            <p className="mt-1 max-w-xs text-center text-[11px] leading-relaxed">{tx("بدون صورة أو فيديو يظهر بانر لوسيرن الافتراضي (الشعار على الزهري)، فلا يبقى المكان فارغاً أبداً.", "With no image or video, the default Lucerne banner (the logo on pink) is shown, so the space is never left empty.")}</p>
-          </div>
-        </div>
-      )}
-
-      <div className="flex gap-2">
-        <Input
-          value={value}
-          onChange={(e) => onChangeImage(e.target.value)}
-          placeholder={tx("رابط الصورة، أو ارفع صورة", "https://... or upload an image")}
-          className="flex-1 text-sm h-9"
-          data-testid="input-hero-image-url"
-        />
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => fileRef.current?.click()}
-          disabled={uploading}
-          className="shrink-0 h-9 px-3"
-          data-testid="button-upload-image"
-        >
-          {uploading ? (
-            <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
-          ) : (
-            <Upload className="w-4 h-4" />
-          )}
-        </Button>
-        {value && withCrop && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={handleRecrop}
-            disabled={uploading}
-            className="shrink-0 h-9 px-3 gap-1.5"
-            title={tx("إعادة قص الصورة", "Re-crop the image")}
-            data-testid="button-recrop-image"
-          >
-            <Crop className="w-4 h-4" />
-            <span className="text-xs">{tx("إعادة القص", "Re-crop")}</span>
-          </Button>
+    <>
+      <MediaSlot
+        views={value
+          ? slotViews(shape, photoOf(value, normalizedPos))
+          /* Without a photo the site shows its own banner: the mark on pink */
+          : [{ aspect: shape.views[0].aspect, draw: <div className="flex h-full w-full items-center justify-center bg-blush"><LucerneMark className="h-[62%] w-auto text-berry/25" /></div> }]}
+        badge={!value && <DefaultBadge />}
+        onPick={choose}
+        onClear={value ? () => replace("") : undefined}
+        below={placing && value && <FocusPoint kind="image" src={value} position={normalizedPos} onChange={onChangePosition} />}
+      >
+        <MediaButton icon={Upload} label={value ? tx("تغيير الصورة", "Change image") : tx("رفع صورة", "Upload an image")} busy={uploading} onClick={choose} data-testid="button-upload-image" />
+        {value && <MediaButton icon={Crop} label={tx("قص", "Crop")} disabled={uploading} onClick={handleRecrop} data-testid="button-recrop-image" />}
+        {value && <MediaButton icon={Move} label={tx("الموضع", "Position")} on={placing} onClick={() => setPlacing(!placing)} data-testid="button-toggle-cropper" />}
+        {promptContext && (
+          <AIGenerateImageButton getPrompt={() => promptContext} onGenerated={replace} aspect="landscape" slot={shape.slot} className={AI_BUTTON} />
         )}
-        {value && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => onChangeImage("")}
-            className="shrink-0 h-9 px-3 text-destructive hover:bg-destructive/10"
-            title={tx("حذف الصورة", "Remove image")}
-            data-testid="button-clear-image"
-          >
-            <X className="w-4 h-4" />
-          </Button>
-        )}
-        <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleFile} />
-      </div>
-      {promptContext && (
-        <AIGenerateImageButton
-          getPrompt={() => promptContext}
-          onGenerated={(url) => onChangeImage(url)}
-          aspect="landscape"
-          slot={shape?.slot}
-          className="w-full h-9"
-        />
-      )}
-      {withCrop && (
-        <ImageCropDialog
-          file={pendingCrop?.file ?? null}
-          previewType={cropAspect ? "general" : "grid"}
-          aspect={cropAspect}
-          onConfirm={(croppedFile) => {
-            const resolve = pendingCrop?.resolve;
-            setPendingCrop(null);
-            resolve?.(croppedFile);
-          }}
-          onCancel={() => {
-            setPendingCrop(null);
-            if (fileRef.current) fileRef.current.value = "";
-          }}
-        />
-      )}
-    </div>
+      </MediaSlot>
+      <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleFile} />
+      <ImageCropDialog
+        file={pendingCrop?.file ?? null}
+        previewType="general"
+        aspect={shape.crop}
+        onConfirm={(croppedFile) => {
+          const resolve = pendingCrop?.resolve;
+          setPendingCrop(null);
+          resolve?.(croppedFile);
+        }}
+        onCancel={() => {
+          setPendingCrop(null);
+          if (fileRef.current) fileRef.current.value = "";
+        }}
+      />
+    </>
   );
 }
 
@@ -477,7 +292,7 @@ function VideoUploadField({
   position,
   onChangePosition,
   aiSubject,
-  aiImage,
+  shape,
 }: {
   value: string;
   onChange: (url: string) => void;
@@ -485,8 +300,8 @@ function VideoUploadField({
   onChangePosition?: (pos: string) => void;
   /** Enables "generate video": what the clip is about. */
   aiSubject?: string;
-  /** Unused: clips are always generated fresh, not from the slot's photo. */
-  aiImage?: string;
+  /** The slot's shapes, as for its photo; a plain clip without them. */
+  shape?: SlotShape;
 }) {
   useLanguage(); // re-render when the admin language changes
   const [uploading, setUploading] = useState(false);
@@ -524,7 +339,7 @@ function VideoUploadField({
       setGenerating(false);
     }
   };
-  const [showPositionControls, setShowPositionControls] = useState(false);
+  const [placing, setPlacing] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const { toast } = useToast();
 
@@ -553,168 +368,26 @@ function VideoUploadField({
 
   const normalizedPos = normalizePosition(position ?? "");
 
+  const media = clipOf(value, normalizedPos);
+  const choose = () => fileRef.current?.click();
+
   return (
-    <div className="space-y-3">
-      {value ? (
-        <>
-          <div className="relative rounded-lg overflow-hidden border border-border bg-muted/30 group">
-            <video
-              src={value}
-              className="w-full h-40 object-cover"
-              style={{ objectPosition: normalizedPos }}
-              muted
-              playsInline
-              controls={false}
-              loop
-              autoPlay
-            />
-            <div className="absolute inset-0 bg-black/25 opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none" />
-            <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none">
-              <p className="text-white text-xs font-medium bg-black/50 px-2 py-1 rounded flex items-center gap-1">
-                <Video className="w-3.5 h-3.5" />
-                {tx("معاينة الفيديو", "Video preview")}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => onChange("")}
-              className="absolute top-2 left-2 w-6 h-6 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center transition-colors"
-              data-testid="button-remove-video"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-          <p className="text-[10px] text-muted-foreground">{tx("هذا تشغيل حقيقي للفيديو كما سيظهر — بدون صوت وبتكرار مستمر مثل الموقع الفعلي", "This is the video playing exactly as it will appear — muted and looping, like on the live site")}</p>
-
-          {onChangePosition && (
-            <>
-              <button
-                type="button"
-                onClick={() => setShowPositionControls(!showPositionControls)}
-                className="text-xs text-primary hover:underline flex items-center gap-1"
-                data-testid="button-toggle-video-position"
-              >
-                <Move className="w-3.5 h-3.5" />
-                {showPositionControls ? tx("إخفاء أداة التموضع", "Hide the positioning tool") : tx("تعديل موضع الفيديو", "Adjust the video position")}
-              </button>
-
-              {showPositionControls && (
-                <div className="p-3 rounded-lg border border-border bg-muted/20 space-y-3">
-                  <p className="text-xs text-muted-foreground">{tx("اضغط على الموضع المطلوب لضبط بؤرة الفيديو:", "Click the position you want to set the video's focus:")}</p>
-                  <div className="flex items-start gap-4">
-                    {/* 3×3 grid picker */}
-                    <div className="inline-grid grid-cols-3 gap-1 p-2 bg-background rounded-xl border border-border shadow-sm shrink-0">
-                      {GRID_9_POSITIONS.map((pos) => {
-                        const active = normalizedPos === pos.value;
-                        return (
-                          <button
-                            key={pos.value}
-                            type="button"
-                            onClick={() => onChangePosition(pos.value)}
-                            title={tx(pos.labelAr, pos.labelEn)}
-                            data-testid={`button-video-pos-${pos.value.replace(/\s|%/g, "")}`}
-                            className={`w-9 h-9 rounded-lg flex items-center justify-center transition-all ${
-                              active
-                                ? "bg-foreground shadow-sm scale-95"
-                                : "hover:bg-muted border border-transparent hover:border-border"
-                            }`}
-                          >
-                            <div className={`w-2 h-2 rounded-full transition-all ${active ? "bg-background scale-110" : "bg-muted-foreground/40"}`} />
-                          </button>
-                        );
-                      })}
-                    </div>
-                    {/* Live mini-preview */}
-                    <div className="flex-1 space-y-1.5">
-                      <div className="relative rounded-lg overflow-hidden border border-border h-24 bg-muted/30">
-                        <video
-                          src={value}
-                          className="w-full h-full object-cover"
-                          style={{ objectPosition: normalizedPos }}
-                          muted
-                          playsInline
-                          autoPlay
-                          loop
-                        />
-                        <div className="absolute inset-0 bg-black/10 pointer-events-none" />
-                        <div className="absolute inset-0 flex items-center justify-center">
-                          <div className="text-white text-[10px] bg-black/40 px-1.5 py-0.5 rounded font-mono">
-                            {normalizedPos}
-                          </div>
-                        </div>
-                      </div>
-                      <p className="text-[10px] text-muted-foreground text-center">{tx("معاينة مباشرة", "Live preview")}</p>
-                    </div>
-                  </div>
-                </div>
-              )}
-            </>
-          )}
-        </>
-      ) : (
-        <div className="flex items-center justify-center w-full h-32 rounded-lg border-2 border-dashed border-border bg-muted/20 text-muted-foreground">
-          <div className="text-center space-y-1">
-            <Video className="w-8 h-8 mx-auto opacity-40" />
-            <p className="text-xs">{tx("لا يوجد فيديو", "No video")}</p>
-          </div>
-        </div>
-      )}
-
-      <div className="flex gap-2">
-        <Input
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={tx("رابط الفيديو، أو ارفع فيديو", "https://... or upload a video (mp4, webm, mov)")}
-          className="flex-1 text-sm h-9"
-          data-testid="input-hero-video-url"
-        />
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => fileRef.current?.click()}
-          disabled={uploading}
-          className="shrink-0 h-9 px-3"
-          data-testid="button-upload-video"
-        >
-          {uploading ? (
-            <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
-          ) : (
-            <Upload className="w-4 h-4" />
-          )}
-        </Button>
-        <input
-          ref={fileRef}
-          type="file"
-          accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.avi"
-          className="hidden"
-          onChange={handleFile}
-        />
-      </div>
-
-      {aiSubject && (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={handleGenerateVideo}
-          disabled={generating || uploading}
-          className="w-full h-9 gap-1.5 border-primary/30 text-primary hover:bg-primary/10 hover:text-primary"
-          data-testid="button-ai-generate-video"
-        >
-          {generating ? <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" /> : <Bot className="w-4 h-4" />}
-          <span className="text-xs">
-            {generating
-              ? tx("جاري توليد الفيديو… قد يستغرق دقيقة أو أكثر", "Generating the video… this can take a minute or more")
-              : tx("توليد فيديو جديد بالذكاء الاصطناعي", "Generate a new video with AI")}
-          </span>
-        </Button>
-      )}
-
-      <p className="text-[11px] text-muted-foreground">
-        {tx("الفيديو يُشغَّل تلقائياً وبدون صوت. عند تعيين فيديو يُستخدم بدلاً من الصورة.", "The video plays automatically and without sound. When a video is set, it is used instead of the image.")}
-      </p>
-    </div>
+    <>
+      <MediaSlot
+        views={!value ? [] : shape ? slotViews(shape, media) : [{ aspect: 16 / 9, draw: media("h-full w-full object-cover") }]}
+        onPick={choose}
+        onClear={value ? () => onChange("") : undefined}
+        clearTestId="button-remove-video"
+        below={placing && value && onChangePosition && <FocusPoint kind="video" src={value} position={normalizedPos} onChange={onChangePosition} />}
+      >
+        <MediaButton icon={Upload} label={value ? tx("تغيير الفيديو", "Change video") : tx("رفع فيديو", "Upload a video")} busy={uploading} onClick={choose} data-testid="button-upload-video" />
+        {value && onChangePosition && <MediaButton icon={Move} label={tx("الموضع", "Position")} on={placing} onClick={() => setPlacing(!placing)} data-testid="button-toggle-video-position" />}
+        {aiSubject && (
+          <MediaButton icon={Bot} label={generating ? tx("جارٍ التوليد، قد يستغرق دقيقة أو أكثر", "Generating, a minute or more") : tx("توليد بالذكاء الاصطناعي", "Generate with AI")} busy={generating} disabled={uploading} onClick={handleGenerateVideo} data-testid="button-ai-generate-video" />
+        )}
+      </MediaSlot>
+      <input ref={fileRef} type="file" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.avi" className="hidden" onChange={handleFile} />
+    </>
   );
 }
 
@@ -730,6 +403,7 @@ function SectionCard({
   useLanguage(); // re-render when the admin language changes
   const [open, setOpen] = useState(false);
   const prefix = section.id;
+  const shape = prefix === "home" ? SLOT_SHAPES.homeHero : SLOT_SHAPES.pageHero;
 
   return (
     <div className="border border-border rounded-xl overflow-hidden shadow-sm" data-testid={`section-${section.id}`}>
@@ -760,8 +434,7 @@ function SectionCard({
               position={values[`${prefix}_hero_image_position`] ?? "center"}
               onChangeImage={(url) => onChange(`${prefix}_hero_image`, url)}
               onChangePosition={(pos) => onChange(`${prefix}_hero_image_position`, pos)}
-              withCrop
-              shape={prefix === "home" ? SLOT_SHAPES.homeHero : SLOT_SHAPES.pageHero}
+              shape={shape}
               originalValue={values[`${prefix}_hero_image_original`] ?? ""}
               onChangeOriginal={(url) => onChange(`${prefix}_hero_image_original`, url)}
               promptContext={prefix === "home" ? "the new season collection: an elegant outfit with a handbag and heels" : prefix === "sales" ? "sale: a handbag, a pair of heels and a folded knit, with small satin ribbons" : `women's ${section.labelEn.replace(/ Page$/i, "").toLowerCase()}`}
@@ -779,8 +452,8 @@ function SectionCard({
               onChange={(url) => onChange(`${prefix}_hero_video`, url)}
               position={values[`${prefix}_hero_video_position`] ?? ""}
               onChangePosition={(pos) => onChange(`${prefix}_hero_video_position`, pos)}
+              shape={shape}
               aiSubject={prefix === "home" ? "the new season collection" : prefix === "sales" ? "sale pieces" : `women's ${section.labelEn.replace(/ Page$/i, "").toLowerCase()}`}
-              aiImage={values[`${prefix}_hero_image`] ?? ""}
             />
           </div>
 
@@ -1020,17 +693,18 @@ function CategoryCirclesCard({
   );
 }
 
-function SimpleImageUpload({ value, onChange, label, withCrop = false, promptContext, shape }: { value: string; onChange: (url: string) => void; label?: string; withCrop?: boolean; promptContext?: string; shape?: SlotShape }) {
+function SimpleImageUpload({ value, onChange, label, promptContext, shape, name }: {
+  value: string; onChange: (url: string) => void; label?: string; promptContext?: string; shape: SlotShape;
+  /** The name printed beside the photo, for the preview. */
+  name?: string;
+}) {
   useLanguage(); // re-render when the admin language changes
   const [uploading, setUploading] = useState(false);
   const [pendingCrop, setPendingCrop] = useState<{ file: File; resolve: (f: File) => void } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const { toast } = useToast();
 
-  const requestCrop = useCallback((file: File): Promise<File> => {
-    if (!withCrop) return Promise.resolve(file);
-    return new Promise((resolve) => setPendingCrop({ file, resolve }));
-  }, [withCrop]);
+  const requestCrop = useCallback((file: File): Promise<File> => new Promise((resolve) => setPendingCrop({ file, resolve })), []);
 
   const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -1042,7 +716,8 @@ function SimpleImageUpload({ value, onChange, label, withCrop = false, promptCon
       formData.append("images", cropped);
       const res = await fetch("/api/upload", { method: "POST", body: formData });
       const data = await res.json();
-      if (data.urls?.[0]) onChange(data.urls[0]);
+      if (!data.urls?.[0]) throw new Error("upload failed");
+      onChange(data.urls[0]);
     } catch {
       toast({ title: tx("فشل رفع الصورة", "Image upload failed"), variant: "destructive" });
     } finally {
@@ -1051,89 +726,37 @@ function SimpleImageUpload({ value, onChange, label, withCrop = false, promptCon
     }
   };
 
+  const choose = () => fileRef.current?.click();
+
   return (
     <>
-      <div className="space-y-2">
-        {label && <p className="text-xs text-muted-foreground font-medium">{label}</p>}
-        <div className="relative rounded-lg overflow-hidden border border-border bg-muted/30" style={{ aspectRatio: String(shape?.crop ?? 1) }}>
-          {value ? (
-            <img src={value} alt="" className="w-full h-full object-cover" />
-          ) : (
-            <div className="w-full h-full flex items-center justify-center">
-              <Image className="w-8 h-8 text-muted-foreground/40" />
-            </div>
-          )}
-          <button
-            type="button"
-            onClick={() => fileRef.current?.click()}
-            className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 hover:opacity-100 transition-opacity"
-          >
-            <span className="text-white text-xs font-semibold flex items-center gap-1">
-              <Upload className="w-3.5 h-3.5" />
-              {uploading ? tx("جاري الرفع...", "Uploading...") : tx("تغيير الصورة", "Change image")}
-            </span>
-          </button>
-          {value && (
-            <button
-              type="button"
-              onClick={() => onChange("")}
-              className="absolute top-1.5 left-1.5 w-6 h-6 rounded-full bg-black/60 hover:bg-red-600 text-white flex items-center justify-center transition-colors z-10"
-              title={tx("حذف الصورة", "Remove image")}
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-        <div className="flex gap-2">
-          <Input
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
-            placeholder={tx("رابط الصورة، أو ارفع صورة", "https://... or upload an image")}
-            className="flex-1 text-xs h-8"
-          />
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => fileRef.current?.click()}
-            disabled={uploading}
-            className="shrink-0 h-8 px-2.5"
-          >
-            {uploading ? (
-              <div className="w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin" />
-            ) : (
-              <Upload className="w-3.5 h-3.5" />
-            )}
-          </Button>
-        </div>
-        <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleFile} />
-        {shape && <SlotPreviews src={value} shape={shape} />}
+      {label && <p className="mb-2 text-xs text-muted-foreground font-medium">{label}</p>}
+      <MediaSlot
+        views={value ? slotViews(shape, photoOf(value), name) : [{ aspect: shape.views[0].aspect, draw: <div className="flex h-full w-full items-center justify-center"><Image className="h-6 w-6 text-muted-foreground/40" /></div> }]}
+        dashed={!value}
+        onPick={choose}
+        onClear={value ? () => onChange("") : undefined}
+      >
+        <MediaButton icon={Upload} label={value ? tx("تغيير الصورة", "Change image") : tx("رفع صورة", "Upload an image")} busy={uploading} onClick={choose} data-testid="button-upload-image" />
         {promptContext && (
-          <AIGenerateImageButton
-            getPrompt={() => promptContext}
-            onGenerated={(url) => onChange(url)}
-            aspect="square"
-            slot={shape?.slot}
-            className="w-full h-8 text-[11px]"
-          />
+          <AIGenerateImageButton getPrompt={() => promptContext} onGenerated={onChange} aspect="square" slot={shape.slot} className={AI_BUTTON} />
         )}
-      </div>
-      {withCrop && (
-        <ImageCropDialog
-          file={pendingCrop?.file ?? null}
-          previewType={shape ? "general" : "grid"}
-          aspect={shape?.crop}
-          onConfirm={(croppedFile) => {
-            const resolve = pendingCrop?.resolve;
-            setPendingCrop(null);
-            resolve?.(croppedFile);
-          }}
-          onCancel={() => {
-            setPendingCrop(null);
-            if (fileRef.current) fileRef.current.value = "";
-          }}
-        />
-      )}
+      </MediaSlot>
+      <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleFile} />
+      <ImageCropDialog
+        file={pendingCrop?.file ?? null}
+        previewType="general"
+        aspect={shape.crop}
+        onConfirm={(croppedFile) => {
+          const resolve = pendingCrop?.resolve;
+          setPendingCrop(null);
+          resolve?.(croppedFile);
+        }}
+        onCancel={() => {
+          setPendingCrop(null);
+          if (fileRef.current) fileRef.current.value = "";
+        }}
+      />
     </>
   );
 }
@@ -1384,19 +1007,18 @@ function EditorialGridCard({ values, onChange }: { values: Record<string, string
               position={values["editorial_center_image_position"] ?? "center"}
               onChangeImage={(url) => onChange("editorial_center_image", url)}
               onChangePosition={(pos) => onChange("editorial_center_image_position", pos)}
-              withCrop
               shape={SLOT_SHAPES.editorialCenter}
               originalValue={values["editorial_center_image_original"] ?? ""}
               onChangeOriginal={(url) => onChange("editorial_center_image_original", url)}
               promptContext="the new collection: a satin dress with a coat, a handbag and heels"
             />
-            <div className="mt-3">
-              <p className="text-xs text-muted-foreground mb-1.5">{tx("فيديو بديل (اختياري — يُعرض بدلاً من الصورة، والصورة تبقى كـ poster)", "Alternative video (optional — shown instead of the image; the image stays as the poster)")}</p>
+            <div className="mt-4">
+              <p className="mb-2 text-xs font-medium text-muted-foreground">{tx("الفيديو (يظهر بدلاً من الصورة)", "Video (shows instead of the image)")}</p>
               <VideoUploadField
                 value={values["editorial_center_video"] ?? ""}
                 onChange={(url) => onChange("editorial_center_video", url)}
                 aiSubject="an elegant long dress from the new collection, with the model walking"
-                aiImage={values["editorial_center_image"] ?? ""}
+                shape={SLOT_SHAPES.editorialCenter}
               />
             </div>
           </div>
@@ -1407,7 +1029,7 @@ function EditorialGridCard({ values, onChange }: { values: Record<string, string
               <Image className="w-4 h-4" />
               {tx("الخانات الأربع", "The four tiles")}
             </Label>
-            <div className="grid grid-cols-2 gap-5">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               {[1, 2, 3, 4].map((n) => {
                 const posLabel = n === 1 ? tx("العلوية اليسرى", "Top left") : n === 2 ? tx("العلوية اليمنى", "Top right") : n === 3 ? tx("السفلية اليسرى", "Bottom left") : tx("السفلية اليمنى", "Bottom right");
                 const selectedCatId = values[`editorial_tile_${n}_category_id`] ?? "";
@@ -1474,8 +1096,7 @@ function EditorialGridCard({ values, onChange }: { values: Record<string, string
                     <SimpleImageUpload
                       value={values[`editorial_tile_${n}_image`] ?? ""}
                       onChange={(url) => onChange(`editorial_tile_${n}_image`, url)}
-                      label={tx("صورة مخصصة (اختياري — تتجاوز صورة الفئة)", "Custom image (optional — overrides the category image)")}
-                      withCrop
+                      label={tx("الصورة (بدونها تظهر صورة الفئة)", "Image (without one the category's shows)")}
                       shape={SLOT_SHAPES.editorialTile}
                       promptContext={(() => {
                         const selectedCat = categories.find((c: any) => String(c.id) === selectedCatId);
@@ -1487,17 +1108,17 @@ function EditorialGridCard({ values, onChange }: { values: Record<string, string
                       })()}
                     />
                     {/* Video override */}
-                    <div className="space-y-1">
-                      <p className="text-[10px] text-muted-foreground uppercase tracking-wide">{tx("فيديو (اختياري — يُعرض بدلاً من الصورة)", "Video (optional — shown instead of the image)")}</p>
+                    <div className="pt-1">
+                      <p className="mb-2 text-xs font-medium text-muted-foreground">{tx("الفيديو (يظهر بدلاً من الصورة)", "Video (shows instead of the image)")}</p>
                       <VideoUploadField
                         value={values[`editorial_tile_${n}_video`] ?? ""}
                         onChange={(url) => onChange(`editorial_tile_${n}_video`, url)}
+                        shape={SLOT_SHAPES.editorialTile}
                         aiSubject={(() => {
                           const cat = categories.find((c: any) => String(c.id) === selectedCatId);
                           const sub = subcategories.find((x: any) => String(x.id) === selectedSubId);
                           return `women's ${sub?.name || cat?.name || "fashion"}`;
                         })()}
-                        aiImage={values[`editorial_tile_${n}_image`] ?? ""}
                       />
                     </div>
                   </div>
@@ -1536,7 +1157,7 @@ function HomePillsCard({ values, onChange }: { values: Record<string, string>; o
       {open && (
         <div className="p-5 space-y-5 bg-background">
           <p className="text-xs text-muted-foreground text-start">
-            {tx("حتى 5 أزرار. اختر الفئة لكل زر، ويمكن اختيار تصنيف فرعي منها ليفتح الزر عليه مباشرة، ثم ضع صورة الزر. إذا تُركت الصورة فارغة تُستخدم صورة التصنيف أو الفئة. الزر بدون فئة لا يظهر، وإذا تُركت كل الأزرار فارغة يعرض الموقع الفئات المفعّل لها «إظهار في الرئيسية» تلقائياً.", "Up to 5 buttons. For each button choose the category — you can also pick one of its subcategories so the button opens straight on it — then set the button image. If the image is left empty, the subcategory's or category's image is used. A button with no category is not shown, and if all buttons are left empty the site automatically shows the categories that have “Show on home” turned on.")}
+            {tx("حتى 5 أزرار. الزر بدون فئة لا يظهر، وبدون صورة يأخذ صورة فئته.", "Up to 5 buttons. One without a category is not shown; one without an image takes its category's.")}
           </p>
           <BulkAIGenerate
             label={tx("توليد صور كل الأزرار بالذكاء الاصطناعي", "Generate all button images with AI")}
@@ -1554,10 +1175,14 @@ function HomePillsCard({ values, onChange }: { values: Record<string, string>; o
               }];
             })}
           />
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {[1, 2, 3, 4, 5].map((n) => {
             const catId = values[`home_pill_${n}_category_id`] ?? "";
             const subId = values[`home_pill_${n}_subcategory_id`] ?? "";
             const subs = catId ? subcategories.filter((s: any) => String(s.categoryId) === catId) : [];
+            const cat = categories.find((c: any) => String(c.id) === catId);
+            const sub = subcategories.find((x: any) => String(x.id) === subId);
+            const name = sub?.name || sub?.nameAr || cat?.name || cat?.nameAr || "";
             return (
               <div key={n} className="rounded-xl border border-border p-4 space-y-3">
                 <p className="text-sm font-semibold text-start">{tx("الزر ", "Button ")}{n}</p>
@@ -1600,19 +1225,14 @@ function HomePillsCard({ values, onChange }: { values: Record<string, string>; o
                 <SimpleImageUpload
                   value={values[`home_pill_${n}_image`] ?? ""}
                   onChange={(url) => onChange(`home_pill_${n}_image`, url)}
-                  label={tx("صورة الزر", "Button image")}
-                  withCrop
                   shape={SLOT_SHAPES.pill}
-                  promptContext={(() => {
-                    const cat = categories.find((c: any) => String(c.id) === catId);
-                    const sub = subcategories.find((x: any) => String(x.id) === subId);
-                    const name = sub?.name || sub?.nameAr || cat?.name || cat?.nameAr || "";
-                    return name ? `women's ${name}` : "";
-                  })()}
+                  name={tx(sub?.nameAr || sub?.name || cat?.nameAr || cat?.name, name)}
+                  promptContext={name ? `women's ${name}` : ""}
                 />
               </div>
             );
           })}
+          </div>
         </div>
       )}
     </div>
@@ -1755,10 +1375,6 @@ function RowPhotoUpload({ value, bg, ar, onChange, products, builtIn }: {
 }) {
   useLanguage(); // re-render when the admin language changes
   const shown = value ? { src: value, bg, ar: ar || 5.8 } : builtIn || null;
-  const nearWhite = (hex: string) => {
-    const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec((hex || "").trim());
-    return !!m && Math.min(parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)) >= 236;
-  };
   const [busy, setBusy] = useState(false);
   const [generating, setGenerating] = useState(false);
   const handleGenerate = async () => {
@@ -1796,7 +1412,8 @@ function RowPhotoUpload({ value, bg, ar, onChange, products, builtIn }: {
       formData.append("images", trimmed.file);
       const res = await fetch("/api/upload", { method: "POST", body: formData });
       const data = await res.json();
-      if (data.urls?.[0]) onChange(data.urls[0], trimmed.bg, trimmed.ar);
+      if (!data.urls?.[0]) throw new Error("upload failed");
+      onChange(data.urls[0], trimmed.bg, trimmed.ar);
     } catch {
       toast({ title: tx("فشل رفع الصورة", "Image upload failed"), variant: "destructive" });
     } finally {
@@ -1804,70 +1421,48 @@ function RowPhotoUpload({ value, bg, ar, onChange, products, builtIn }: {
       if (fileRef.current) fileRef.current.value = "";
     }
   };
-  return (
-    <div className="space-y-3">
-      {shown ? (
-        <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3" data-testid="row-previews">
-          <p className="text-[11px] font-semibold text-muted-foreground text-start">
-            {tx("كيف تظهر للزبونة", "How customers see it")}{!value && builtIn ? tx(" — هذا هو الصف الجاهز المعروض حالياً", " — this is the ready-made row shown right now") : ""}
-          </p>
-          {(() => {
-            const tall = shown.ar < 4;
-            // Same treatment as the storefront: the shared pink banner, with the photo's own
-            // background colour washed out to white and blended in.
-            const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec((shown.bg || "").trim());
-            const rgb = m ? [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)] : null;
-            const wash =
-              rgb && Math.min(...rgb) < 250 && Math.min(...rgb) >= 150
-                ? `${(255 / rgb[0]).toFixed(4)} 0 0 0 0  0 ${(255 / rgb[1]).toFixed(4)} 0 0 0  0 0 ${(255 / rgb[2]).toFixed(4)} 0 0  0 0 0 1 0`
-                : "";
-            const filterId = `row-wash-preview-${(shown.bg || "x").replace(/[^0-9a-z]/gi, "")}`;
-            // The banner's real shapes: low strip for wide rows, taller banner for rows of tall pieces.
-            const views = tall
-              ? [{ label: "كمبيوتر", aspect: 7.7, width: "100%" }, { label: "هاتف", aspect: 2.86, width: "60%" }]
-              : [{ label: "كمبيوتر", aspect: 15, width: "100%" }, { label: "هاتف", aspect: 4.6, width: "60%" }];
-            return views.map((v) => (
-              <div key={v.label} style={{ width: v.width }} className="ms-auto">
-                <div className="relative overflow-hidden rounded-2xl bg-blush" style={{ aspectRatio: String(v.aspect) }}>
-                  {wash && (
-                    <svg width="0" height="0" className="absolute" aria-hidden="true">
-                      <filter id={filterId} colorInterpolationFilters="sRGB">
-                        <feColorMatrix type="matrix" values={wash} />
-                      </filter>
-                    </svg>
-                  )}
-                  <img
-                    src={shown.src}
-                    alt=""
-                    className="row-fade absolute inset-0 m-auto max-h-[90%] max-w-[96%] mix-blend-multiply"
-                    style={wash ? { filter: `url(#${filterId})` } : undefined}
-                  />
-                </div>
-                <p className="mt-1 text-center text-[10px] text-muted-foreground">{viewLabel(v.label)}</p>
-              </div>
-            ));
-          })()}
-        </div>
-      ) : (
-        <div className="flex h-20 items-center justify-center rounded-lg border-2 border-dashed border-border bg-muted/20 text-xs text-muted-foreground">{tx("لا توجد صورة", "No image")}</div>
-      )}
-      <div className="flex justify-end gap-2">
-        {value && (
-          <Button type="button" variant="outline" size="sm" onClick={() => onChange("", "", 0)} className="h-9 px-3 text-destructive hover:bg-destructive/10" data-testid="button-clear-row">
-            <X className="w-4 h-4" />
-          </Button>
+  // Same treatment as the storefront: the shared pink banner, with the photo's own background colour washed out to white
+  // and blended in.
+  const strip = (row: { src: string; bg: string }) => {
+    const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec((row.bg || "").trim());
+    const rgb = m ? [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)] : null;
+    const wash =
+      rgb && Math.min(...rgb) < 250 && Math.min(...rgb) >= 150
+        ? `${(255 / rgb[0]).toFixed(4)} 0 0 0 0  0 ${(255 / rgb[1]).toFixed(4)} 0 0 0  0 0 ${(255 / rgb[2]).toFixed(4)} 0 0  0 0 0 1 0`
+        : "";
+    const filterId = `row-wash-preview-${(row.bg || "x").replace(/[^0-9a-z]/gi, "")}`;
+    return (
+      <div className="relative h-full w-full bg-blush" data-testid="row-previews">
+        {wash && (
+          <svg width="0" height="0" className="absolute" aria-hidden="true">
+            <filter id={filterId} colorInterpolationFilters="sRGB">
+              <feColorMatrix type="matrix" values={wash} />
+            </filter>
+          </svg>
         )}
-        <Button type="button" variant="outline" size="sm" onClick={handleGenerate} disabled={generating || busy} className="h-9 gap-2 px-3 border-primary/30 text-primary hover:bg-primary/10 hover:text-primary" data-testid="button-generate-row">
-          {generating ? <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" /> : <Bot className="w-4 h-4" />}
-          <span className="text-xs">{generating ? tx("جاري التوليد…", "Generating…") : value ? tx("توليد صورة أخرى", "Generate another image") : tx("توليد الصف تلقائياً", "Generate the row automatically")}</span>
-        </Button>
-        <Button type="button" variant="outline" size="sm" onClick={() => fileRef.current?.click()} disabled={busy} className="h-9 gap-2 px-3" data-testid="button-upload-row">
-          {busy ? <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" /> : <Upload className="w-4 h-4" />}
-          <span className="text-xs">{value ? tx("تغيير الصورة", "Change image") : tx("رفع صورة الصف", "Upload the row image")}</span>
-        </Button>
-        <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleFile} />
+        <img src={row.src} alt="" className="row-fade absolute inset-0 m-auto max-h-[90%] max-w-[96%] mix-blend-multiply" style={wash ? { filter: `url(#${filterId})` } : undefined} />
       </div>
-    </div>
+    );
+  };
+  const choose = () => fileRef.current?.click();
+  return (
+    <>
+      <MediaSlot
+        /* The banner in its phone shape, taller for a row of tall pieces: the row is shown whole on every screen */
+        views={shown
+          ? [{ aspect: shown.ar < 4 ? 2.86 : 4.6, draw: strip(shown) }]
+          : [{ aspect: 4.6, draw: <div className="flex h-full w-full items-center justify-center"><Image className="h-6 w-6 text-muted-foreground/40" /></div> }]}
+        dashed={!shown}
+        badge={!value && !!builtIn && <DefaultBadge />}
+        onPick={choose}
+        onClear={value ? () => onChange("", "", 0) : undefined}
+        clearTestId="button-clear-row"
+      >
+        <MediaButton icon={Upload} label={value ? tx("تغيير الصورة", "Change image") : tx("رفع صورة الصف", "Upload the row image")} busy={busy} onClick={choose} data-testid="button-upload-row" />
+        <MediaButton icon={Bot} label={generating ? tx("جارٍ التوليد…", "Generating…") : value ? tx("توليد صورة أخرى", "Generate another image") : tx("توليد الصف تلقائياً", "Generate the row automatically")} busy={generating} disabled={busy} onClick={handleGenerate} data-testid="button-generate-row" />
+      </MediaSlot>
+      <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleFile} />
+    </>
   );
 }
 
@@ -1894,7 +1489,7 @@ function CategoryStripBannersCard({ values, onChange }: { values: Record<string,
       {open && (
         <div className="p-5 space-y-5 bg-background">
           <p className="text-xs text-muted-foreground text-start">
-            {tx("الشريط فوق منتجات كل فئة: صف من صور المنتجات الحقيقية على خلفية بلون واحد. ارفع الصورة كما هي (مثلاً 5 قطع في صف على خلفية وردية) — الموقع يقصّ الفراغ حول القطع تلقائياً، ويأخذ لون الخلفية للشريط، ويعرض الصف مرة واحدة في وسط الشريط، كاملاً وواضحاً على الكمبيوتر والهاتف بدون أي قص. كلما كانت القطع أكبر في الصورة كانت أوضح. فئة الأحذية لها صف جاهز يظهر تلقائياً إلى أن يُرفع غيره. زر «توليد الصف تلقائياً» يصنع صورة الصف للفئة بالذكاء الاصطناعي ويجهّزها مباشرة — راجعي المعاينة ثم اضغطي حفظ، وإن لم تعجبك اضغطي «توليد صورة أخرى».", "The strip above each category's products: a row of real product photos on a single-colour background. Upload the image as it is (for example 5 items in a row on a pink background) — the site trims the empty space around the items automatically, takes the background colour for the strip, and shows the row once in the middle of the strip, complete and clear on desktop and phone with no cropping. The bigger the items are in the image, the clearer they look. The shoes category has a ready-made row that shows automatically until you upload another. The “Generate the row automatically” button makes the category's row image with AI and prepares it straight away — review the preview and press Save, and if you don't like it press “Generate another image”.")}
+            {tx("صف من القطع على خلفية بلون واحد يظهر فوق منتجات كل فئة، ويُقصّ الفراغ حوله تلقائياً.", "A row of pieces on a plain background, above each category's products. The space around it is trimmed by itself.")}
           </p>
           <BulkAIGenerate
             label={tx("توليد صفوف كل الفئات بالذكاء الاصطناعي", "Generate rows for all categories with AI")}
@@ -1978,8 +1573,6 @@ function MenuPhotosCard({ values, onChange }: { values: Record<string, string>; 
                 <SimpleImageUpload
                   value={values[`menu_photo_${c.id}`] ?? ""}
                   onChange={(url) => onChange(`menu_photo_${c.id}`, url)}
-                  label={tx("صورة القائمة", "Menu photo")}
-                  withCrop
                   shape={SLOT_SHAPES.menu}
                   promptContext={`women's ${c.name || c.nameAr || ""}`}
                 />
@@ -2017,7 +1610,7 @@ function PromoSliderCard({ values, onChange }: { values: Record<string, string>;
       {open && (
         <div className="p-5 space-y-5 bg-background">
           <p className="text-xs text-muted-foreground text-start">
-            {tx("حتى 4 شرائح. لكل شريحة يمكن اختيار فئة أو تصنيف فرعي لتفتح الشريحة عليه، مع صورة عريضة وعنوان. إذا تُرك العنوان أو الصورة فارغاً يُستخدم اسم وصورة الفئة/التصنيف. بدون فئة يُستخدم الرابط المكتوب (مثال: /sales أو /shop). الشريحة بدون صورة لا تظهر. إذا تُركت كلها فارغة يعرض الموقع صور الأقسام تلقائياً.", "Up to 4 slides. For each slide you can choose a category or subcategory for the slide to open, with a wide image and a title. If the title or image is left empty, the category's/subcategory's name and image are used. With no category, the typed link is used (e.g. /sales or /shop). A slide with no image is not shown. If all are left empty, the site shows the category images automatically.")}
+            {tx("حتى 4 شرائح. الشريحة بدون عنوان أو صورة تأخذ اسم فئتها وصورتها، وبدون فئة تفتح الرابط المكتوب.", "Up to 4 slides. One without a title or an image takes its category's; one without a category opens the typed link.")}
           </p>
           <BulkAIGenerate
             label={tx("توليد صور كل الشرائح بالذكاء الاصطناعي", "Generate all slide images with AI")}
@@ -2080,8 +1673,6 @@ function PromoSliderCard({ values, onChange }: { values: Record<string, string>;
               <SimpleImageUpload
                 value={values[`promo_slide_${n}_image`] ?? ""}
                 onChange={(url) => onChange(`promo_slide_${n}_image`, url)}
-                label={tx("الصورة", "Image")}
-                withCrop
                 shape={SLOT_SHAPES.promo}
                 promptContext={(() => {
                   const cat = categories.find((c: any) => String(c.id) === catId);

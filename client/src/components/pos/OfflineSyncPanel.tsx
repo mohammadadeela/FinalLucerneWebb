@@ -7,7 +7,7 @@ import { useLanguage } from "@/i18n";
 import { useToast } from "@/hooks/use-toast";
 import { useConnection } from "@/lib/connection";
 import {
-  describeSale, dismissSale, initOfflineQueue, retrySale, syncPendingSales, useOfflineQueue, usingMemoryFallback,
+  describeSale, dismissSale, initOfflineQueue, retrySale, syncPendingSales, syncWithdrawals, useOfflineQueue, usingMemoryFallback,
   type QueuedSale,
 } from "@/lib/offline-pos";
 
@@ -20,7 +20,7 @@ export default function OfflineSyncPanel() {
   const qc = useQueryClient();
   const { toast } = useToast();
   const online = useConnection((s) => s.online);
-  const { sales, ready, syncing } = useOfflineQueue();
+  const { sales, withdrawals, ready, syncing } = useOfflineQueue();
   const [open, setOpen] = useState(false);
 
   useEffect(() => { void initOfflineQueue(); }, []);
@@ -31,6 +31,7 @@ export default function OfflineSyncPanel() {
 
   const sync = useCallback(async () => {
     const r = await syncPendingSales();
+    if ((await syncWithdrawals()) > 0) qc.invalidateQueries({ queryKey: ["/api/pos/withdrawals"] });
     if (r.synced > 0) {
       // The server now has these sales: refresh stock, invoices and today's numbers.
       qc.invalidateQueries({ queryKey: ["/api/products"] });
@@ -61,15 +62,15 @@ export default function OfflineSyncPanel() {
 
   // Upload by itself the moment we're connected and something is waiting; keep trying while it still is.
   useEffect(() => {
-    if (!ready || !online || pending.length === 0) return;
+    if (!ready || !online || pending.length + withdrawals.length === 0) return;
     const first = window.setTimeout(() => void sync(), 800);
     // While anything is waiting, retry every 10s — cheap, and the cashier shouldn't wait long once the line is back.
     const every = window.setInterval(() => void sync(), 10_000);
     return () => { window.clearTimeout(first); window.clearInterval(every); };
-  }, [ready, online, pending.length, sync]);
+  }, [ready, online, pending.length, withdrawals.length, sync]);
 
   const attention = failed.length > 0;
-  const waiting = pending.length > 0;
+  const waiting = pending.length + withdrawals.length > 0;
   if (!ready) return null;
   if (online && !waiting && !attention && !open) return null;
 
@@ -90,7 +91,7 @@ export default function OfflineSyncPanel() {
     recent: ar ? "أُرسلت مؤخراً" : "Recently uploaded",
   };
 
-  const label = attention ? T.attention(failed.length) : syncing ? T.syncing : waiting ? T.waiting(pending.length) : T.offlineMode;
+  const label = attention ? T.attention(failed.length) : syncing ? T.syncing : waiting ? T.waiting(pending.length + withdrawals.length) : T.offlineMode;
   const tone = attention ? "bg-red-600" : waiting || syncing ? "bg-amber-500" : "bg-slate-700";
 
   const statusChip = (s: QueuedSale) => {
@@ -139,15 +140,21 @@ export default function OfflineSyncPanel() {
           <button
             type="button"
             onClick={() => void sync()}
-            disabled={!online || syncing || pending.length === 0}
+            disabled={!online || syncing || !waiting}
             className="mt-3 w-full inline-flex items-center justify-center gap-2 rounded-xl bg-foreground text-background py-2.5 text-sm font-semibold disabled:opacity-40"
             data-testid="button-sync-now"
           >
             {syncing ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}{T.syncNow}
           </button>
           <ul className="mt-3 space-y-2">
-            {[...pending, ...failed].length === 0 && <li className="text-center text-xs text-muted-foreground py-3">{T.empty}</li>}
+            {!waiting && !attention && <li className="text-center text-xs text-muted-foreground py-3">{T.empty}</li>}
             {[...failed, ...pending].map((s) => <SaleRow key={s.clientRef} s={s} />)}
+            {withdrawals.map((w) => (
+              <li key={w.clientRef} className="flex items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm" data-testid={`offline-withdrawal-${w.clientRef}`}>
+                <span className="min-w-0 truncate font-semibold">{ar ? "سحب من الصندوق" : "Cash taken out"} <span className="ltr-num">₪{Number(w.amount).toFixed(2)}</span></span>
+                <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">{ar ? "بانتظار الإرسال" : "Waiting"}</span>
+              </li>
+            ))}
           </ul>
           {recentlySynced.length > 0 && (
             <>

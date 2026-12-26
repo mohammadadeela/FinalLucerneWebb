@@ -57,6 +57,8 @@ jobs:
         run: node_modules/.bin/tsx script/test-size-filter.ts
       - name: What a person reads when something goes wrong
         run: node_modules/.bin/tsx script/test-user-errors.ts
+      - name: The day an order should arrive
+        run: node_modules/.bin/tsx script/test-delivery-day.ts
       - name: What a question means to the chat's ready answers
         run: node_modules/.bin/tsx script/test-chat-intents.ts
       - name: Prices (cost, sale price, percent)

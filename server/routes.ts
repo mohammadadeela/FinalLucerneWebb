@@ -30,6 +30,7 @@ import { optimizeImage, optimizeVideo } from "./mediaOptimizer";
 import { detectIntent } from "./chatbot/intentDetector";
 import { extractEntities } from "./chatbot/entityExtractor";
 import { buildResponse, orderStatusReply } from "./chatbot/responses";
+import { expectedDelivery, sayDay } from "@shared/deliveryDay";
 import { shopFacts } from "./chatbot/knowledge";
 import type { SwapRequest } from "@shared/posSwap";
 import { askLucy, lucyWithoutAI, type LucyAnswer, type LucyRequest } from "./chatbot/assistant";
@@ -55,6 +56,7 @@ import { registerSocialImageRoutes } from "./socialImage";
 import { verifyGuestOrderToken, generateUniquePickupCode, canonicalPhone } from "./checkoutHelpers";
 import { registerGuestVerifyRoutes } from "./guestVerify";
 import { getShippingRates, registerCheckoutRoutes } from "./checkout";
+import { registerWithdrawalRoutes } from "./withdrawals";
 import { registerCartSuggestionRoutes } from "./cartSuggestions";
 import { isStaffRole, settingsFor } from "./publicSettings";
 
@@ -3449,16 +3451,19 @@ export async function registerRoutes(
       // One after the other: an order that can't move (its pieces were sold since) does not stop the rest.
       let updated = 0;
       const failed: { id: number; piece?: string }[] = [];
+      const lost: string[] = [];
       for (const id of Array.from(new Set(ids))) {
         try {
-          if (await moveOrder(id, status)) updated++;
+          const moved = await moveOrder(id, status);
+          if (moved) updated++;
+          lost.push(...(moved?.lost ?? []));
         } catch (err: any) {
           const msg = String(err?.message || "");
           if (!msg.startsWith("STOCK_ERROR:")) console.error(`[orders] #${id} could not be moved:`, err);
           failed.push({ id, piece: msg.startsWith("STOCK_ERROR:") ? msg.split("|")[1] : undefined });
         }
       }
-      res.json({ updated, failed });
+      res.json({ updated, failed, lost });
     } catch (err) {
       answerOrderError(res, err);
     }
@@ -3473,8 +3478,7 @@ export async function registerRoutes(
       if (!ids || !Array.isArray(ids) || ids.length === 0) {
         return res.status(400).json({ message: "Invalid input" });
       }
-      const deleted = await storage.deleteOrders(ids);
-      res.json({ deleted });
+      res.json(await storage.deleteOrders(ids.map(Number).filter((id) => Number.isInteger(id) && id > 0)));
     } catch (err) {
       console.error("[orders] bulk delete failed:", err);
       res.status(400).json({ message: "Failed to delete orders" });
@@ -4566,8 +4570,7 @@ export async function registerRoutes(
         if (cleanIds.length === 0) {
           return res.status(400).json({ message: "Invalid invoice IDs" });
         }
-        const deleted = await storage.deletePosOrdersByIds(cleanIds);
-        return res.json({ deleted });
+        return res.json(await storage.deletePosOrdersByIds(cleanIds));
       }
       const deleted = await storage.deleteAllPosOrders();
       res.json({ deleted });
@@ -4590,6 +4593,8 @@ export async function registerRoutes(
     };
   };
 
+  registerWithdrawalRoutes(app, (user) => getPosSeller(user).name);
+
   app.post("/api/pos/orders", async (req, res) => {
     if (!req.isAuthenticated() || !["admin", "employee"].includes(req.user.role)) return res.status(401).json({ message: "Unauthorized" });
     try {
@@ -4605,10 +4610,6 @@ export async function registerRoutes(
       // returns the invoice that already exists — never a duplicate.
       const rawRef = (req.body as any).clientRef;
       const clientRef = typeof rawRef === "string" && /^[A-Za-z0-9._:-]{8,80}$/.test(rawRef) ? rawRef : null;
-      if (clientRef) {
-        const existing = await storage.getPosOrderByClientRef(clientRef);
-        if (existing) return res.json({ ...existing, duplicate: true });
-      }
       const isOfflineSale = (req.body as any).offlineSale === true && !!clientRef;
       let soldAt: Date | null = null;
       let offlineNumber: string | null = null;
@@ -4629,6 +4630,16 @@ export async function registerRoutes(
           const claimed = await storage.getUser(claimedId);
           if (claimed && ["admin", "employee"].includes((claimed as any).role)) seller = getPosSeller(claimed as any);
         }
+      }
+      // It came once before and the till never heard: the customer's paper has the till's own number, which the
+      // invoice is found by from now on.
+      const alreadyHere = async (order: any) => {
+        const named = offlineNumber && !order.offlineNumber ? await storage.setPosOfflineNumber(order.id, offlineNumber, soldAt) : undefined;
+        res.json({ ...(named ?? order), duplicate: true });
+      };
+      if (clientRef) {
+        const existing = await storage.getPosOrderByClientRef(clientRef);
+        if (existing) return void (await alreadyHere(existing));
       }
       let computedSubtotal = 0;
       const validatedItems: any[] = [];
@@ -4708,7 +4719,7 @@ export async function registerRoutes(
         const pgText = `${e?.message || ""} ${e?.cause?.message || ""}`;
         if (clientRef && (isDuplicate(e) || /ux_pos_orders_client_ref/.test(pgText))) {
           const existing = await storage.getPosOrderByClientRef(clientRef);
-          if (existing) return res.json({ ...existing, duplicate: true });
+          if (existing) return void (await alreadyHere(existing));
         }
         throw e;
       }
@@ -5642,6 +5653,25 @@ export async function registerRoutes(
         (intent === "order_tracking" ||
           safeLastIntent === "order_tracking" ||
           isPureNumber);
+      const found = (order: { id: number; status: string; createdAt?: unknown; deliveryMethod?: string | null }) => {
+        const due = expectedDelivery(order);
+        return orderStatusReply({
+          lang: safeLang,
+          whatsapp,
+          state: "found",
+          order: { id: order.id, status: order.status, arrival: due ? { day: sayDay(due.day, safeLang), late: due.inDays < 0 } : undefined },
+        });
+      };
+
+      // Without a number it is about her order on its way, or her last one.
+      if (intent === "order_tracking" && !numMatch && req.isAuthenticated() && req.user) {
+        const mine = await storage.getUserOrders((req.user as any).id);
+        const order = mine.find((o: any) => o.status !== "Delivered" && o.status !== "Cancelled") ?? mine[0];
+        if (order) {
+          const answer = found(order as any);
+          return deliver({ reply: answer.reply, buttons: answer.buttons ?? [], context: { lastIntent: "order_tracking", lastFilters: {} } });
+        }
+      }
 
       if (wantsOrderLookup) {
         let orderResp;
@@ -5654,12 +5684,7 @@ export async function registerRoutes(
           if (!order) {
             orderResp = orderStatusReply({ lang: safeLang, whatsapp, state: "not_found" });
           } else {
-            orderResp = orderStatusReply({
-              lang: safeLang,
-              whatsapp,
-              state: "found",
-              order: { id: order.id, status: order.status },
-            });
+            orderResp = found(order as any);
           }
         }
         return deliver({

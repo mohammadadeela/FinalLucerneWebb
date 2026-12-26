@@ -13,7 +13,9 @@ import { timeoutSignal } from "@/lib/connection";
    - Sales live in IndexedDB, so they survive closing the app or restarting the PC. If IndexedDB is unavailable
      the queue falls back to memory (it still works until the page is closed, and the panel says so).
    - Stock shown on screen is reduced by sales that are saved but not yet uploaded, so the same last piece can't be
-     sold twice while offline. */
+     sold twice while offline.
+
+   Cash taken out of the drawer meanwhile is kept and sent the same way (QueuedWithdrawal). */
 
 export type QueuedSaleStatus = "pending" | "failed" | "synced";
 
@@ -140,10 +142,23 @@ async function nextOfflineNumber(): Promise<string> {
   return p;
 }
 
+/** Cash taken out of the drawer while there was no connection. */
+export interface QueuedWithdrawal {
+  clientRef: string;
+  amount: string;
+  reason: string | null;
+  /** ISO time it was taken. */
+  takenAt: string;
+  byId?: number;
+  byName?: string;
+}
+
 /* ── Zustand view of the queue (what the UI renders) ───────────────────── */
 
 interface QueueState {
   sales: QueuedSale[];
+  /** Not on the server yet, oldest first. */
+  withdrawals: QueuedWithdrawal[];
   ready: boolean;
   syncing: boolean;
   refresh: () => Promise<void>;
@@ -151,11 +166,12 @@ interface QueueState {
 
 export const useOfflineQueue = create<QueueState>((set) => ({
   sales: [],
+  withdrawals: [],
   ready: false,
   syncing: false,
   refresh: async () => {
     const rows = (await allSales()).sort((a, b) => a.createdAt - b.createdAt);
-    set({ sales: rows, ready: true });
+    set({ sales: rows, withdrawals: (await getMeta<QueuedWithdrawal[]>(WITHDRAWALS)) || [], ready: true });
   },
 }));
 
@@ -186,6 +202,22 @@ export async function enqueueSale(input: { clientRef: string; payload: any; tota
   await useOfflineQueue.getState().refresh();
   return sale;
 }
+
+const WITHDRAWALS = "withdrawals";
+let withdrawalsLock: Promise<unknown> = Promise.resolve();
+/** One change of the list after the other, so none is lost. */
+function changeWithdrawals(change: (list: QueuedWithdrawal[]) => QueuedWithdrawal[]): Promise<void> {
+  const run = async () => {
+    await setMeta(WITHDRAWALS, change((await getMeta<QueuedWithdrawal[]>(WITHDRAWALS)) || []));
+    await useOfflineQueue.getState().refresh();
+  };
+  const p = withdrawalsLock.then(run, run);
+  withdrawalsLock = p.catch(() => {});
+  return p;
+}
+export const keepWithdrawal = (w: QueuedWithdrawal) => changeWithdrawals((list) => [...list.filter((x) => x.clientRef !== w.clientRef), w]);
+/** Sent, or cancelled before it was. */
+export const dropWithdrawal = (clientRef: string) => changeWithdrawals((list) => list.filter((w) => w.clientRef !== clientRef));
 
 export async function retrySale(clientRef: string) {
   const s = (await allSales()).find((x) => x.clientRef === clientRef);
@@ -332,4 +364,27 @@ export async function syncPendingSales(): Promise<SyncResult> {
     await useOfflineQueue.getState().refresh();
   }
   return result;
+}
+
+/** Sends the withdrawals that wait, oldest first. Returns how many the server has now. */
+export async function syncWithdrawals(): Promise<number> {
+  let sent = 0;
+  for (const w of [...useOfflineQueue.getState().withdrawals]) {
+    try {
+      const res = await fetch("/api/pos/withdrawals", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        signal: timeoutSignal(30000),
+        body: JSON.stringify(w),
+      });
+      // Not signed in, or a server that is busy: they stay here for the next time.
+      if (!res.ok) break;
+    } catch {
+      break;
+    }
+    await dropWithdrawal(w.clientRef);
+    sent++;
+  }
+  return sent;
 }

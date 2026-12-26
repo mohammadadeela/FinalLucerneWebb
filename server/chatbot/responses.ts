@@ -69,7 +69,7 @@ export function orderStatusReply(opts: {
   lang: "ar" | "en";
   whatsapp: string;
   state: "not_authed" | "not_found" | "found";
-  order?: { id: number; status: string };
+  order?: { id: number; status: string; /** The day it is expected; `late` when that day has passed. */ arrival?: { day: string; late: boolean } };
 }): ChatResponse {
   const { lang, whatsapp, state, order } = opts;
   const ar = lang === "ar";
@@ -99,10 +99,15 @@ export function orderStatusReply(opts: {
   }
 
   const statusLabel = (ar ? ORDER_STATUS_AR : ORDER_STATUS_EN)[order.status] ?? order.status;
+  const arrival = !order.arrival
+    ? ""
+    : order.arrival.late
+      ? ar ? `\n\nكان التوصيل متوقعاً يوم ${order.arrival.day}، وقد تأخر قليلاً. سيصلكِ قريباً، ويمكنكِ التواصل معنا لأي استفسار.` : `\n\nIt was expected on ${order.arrival.day} and is running late. It should reach you soon; message us any time.`
+      : ar ? `\n\nالتوصيل المتوقع: ${order.arrival.day}` : `\n\nExpected delivery: ${order.arrival.day}`;
   return {
     reply: ar
-      ? `طلبك رقم #${order.id} 📦\n\nالحالة الحالية: ${statusLabel}\n\nيمكنكِ متابعة كل التفاصيل من صفحة «طلباتي».`
-      : `Your order #${order.id} 📦\n\nCurrent status: ${statusLabel}\n\nYou can see full details under 'My Orders'.`,
+      ? `طلبك رقم #${order.id} 📦\n\nالحالة الحالية: ${statusLabel}${arrival}\n\nيمكنكِ متابعة كل التفاصيل من صفحة «طلباتي».`
+      : `Your order #${order.id} 📦\n\nCurrent status: ${statusLabel}${arrival}\n\nYou can see full details under 'My Orders'.`,
     buttons: [
       { label: ar ? "طلباتي 📦" : "My Orders 📦", url: "/profile" },
       { label: ar ? "تواصلي معنا 💬" : "Contact Us 💬", url: `https://wa.me/${whatsapp}` },

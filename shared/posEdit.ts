@@ -17,7 +17,7 @@ export type PaymentMethod = "cash" | "card" | "split";
 
 /** One line of the invoice as it should be. */
 export type EditItem = {
-  /** Its place on the invoice; left out for a piece that was not on it. */
+  /** Its place on the invoice; left out for a piece that was not on it. Another product there is the one that was sold: the wrong one was rung up. */
   index?: number;
   productId: number;
   size?: string | null;
@@ -108,11 +108,11 @@ export function planEdit(
     if (price < 0 || price > 100_000_00 || !Number.isFinite(parseFloat(text(want.price)))) throw new Error("EDIT_BAD_PRICE");
     const was = want.index == null ? undefined : lines[want.index];
     if (want.index != null) {
-      if (!was || kept.has(want.index) || was.productId !== productId) throw new Error("EDIT_CHANGED");
+      if (!was || kept.has(want.index)) throw new Error("EDIT_CHANGED");
       kept.add(want.index);
     }
     // The same pair as before stays as it is, even when the shop no longer has that product, colour or size.
-    if (was && was.size === size && was.color === color) return { was, productId, size, color, quantity, price, newSize: !!was.line?.newSize };
+    if (was && was.productId === productId && was.size === size && was.color === color) return { was, productId, size, color, quantity, price, newSize: !!was.line?.newSize };
     const target = product(productId);
     if (!target) throw new Error("EDIT_PRODUCT_NOT_FOUND");
     const { colorVariants, sizes, sizeInventory } = target.sheet;
@@ -161,7 +161,8 @@ export function planEdit(
   const items: any[] = [];
   const pieces: InvoiceEdit["pieces"] = lines.filter((l) => !kept.has(l.index)).map((l) => ({ from: pieceOf({ ...l.line, quantity: l.quantity }) }));
   for (const r of rows) {
-    const { size: _size, color: _color, newSize: _newSize, ...rest } = r.was?.line ?? { productId: r.productId, name: product(r.productId)!.name, barcode: product(r.productId)!.barcode || null };
+    const same = r.was?.productId === r.productId;
+    const { size: _size, color: _color, newSize: _newSize, ...rest } = same ? r.was!.line : { productId: r.productId, name: product(r.productId)!.name, barcode: product(r.productId)!.barcode || null };
     const item = {
       ...rest,
       quantity: r.quantity,
@@ -171,7 +172,7 @@ export function planEdit(
       ...(r.newSize ? { newSize: true } : {}),
     };
     if (!r.was) pieces.push({ to: pieceOf(item) });
-    else if (r.was.size !== r.size || r.was.color !== r.color || r.was.quantity !== r.quantity || cents(r.was.price) !== r.price) pieces.push({ from: pieceOf({ ...r.was.line, quantity: r.was.quantity }), to: pieceOf(item) });
+    else if (!same || r.was.size !== r.size || r.was.color !== r.color || r.was.quantity !== r.quantity || cents(r.was.price) !== r.price) pieces.push({ from: pieceOf({ ...r.was.line, quantity: r.was.quantity }), to: pieceOf(item) });
     const twin = items.find((it) => Number(it.productId ?? it.product_id) === r.productId && text(it.size) === r.size && text(it.color) === r.color && cents(it.price) === r.price && !!it.newSize === r.newSize);
     if (twin) twin.quantity += r.quantity;
     else items.push(item);

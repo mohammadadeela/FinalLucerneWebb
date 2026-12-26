@@ -351,7 +351,8 @@ export const api = {
       path: '/api/orders/:id/status' as const,
       input: z.object({ status: z.string() }),
       responses: {
-        200: orderSelectSchema,
+        // `lost`: pieces of a cancelled order with no place to go back to (their colour was taken off the product).
+        200: orderSelectSchema.extend({ lost: z.array(z.string()).optional() }),
         401: errorSchemas.unauthorized,
         404: errorSchemas.notFound,
       }

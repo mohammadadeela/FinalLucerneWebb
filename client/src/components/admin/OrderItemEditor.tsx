@@ -1,5 +1,7 @@
 import { itemName, productLabel } from "@/lib/productNames";
 import { isProductNumber, productNumberFirst } from "@/lib/productNumber";
+import { findByBarcode } from "@/lib/findByBarcode";
+import { useScanned } from "@/lib/scanner";
 import { useEffect, useMemo, useState } from "react";
 import { useProducts } from "@/hooks/use-products";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -113,12 +115,21 @@ export function OrderItemEditor({
     (!hasColors || !!selectedColor) &&
     (availableSizes.length === 0 || !!selectedSize);
 
-  const handlePickProduct = (p: Product) => {
+  const handlePickProduct = (p: Product, color?: string) => {
     setSelectedProduct(p);
     const cv = ((p as any).colorVariants || []) as ColorVariant[];
-    setSelectedColor(cv.length > 0 ? cv[0].name : null);
+    setSelectedColor(cv.length > 0 ? color ?? cv[0].name : null);
     setSelectedSize(null);
   };
+  // A scanned barcode chooses its piece, in its own colour.
+  useScanned(
+    (code) => {
+      const hit = findByBarcode(products as Product[], code);
+      if (hit) handlePickProduct(hit.product, hit.color);
+      else setSearch(code.trim());
+    },
+    { on: open && !selectedProduct },
+  );
 
   const handleConfirm = () => {
     if (!selectedProduct || !canConfirm) return;

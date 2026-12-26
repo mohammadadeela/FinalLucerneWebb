@@ -2,24 +2,12 @@ import { useMemo } from "react";
 import { motion, useReducedMotion, type Transition } from "framer-motion";
 import { Check, ClipboardCheck, Clock, Home, PackageCheck, PackageOpen, ShoppingBag, Store, Truck, XCircle } from "lucide-react";
 import { useLanguage } from "@/i18n";
+import { expectedDay, sayDay, shopDay } from "@shared/deliveryDay";
 
 /* The animated order-progress tracker. One component, used both on the "thank you" page right after ordering and
    in the order details window of the customer's account, so the two always look and behave the same:
    the line fills with green, finished steps get a check, and ONLY the step the order is at right now moves:
    it pulses in amber with its icon animating, the line flowing towards it, and a "now" pointer under it. */
-
-/** The store is closed on Fridays (open Saturday–Thursday): an order that comes in on a Friday is handled on
- *  Saturday, so it counts from Saturday, and Fridays are never counted as working days or used as a delivery day. */
-export function addBusinessDays(from: Date, days: number): Date {
-  const d = new Date(from);
-  if (d.getDay() === 5) { d.setDate(d.getDate() + 1); d.setHours(0, 0, 0, 0); }
-  let left = days;
-  while (left > 0) {
-    d.setDate(d.getDate() + 1);
-    if (d.getDay() !== 5) left--;
-  }
-  return d;
-}
 
 /* the small motion each icon makes while the order is at (or heading to) that step */
 const ICON_MOTION: Record<string, { animate: Record<string, number[]>; transition: Transition }> = {
@@ -36,7 +24,6 @@ export default function OrderTracker({ order }: { order: TrackedOrder }) {
   const { language } = useLanguage();
   const reduce = useReducedMotion();
   const ar = language === "ar";
-  const locale = ar ? "ar-u-nu-latn" : "en-GB";
   const status = order.status || "Pending";
   const isPickup = order.deliveryMethod === "pickup";
   const cancelled = status === "Cancelled";
@@ -69,11 +56,8 @@ export default function OrderTracker({ order }: { order: TrackedOrder }) {
   }
 
   // The line under the steps says what matters for THIS status (not always a delivery estimate).
-  const placedAt = order.createdAt ? new Date(order.createdAt) : new Date();
-  const eta = !isPickup ? addBusinessDays(placedAt, 2) : null;
-  const startOfToday = new Date(); startOfToday.setHours(0, 0, 0, 0);
-  const etaPassed = !!eta && eta < startOfToday;
-  const fmt = (d: Date) => d.toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long" });
+  const eta = expectedDay(order.createdAt ?? new Date());
+  const day = eta >= shopDay(new Date()) ? sayDay(eta, ar ? "ar" : "en") : null;
   let footer: { icon: typeof Clock; tone: string; text: string };
   if (status === "Delivered") {
     footer = isPickup
@@ -84,8 +68,8 @@ export default function OrderTracker({ order }: { order: TrackedOrder }) {
       ? { icon: Store, tone: "text-violet-600", text: ar ? "طلبك جاهز للاستلام من المتجر" : "Your order is ready to collect" }
       : { icon: Store, tone: "text-violet-600", text: ar ? "سنخبرك فور جهوزية طلبك للاستلام" : "We'll tell you the moment it's ready to collect" };
   } else {
-    footer = { icon: Clock, tone: "text-emerald-600", text: eta && !etaPassed
-      ? (ar ? `التوصيل المتوقع: ${fmt(eta)}` : `Estimated delivery: ${fmt(eta)}`)
+    footer = { icon: Clock, tone: "text-emerald-600", text: day
+      ? (ar ? `التوصيل المتوقع: ${day}` : `Estimated delivery: ${day}`)
       : (ar ? "سيصلك طلبك قريباً" : "Arriving soon") };
   }
   const FooterIcon = footer.icon;

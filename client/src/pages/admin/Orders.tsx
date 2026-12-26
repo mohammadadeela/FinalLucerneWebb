@@ -1,7 +1,7 @@
 import { itemName, productLabel } from "@/lib/productNames";
 import { AdminLayout } from "@/components/layout/AdminLayout";
 import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
-import { orderProblem, useOrders, useUpdateOrderStatus, useBulkUpdateOrderStatus, useOrder, useAddOrderItem, useUpdateOrderItem, useRemoveOrderItem } from "@/hooks/use-orders";
+import { lostPieces, orderProblem, useOrders, useUpdateOrderStatus, useBulkUpdateOrderStatus, useOrder, useAddOrderItem, useUpdateOrderItem, useRemoveOrderItem } from "@/hooks/use-orders";
 import { paymentText } from "@shared/orderMoney";
 import { OrderItemEditor, type OrderItemSelection } from "@/components/admin/OrderItemEditor";
 import { getOrderItemImage } from "@/lib/utils";
@@ -607,10 +607,11 @@ export default function Orders() {
 
   const handleStatusChange = async (id: number, status: string) => {
     try {
-      await updateStatus.mutateAsync({ id, status });
+      const { lost } = await updateStatus.mutateAsync({ id, status });
       toast({
         title: `${t.profile.orderNumber} #${id} ${t.admin.orderMarkedAs} ${(t.orderStatus as any)[status] ?? status}`,
       });
+      if (lost?.length) toast(lostPieces(lost, isAr));
     } catch (err: any) {
       toast({ title: t.admin.failedToUpdate, description: orderProblem(err, isAr), variant: "destructive" });
     }
@@ -620,13 +621,14 @@ export default function Orders() {
   const handleBulkUpdate = () => {
     if (selectedIds.size === 0) return;
     bulkUpdate.mutate({ ids: Array.from(selectedIds), status: bulkStatus }, {
-      onSuccess: ({ updated, failed }) => {
+      onSuccess: ({ updated, failed, lost }) => {
         if (updated > 0) toast({ title: isAr ? `تم تحديث ${updated} طلب بنجاح` : `${updated} order(s) updated successfully` });
+        if (lost?.length) toast(lostPieces(lost, isAr));
         // What could not be moved stays chosen, with the reason.
         setSelectedIds(new Set(failed.map((f) => f.id)));
         if (failed.length === 0) return;
         toast({
-          title: isAr ? "طلبات ما تحدّثت" : "Orders not updated",
+          title: isAr ? "طلبات لم تُحدَّث" : "Orders not updated",
           description: failed.slice(0, 6).map((f) => `#${f.id}${f.piece ? ` · ${isAr ? "المخزون غير كافٍ:" : "not in stock:"} ${f.piece}` : ""}`).join("\n"),
           variant: "destructive",
         });
@@ -649,13 +651,15 @@ export default function Orders() {
       if (!res.ok) throw new Error("Failed to delete");
       return res.json();
     },
-    onSuccess: ({ deleted }) => {
-      queryClient.invalidateQueries({ queryKey: [api.orders.list.path] });
+    onSuccess: ({ deleted, lost }) => {
+      // Their pieces are in the stock again.
+      for (const key of [api.orders.list.path, api.products.list.path, api.products.get.path, "/api/stats"]) queryClient.invalidateQueries({ queryKey: [key] });
       toast({
         title: isAr
           ? `تم حذف ${deleted} طلب بنجاح`
           : `${deleted} order(s) deleted successfully`,
       });
+      if (lost?.length) toast(lostPieces(lost, isAr));
       setSelectedIds(new Set());
       setDeleteConfirmOpen(false);
       setDeleteConfirmCount("");
@@ -857,8 +861,8 @@ export default function Orders() {
         await addOrderItem.mutateAsync({ orderId: selectedOrderId, ...selection });
         toast({ title: isAr ? "تمت إضافة المنتج" : "Product added" });
       } else if (editingItemId) {
-        await updateOrderItem.mutateAsync({ orderId: selectedOrderId, itemId: editingItemId, ...selection });
-        toast({ title: isAr ? "تم استبدال المنتج" : "Product replaced" });
+        const { lost } = await updateOrderItem.mutateAsync({ orderId: selectedOrderId, itemId: editingItemId, ...selection });
+        toast(lost?.length ? lostPieces(lost, isAr) : { title: isAr ? "تم استبدال المنتج" : "Product replaced" });
       }
       setItemEditorOpen(false);
     } catch (err: any) {
@@ -873,8 +877,8 @@ export default function Orders() {
   const handleDeleteItem = async () => {
     if (!selectedOrderId || !itemPendingDelete) return;
     try {
-      await removeOrderItem.mutateAsync({ orderId: selectedOrderId, itemId: itemPendingDelete.id });
-      toast({ title: isAr ? "تم حذف المنتج من الطلب" : "Product removed from order" });
+      const { lost } = await removeOrderItem.mutateAsync({ orderId: selectedOrderId, itemId: itemPendingDelete.id });
+      toast(lost?.length ? lostPieces(lost, isAr) : { title: isAr ? "تم حذف المنتج من الطلب" : "Product removed from order" });
       setItemPendingDelete(null);
     } catch (err: any) {
       toast({ title: isAr ? "خطأ" : "Error", description: orderProblem(err, isAr), variant: "destructive" });
@@ -1201,8 +1205,14 @@ export default function Orders() {
             </AlertDialogTitle>
             <AlertDialogDescription>
               {isAr
-                ? `سيتم حذف ${selectedIds.size} طلب نهائياً ولا يمكن التراجع عن هذا الإجراء. سيتم أيضاً حذف عناصر الطلب وطلبات الاستبدال المرتبطة بها.`
-                : `${selectedIds.size} order(s) will be permanently deleted. This cannot be undone. Related order items and exchange requests will also be removed.`}
+                ? "سيتم حذف الطلبات المحددة نهائياً مع طلبات الاستبدال المرتبطة بها، ولا يمكن التراجع عن هذا الإجراء."
+                : "The selected orders and their exchange requests will be permanently deleted. This cannot be undone."}
+              {/* A cancelled order gave its pieces back when it was cancelled. */}
+              {orders?.some((o) => selectedIds.has(o.id) && o.status !== "Cancelled") && (
+                <span className="mt-2 block font-semibold text-foreground" data-testid="text-delete-restock">
+                  {isAr ? "ستُعاد القطع إلى المخزون." : "The pieces go back into stock."}
+                </span>
+              )}
             </AlertDialogDescription>
             <div className="mt-4 rounded-lg border border-red-200 bg-red-50/60 p-3 dark:border-red-900 dark:bg-red-950/20">
               <p className="text-sm font-semibold text-foreground mb-2">

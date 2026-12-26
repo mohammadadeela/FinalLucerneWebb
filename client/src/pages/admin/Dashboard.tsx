@@ -42,6 +42,7 @@ import { Pencil,
   KeyRound,
   Filter,
   Download,
+  HandCoins,
 } from "lucide-react";
 import { posSale } from "@shared/posMath";
 import { AdminLayout } from "@/components/layout/AdminLayout";
@@ -91,6 +92,8 @@ const ACTIONS: Record<string, { ar: string; en: string; group: Group; icon: any;
   "pos.return_undo": { ar: "تراجع عن إرجاع", en: "Undid a return", group: "returns", icon: Undo2, tone: "amber", danger: true },
   "pos.delete_invoices": { ar: "حذف فواتير نقطة البيع", en: "Deleted POS invoices", group: "sales", icon: Trash2, tone: "red", danger: true },
   "pos.edit_invoice": { ar: "تعديل فاتورة", en: "Edited an invoice", group: "sales", icon: Pencil, tone: "purple", danger: true },
+  "pos.withdraw": { ar: "سحب من الصندوق", en: "Cash taken out", group: "sales", icon: HandCoins, tone: "amber", danger: true },
+  "pos.withdraw_cancel": { ar: "إلغاء سحب", en: "Cancelled a withdrawal", group: "sales", icon: HandCoins, tone: "slate", danger: true },
   "pos.update_invoice": { ar: "تغيير طريقة دفع فاتورة", en: "Changed how an invoice was paid", group: "sales", icon: Banknote, tone: "amber" },
   "pos.transfer": { ar: "تحويل فواتير", en: "Invoice transfer", group: "sales", icon: Banknote, tone: "slate" },
   "product.create": { ar: "إضافة منتج", en: "Added product", group: "products", icon: Package, tone: "green" },
@@ -526,6 +529,9 @@ function DetailChips({ r, action, ar }: { r: AuditRow; action: string; ar: boole
     if (d.to) chip(d.to, "green");
     if (d.payment) chip([d.payment.from, d.payment.to].map((way: string) => (way === "cash" ? (ar ? "نقدي" : "cash") : way === "card" ? (ar ? "بطاقة" : "card") : ar ? "مختلط" : "split")).join(ar ? " ← " : " → "), "purple");
     if (d.total != null && d.total !== d.totalBefore) chip(`${money(Number(d.totalBefore))} → ${money(Number(d.total))}`, "amber");
+  } else if (action === "pos.withdraw" || action === "pos.withdraw_cancel") {
+    if (d.total != null) chip(money(Number(d.total)), action === "pos.withdraw" ? "amber" : "slate");
+    if (d.reason) chip(d.reason);
   } else if (action === "order.status" && d.status) chip(inWords(d.status, ar), "blue");
   else if (action === "user.update") { if (d.role) chip(`${ar ? "الدور" : "role"}: ${inWords(d.role, ar)}`, "amber"); if (d.isBlocked != null) chip(d.isBlocked ? (ar ? "حظر" : "blocked") : (ar ? "إلغاء حظر" : "unblocked"), d.isBlocked ? "red" : "green"); }
   else if (action.startsWith("product.")) { if (d.price != null) chip(`${ar ? "سعر" : "price"} ${money(Number(d.price))}`); if (Number(d.discountPrice) > 0) chip(`${ar ? "بعد الخصم" : "sale"} ${money(Number(d.discountPrice))}`, "amber"); if (d.count) chip(`${d.count} ${ar ? "منتج" : "products"}`); }

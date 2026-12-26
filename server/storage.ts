@@ -4,14 +4,15 @@ import { db } from "./db";
 import { colorFamiliesOf } from "../client/src/lib/colorFamilies";
 import { saleOriginalPrice } from "@shared/orderDiscounts";
 import { invoiceRevision, isDeliverySale, isPosCancelled, movedTotals, pieceReturnsOf, planReturn, planReturnUndo, putBack, stockFields, stockSheet, takeOut, type PaidBy, type PieceReturn, type ReturnRequest, type StockSheet } from "@shared/posReturn";
-import { posSale } from "@shared/posMath";
+import { invoiceLines, posSale } from "@shared/posMath";
 import { planSwap, type SwapRequest } from "@shared/posSwap";
 import { planEdit, type EditRequest } from "@shared/posEdit";
 import { editedSizes, editedStock, type SeenStock } from "@shared/stockEdit";
 import { pointsFor, POINTS_PER_SHEKEL, POINTS_TO_CONVERT, repriceOrder } from "@shared/orderMoney";
 import { pickBestSellers, pickNewSeason } from "./home-rows";
 import { salePriceOf, sellingPrice } from "@shared/pricing";
-import { eq, desc, and, or, sql, inArray, ne, gte } from "drizzle-orm";
+import { eq, desc, and, or, sql, inArray, ne, gte, isNull } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 
 function quotePgIdentifier(value: string): string {
   return `"${String(value).replace(/"/g, '""')}"`;
@@ -335,6 +336,11 @@ function sanitizeProductMedia<T extends Record<string, any>>(input: T): T {
   return product as T;
 }
 
+/** Pieces moving: `by` of each onto the shelf (+) or off it (−). */
+type Move = { productId: number; size?: string | null; color?: string | null; by: number };
+/** `lost`: pieces with no place to go back to, because the product no longer has their colour. */
+type Deleted = { deleted: number; lost: string[] };
+
 export interface IStorage {
   // User
   getUser(id: number): Promise<User | undefined>;
@@ -379,13 +385,13 @@ export interface IStorage {
   createPaidOrder(reference: string, order: InsertOrder, items: Omit<InsertOrderItem, 'orderId'>[]): Promise<{ order: Order; created: boolean } | undefined>;
   getOrderByClientRef(ref: string): Promise<Order | undefined>;
   discountUses(code: string, userId: number): Promise<number>;
-  updateOrderStatus(id: number, status: string): Promise<Order | undefined>;
-  deleteOrders(ids: number[]): Promise<number>;
+  updateOrderStatus(id: number, status: string): Promise<(Order & { lost?: string[] }) | undefined>;
+  deleteOrders(ids: number[]): Promise<Deleted>;
   // Admin-only order editing: add/replace/remove a single line item on an
   // existing order, keeping stock and the order total in sync.
   addOrderItem(orderId: number, item: { productId: number; quantity: number; size?: string | null; color?: string | null }): Promise<{order: Order, items: (OrderItem & {product?: Product})[]}>;
-  updateOrderItem(orderId: number, itemId: number, changes: { productId?: number; quantity?: number; size?: string | null; color?: string | null }): Promise<{order: Order, items: (OrderItem & {product?: Product})[]}>;
-  removeOrderItem(orderId: number, itemId: number): Promise<{order: Order, items: (OrderItem & {product?: Product})[]}>;
+  updateOrderItem(orderId: number, itemId: number, changes: { productId?: number; quantity?: number; size?: string | null; color?: string | null }): Promise<{order: Order, items: (OrderItem & {product?: Product})[], lost?: string[]}>;
+  removeOrderItem(orderId: number, itemId: number): Promise<{order: Order, items: (OrderItem & {product?: Product})[], lost?: string[]}>;
 
   // Product Events / Recommendations
   recordProductEvent(event: InsertProductEvent): Promise<void>;
@@ -441,6 +447,7 @@ export interface IStorage {
   getPosOrderById(id: number): Promise<PosOrder | undefined>;
   getPosOrderByClientRef(ref: string): Promise<PosOrder | undefined>;
   getPosOrderByOfflineNumber(offlineNumber: string): Promise<PosOrder | undefined>;
+  setPosOfflineNumber(id: number, offlineNumber: string, soldAt: Date | null): Promise<PosOrder | undefined>;
   swapPosOrderItems(
     orderId: number,
     input: { swaps: SwapRequest[]; paidBy?: PaidBy },
@@ -454,7 +461,7 @@ export interface IStorage {
   updatePosOrdersTransferred(ids: number[], transferred: boolean): Promise<PosOrder[]>;
   deleteAllPosOrders(): Promise<number>;
   editPosOrder(orderId: number, input: EditRequest & { seen: number }, actor: { id: number; name: string; role: string }): Promise<void>;
-  deletePosOrdersByIds(ids: number[]): Promise<number>;
+  deletePosOrdersByIds(ids: number[]): Promise<Deleted>;
 
   // Notifications
   createNotification(data: InsertNotification): Promise<Notification>;
@@ -550,22 +557,23 @@ export class DatabaseStorage implements IStorage {
   }
 
   async deleteUser(id: number): Promise<boolean> {
-    // Remove all dependent records before deleting the user
-    await db.delete(notifications).where(eq(notifications.userId, id));
-    await db.delete(cartItems).where(eq(cartItems.userId, id));
-    await db.delete(wishlist).where(eq(wishlist.userId, id));
-    await db.delete(reviews).where(eq(reviews.userId, id));
-    await db.delete(productEvents).where(eq(productEvents.userId, id));
-    await db.delete(exchangeRequests).where(eq(exchangeRequests.userId, id));
-    // Delete order items first, then orders
-    const userOrders = await db.select({ id: orders.id }).from(orders).where(eq(orders.userId, id));
-    if (userOrders.length > 0) {
-      const orderIds = userOrders.map(o => o.id);
-      await db.delete(orderItems).where(inArray(orderItems.orderId, orderIds));
-    }
-    await db.delete(orders).where(eq(orders.userId, id));
-    const result = await db.delete(users).where(eq(users.id, id));
-    return (result.rowCount ?? 0) > 0;
+    return await db.transaction(async (tx) => {
+      const hers = await tx.select({ id: orders.id, status: orders.status }).from(orders).where(eq(orders.userId, id)).orderBy(orders.id).for("update");
+      const ids = hers.map((o) => o.id);
+      // An order that had not reached her goes with the account: its pieces are the shop's again. What was delivered was sold.
+      await this.movePieces(tx, await this.orderMoves(tx, hers.filter((o) => o.status !== "Cancelled" && o.status !== "Delivered").map((o) => o.id), false), true);
+      // Remove all dependent records before deleting the user
+      await tx.delete(notifications).where(eq(notifications.userId, id));
+      await tx.delete(cartItems).where(eq(cartItems.userId, id));
+      await tx.delete(wishlist).where(eq(wishlist.userId, id));
+      await tx.delete(reviews).where(eq(reviews.userId, id));
+      await tx.delete(productEvents).where(eq(productEvents.userId, id));
+      await tx.delete(exchangeRequests).where(eq(exchangeRequests.userId, id));
+      if (ids.length > 0) await tx.delete(orderItems).where(inArray(orderItems.orderId, ids));
+      await tx.delete(orders).where(eq(orders.userId, id));
+      const result = await tx.delete(users).where(eq(users.id, id));
+      return (result.rowCount ?? 0) > 0;
+    });
   }
 
   async getCategories(): Promise<Category[]> {
@@ -994,7 +1002,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   private async placeOrder(tx: any, order: InsertOrder, items: Omit<InsertOrderItem, 'orderId'>[], paid: boolean): Promise<Order> {
-    const short = await this.movePieces(tx, items.map((it) => ({ ...it, by: -it.quantity })), paid);
+    const { short } = await this.movePieces(tx, items.map((it) => ({ ...it, by: -it.quantity })), paid);
     if (order.discountCode) {
       const stands = and(
         eq(discountCodes.isActive, true),
@@ -1026,29 +1034,59 @@ export class DatabaseStorage implements IStorage {
   /**
    * Moves the pieces of an order: `by` of each back onto the shelf (+) or off it (−). When there are fewer
    * than asked, nothing moves and STOCK_ERROR:<left>|<piece> is thrown; with `anyway` it takes what is there
-   * and says what was missing.
+   * and says what was missing (`short`). `lost`: pieces whose colour the product no longer has, so they could
+   * not go back.
    */
-  private async movePieces(tx: any, pieces: { productId: number; size?: string | null; color?: string | null; by: number }[], anyway = false): Promise<string[]> {
-    const short: string[] = [];
+  private async movePieces(tx: any, pieces: Move[], anyway = false): Promise<{ short: string[]; lost: string[] }> {
+    const short: string[] = [], lost: string[] = [];
     await this.moveStock(tx, pieces.map((it) => it.productId), (sheets, rows) => {
       // What comes back first: a piece can be changed for another of the same size.
       for (const it of [...pieces].sort((a, b) => b.by - a.by)) {
         const sheet = sheets.get(it.productId);
         if (!sheet || !it.by) continue;
         const piece = { size: it.size ?? undefined, color: it.color ?? undefined, quantity: Math.abs(it.by) };
+        const label = [rows.get(it.productId)?.name, it.color, it.size].filter(Boolean).join(" · ");
         if (it.by > 0) {
-          putBack(sheet, piece);
+          const back = putBack(sheet, piece);
+          // (With no size it was never taken off a shelf of sizes.)
+          if (back < piece.quantity && piece.size) lost.push(`${label} ×${piece.quantity - back}`);
           continue;
         }
         const there = takeOut(sheet, piece);
         if (there >= piece.quantity) continue;
-        const label = [rows.get(it.productId)?.name, it.color, it.size].filter(Boolean).join(" · ");
         if (!anyway) throw new Error(`STOCK_ERROR:${there}|${label}`);
         if (there > 0) takeOut(sheet, { ...piece, quantity: there });
         short.push(`${label} ×${piece.quantity - there}`);
       }
     });
-    return short;
+    return { short, lost };
+  }
+
+  /**
+   * What goes back into the stock (+), or out of it (−), when these orders stop standing (cancelled, deleted)
+   * or stand again. An order that stands holds its pieces, but for one: a piece that came back in an exchange
+   * is the shop's while the order made for that exchange stands too. Called off, she keeps the piece.
+   */
+  private async orderMoves(tx: any, ids: number[], stands: boolean): Promise<Move[]> {
+    if (ids.length === 0) return [];
+    const pieces = await tx.select().from(orderItems).where(inArray(orderItems.orderId, ids));
+    const moves: Move[] = pieces.map((it: OrderItem) => ({ productId: it.productId, size: it.size, color: it.color, by: stands ? -it.quantity : it.quantity }));
+    const first = alias(orders, "first_order"), second = alias(orders, "second_order");
+    const exchanges = await tx.select({
+      productId: orderItems.productId, size: orderItems.size, color: orderItems.color,
+      firstId: first.id, firstStatus: first.status, secondId: second.id, secondStatus: second.status,
+    }).from(exchangeRequests)
+      .innerJoin(orderItems, eq(orderItems.id, exchangeRequests.orderItemId))
+      .innerJoin(first, eq(first.id, exchangeRequests.orderId))
+      .innerJoin(second, eq(second.id, exchangeRequests.newOrderId))
+      .where(and(eq(exchangeRequests.status, "approved"), or(inArray(exchangeRequests.orderId, ids), inArray(exchangeRequests.newOrderId, ids))));
+    for (const { productId, size, color, firstId, firstStatus, secondId, secondStatus } of exchanges) {
+      const standing = (id: number, status: string, then: boolean) => (ids.includes(id) ? then === stands : status !== "Cancelled");
+      const before = standing(firstId, firstStatus, false) && standing(secondId, secondStatus, false);
+      const after = standing(firstId, firstStatus, true) && standing(secondId, secondStatus, true);
+      if (before !== after) moves.push({ productId, size, color, by: before ? -1 : 1 });
+    }
+    return moves;
   }
 
   /**
@@ -1057,14 +1095,15 @@ export class DatabaseStorage implements IStorage {
    * that are no longer needed go back to her, and a delivered order's own points follow its new total.
    * Throws ORDER_NOT_FOUND, ORDER_CANCELLED and whatever `change` throws; then nothing changed at all.
    */
-  private async editOrder(orderId: number, change: (tx: any, items: OrderItem[]) => Promise<void>): Promise<{order: Order, items: (OrderItem & {product?: Product})[]}> {
+  private async editOrder(orderId: number, change: (tx: any, items: OrderItem[]) => Promise<string[] | void>): Promise<{order: Order, items: (OrderItem & {product?: Product})[], lost?: string[]}> {
+    let lost: string[] = [];
     await db.transaction(async (tx) => {
       const [order] = await tx.select().from(orders).where(eq(orders.id, orderId)).for("update");
       if (!order) throw new Error("ORDER_NOT_FOUND");
       if (order.status === "Cancelled") throw new Error("ORDER_CANCELLED");
       const lines = () => tx.select().from(orderItems).where(eq(orderItems.orderId, orderId)).orderBy(orderItems.id);
       const before = await lines();
-      await change(tx, before);
+      lost = (await change(tx, before)) || [];
       const after = await lines();
 
       const code = order.discountCode && order.discountCode !== "EXCHANGE" ? await this.codeNamed(order.discountCode) : undefined;
@@ -1083,7 +1122,15 @@ export class DatabaseStorage implements IStorage {
         await tx.execute(sql`UPDATE users SET points = GREATEST(0, points + ${points - order.pointsAwarded}) WHERE id = ${order.userId}`);
       }
     });
-    return (await this.getOrder(orderId))!;
+    return { ...(await this.getOrder(orderId))!, ...(lost.length > 0 ? { lost } : {}) };
+  }
+
+  /** 1 when a piece of this line came back in an exchange that stands: it is on the shelf already (see orderMoves). */
+  private async exchangedBack(tx: any, itemId: number): Promise<number> {
+    const [there] = await tx.select({ id: exchangeRequests.id }).from(exchangeRequests)
+      .innerJoin(orders, eq(orders.id, exchangeRequests.newOrderId))
+      .where(and(eq(exchangeRequests.orderItemId, itemId), eq(exchangeRequests.status, "approved"), ne(orders.status, "Cancelled"))).limit(1);
+    return there ? 1 : 0;
   }
 
   /** Admin-only: adds a piece to an order, at the price it sells for today. */
@@ -1109,7 +1156,7 @@ export class DatabaseStorage implements IStorage {
     orderId: number,
     itemId: number,
     changes: { productId?: number; quantity?: number; size?: string | null; color?: string | null },
-  ): Promise<{order: Order, items: (OrderItem & {product?: Product})[]}> {
+  ): Promise<{order: Order, items: (OrderItem & {product?: Product})[], lost?: string[]}> {
     return this.editOrder(orderId, async (tx, items) => {
       const line = items.find((it) => it.id === itemId);
       if (!line) throw new Error("ORDER_ITEM_NOT_FOUND");
@@ -1121,20 +1168,23 @@ export class DatabaseStorage implements IStorage {
       };
       const [product] = await tx.select().from(products).where(eq(products.id, next.productId));
       if (!product) throw new Error("PRODUCT_NOT_FOUND");
-      await this.movePieces(tx, [{ ...line, by: line.quantity }, { ...next, by: -next.quantity }]);
+      const back = await this.exchangedBack(tx, itemId);
+      const { lost } = await this.movePieces(tx, [{ ...line, by: line.quantity - back }, { ...next, by: back - next.quantity }]);
       const price = next.productId === line.productId ? {} : { price: String(sellingPrice(product)), originalPrice: saleOriginalPrice(product) };
       await tx.update(orderItems).set({ ...next, ...price }).where(eq(orderItems.id, itemId));
+      return lost;
     });
   }
 
   /** Admin-only: takes a line off an order. Not its last one: then the order is cancelled instead. */
-  async removeOrderItem(orderId: number, itemId: number): Promise<{order: Order, items: (OrderItem & {product?: Product})[]}> {
+  async removeOrderItem(orderId: number, itemId: number): Promise<{order: Order, items: (OrderItem & {product?: Product})[], lost?: string[]}> {
     return this.editOrder(orderId, async (tx, items) => {
       const line = items.find((it) => it.id === itemId);
       if (!line) throw new Error("ORDER_ITEM_NOT_FOUND");
       if (items.length <= 1) throw new Error("CANNOT_REMOVE_LAST_ITEM");
-      await this.movePieces(tx, [{ ...line, by: line.quantity }]);
+      const { lost } = await this.movePieces(tx, [{ ...line, by: line.quantity - (await this.exchangedBack(tx, itemId)) }]);
       await tx.delete(orderItems).where(eq(orderItems.id, itemId));
+      return lost;
     });
   }
 
@@ -1143,22 +1193,17 @@ export class DatabaseStorage implements IStorage {
    * code's use go back too; brought back, it takes all of that again. Delivered, it gives its points.
    * Throws STOCK_ERROR:<left>|<piece> when a cancelled order is brought back and a piece was sold since.
    */
-  async updateOrderStatus(id: number, status: string): Promise<Order | undefined> {
+  async updateOrderStatus(id: number, status: string): Promise<(Order & { lost?: string[] }) | undefined> {
     return await db.transaction(async (tx) => {
       // One change at a time, so a second press restores nothing twice.
       const [order] = await tx.select().from(orders).where(eq(orders.id, id)).for("update");
       if (!order) return undefined;
       const set: Partial<typeof orders.$inferInsert> = { status };
       const cancelled = status === "Cancelled", delivered = status === "Delivered";
+      let lost: string[] = [];
 
       if ((order.status === "Cancelled") !== cancelled) {
-        const items = await tx.select().from(orderItems).where(eq(orderItems.orderId, id));
-        const moves = items.map((it) => ({ productId: it.productId, size: it.size, color: it.color, by: cancelled ? it.quantity : -it.quantity }));
-        // An exchange that is called off: she keeps the piece that was counted back into stock when it was approved.
-        const [kept] = await tx.select({ productId: orderItems.productId, size: orderItems.size, color: orderItems.color }).from(exchangeRequests)
-          .innerJoin(orderItems, eq(orderItems.id, exchangeRequests.orderItemId)).where(eq(exchangeRequests.newOrderId, id));
-        if (kept) moves.push({ ...kept, by: cancelled ? -1 : 1 });
-        await this.movePieces(tx, moves, cancelled);
+        lost = (await this.movePieces(tx, await this.orderMoves(tx, [id], !cancelled), cancelled)).lost;
         Object.assign(set, await this.settleCancelled(tx, order, cancelled));
       }
       if ((order.status === "Delivered") !== delivered) {
@@ -1166,7 +1211,7 @@ export class DatabaseStorage implements IStorage {
         if (order.userId) Object.assign(set, await this.settlePoints(tx, { ...order, ...set }, delivered));
       }
       const [updated] = await tx.update(orders).set(set).where(eq(orders.id, id)).returning();
-      return updated;
+      return lost.length > 0 ? { ...updated, lost } : updated;
     });
   }
 
@@ -1210,21 +1255,20 @@ export class DatabaseStorage implements IStorage {
   }
 
   /**
-   * Permanently delete one or more orders (e.g. removing test orders).
-   * Does NOT touch product stock — deleting an order record no longer
-   * restocks its items; stock is only ever adjusted by actual returns/
-   * exchanges/cancellations, not by removing the order record.
-   * Removes dependent rows first (order items, exchange requests) to satisfy
-   * foreign key constraints, then deletes the orders themselves.
-   * Returns the number of orders actually deleted.
+   * Deletes orders for good. The pieces of an order that still stood go back into the stock (a cancelled one's
+   * went back when it was cancelled).
    */
-  async deleteOrders(ids: number[]): Promise<number> {
-    if (!ids || ids.length === 0) return 0;
+  async deleteOrders(ids: number[]): Promise<Deleted> {
+    if (!ids || ids.length === 0) return { deleted: 0, lost: [] };
     return await db.transaction(async (tx) => {
+      // Locked, so a second press finds nothing left to put back.
+      const found = await tx.select({ id: orders.id, status: orders.status }).from(orders).where(inArray(orders.id, ids)).orderBy(orders.id).for("update");
+      const { lost } = await this.movePieces(tx, await this.orderMoves(tx, found.filter((o) => o.status !== "Cancelled").map((o) => o.id), false), true);
+      // The rows that point at them first.
       await tx.delete(exchangeRequests).where(inArray(exchangeRequests.orderId, ids));
       await tx.delete(orderItems).where(inArray(orderItems.orderId, ids));
-      const deleted = await tx.delete(orders).where(inArray(orders.id, ids)).returning();
-      return deleted.length;
+      const deleted = await tx.delete(orders).where(inArray(orders.id, ids)).returning({ id: orders.id });
+      return { deleted: deleted.length, lost };
     });
   }
 
@@ -1550,6 +1594,14 @@ export class DatabaseStorage implements IStorage {
     return row;
   }
 
+  async setPosOfflineNumber(id: number, offlineNumber: string, soldAt: Date | null): Promise<PosOrder | undefined> {
+    const [row] = await db.update(posOrders)
+      .set({ offlineNumber, offlineSale: true, ...(soldAt ? { createdAt: soldAt } : {}) })
+      .where(and(eq(posOrders.id, id), isNull(posOrders.offlineNumber)))
+      .returning();
+    return row;
+  }
+
   async getPosOrderByOfflineNumber(offlineNumber: string): Promise<PosOrder | undefined> {
     const [row] = await db.select().from(posOrders).where(eq(posOrders.offlineNumber, offlineNumber)).limit(1);
     if (!row) return undefined;
@@ -1749,12 +1801,8 @@ export class DatabaseStorage implements IStorage {
   }
 
   /**
-   * Permanently delete ALL POS invoices/transactions.
-   * Does NOT touch product stock — deleting a POS invoice record no longer
-   * restocks its items; stock is only ever adjusted by actual returns/
-   * exchanges, not by removing the invoice record.
-   * No other tables reference pos_orders, so the delete itself is safe.
-   * Returns the number of rows deleted.
+   * Clears the till's whole log. The stock is not touched: these pieces were sold, over months. (Chosen
+   * invoices are another thing: see deletePosOrdersByIds.)
    */
   async deleteAllPosOrders(): Promise<number> {
     return await db.transaction(async (tx) => {
@@ -1764,15 +1812,20 @@ export class DatabaseStorage implements IStorage {
   }
 
   /**
-   * Permanently delete specific POS invoices/transactions by id.
-   * Same no-restock semantics as deleteAllPosOrders — deleting an invoice
-   * record never touches product stock.
+   * Deletes invoices of the till for good. What is still with the customer goes back into the stock: not what
+   * came back before, and nothing of an invoice that was cancelled.
    */
-  async deletePosOrdersByIds(ids: number[]): Promise<number> {
-    if (ids.length === 0) return 0;
+  async deletePosOrdersByIds(ids: number[]): Promise<Deleted> {
+    if (ids.length === 0) return { deleted: 0, lost: [] };
+    // An exchange of the old kind can be read from its second invoice only (see getPosOrders).
+    const known = new Map((await this.getPosOrders()).map((o) => [o.id, o] as const));
     return await db.transaction(async (tx) => {
-      const deleted = await tx.delete(posOrders).where(inArray(posOrders.id, ids)).returning();
-      return deleted.length;
+      const found = await tx.select().from(posOrders).where(inArray(posOrders.id, ids)).orderBy(posOrders.id).for("update");
+      const moves = found.filter((o) => !isPosCancelled(o)).flatMap((o) =>
+        invoiceLines({ ...o, exchangeHistory: known.get(o.id)?.exchangeHistory ?? o.exchangeHistory }).map((l): Move => ({ productId: l.productId, size: l.size || null, color: l.color || null, by: l.out })));
+      const { lost } = await this.movePieces(tx, moves);
+      const deleted = await tx.delete(posOrders).where(inArray(posOrders.id, ids)).returning({ id: posOrders.id });
+      return { deleted: deleted.length, lost };
     });
   }
 

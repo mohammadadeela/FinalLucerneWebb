@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { mayCancelWithdrawal, withdrawalAmount } from "../shared/withdrawals";
 import { dayIsEmpty, daySummary, daySummaryPapers } from "../client/src/lib/daySummary";
 
 /* The day on paper: the admin's summary and the employee's cash count («جرد الصندوق»): what was sold, and
@@ -106,7 +107,7 @@ const near = (a: number, b: number, what: string) => assert.ok(Math.abs(a - b) <
     sale([line(15, 70)], { createdAt: at(2), swapHistory: [{ from: line(16, 50), to: line(15, 70), priceDifference: "20.00", swappedAt: at(0) }] }),
   ];
   const shoes = (id: number) => id >= 1 && id <= 9;
-  const all = daySummary(orders, [], now), mine = daySummary(orders, [], now, shoes), rest = daySummary(orders, [], now, (id) => !shoes(id));
+  const all = daySummary(orders, [], now), mine = daySummary(orders, [], now, [], shoes), rest = daySummary(orders, [], now, [], (id) => !shoes(id));
   near(mine.total, 450 * (200 / 500) + 80 + 90, "the shoes' part of a mixed invoice");
   assert.equal(mine.invoices.length, 3);
   assert.equal(mine.pieces, 4);
@@ -133,15 +134,45 @@ const near = (a: number, b: number, what: string) => assert.ok(Math.abs(a - b) <
   assert.ok(day.invoices.some((o) => o.number === "OFF-ABC-0002" && o.waiting));
 }
 
+/* ── Cash taken out of the drawer ── */
+{
+  const out = (amount: string, more: Record<string, unknown> = {}): any => ({ amount, reason: null, byName: "سارة", createdAt: at(0, 15), cancelledAt: null, ...more });
+  const taken = [out("50.00", { reason: "مصاريف المحل" }), out("20.5", { byName: "Admin", createdAt: at(0, 11) }), out("70.00", { cancelledAt: at(0, 16) }), out("500.00", { createdAt: at(1) })];
+  const orders = [sale([line(1, 300)]), sale([line(2, 100)], { paymentMethod: "card" })];
+  const day = daySummary(orders, [], now, taken);
+  near(day.withdrawn, 70.5, "what was taken out today, without the cancelled one and yesterday's");
+  near(day.drawer, 300 - 70.5, "the drawer is short of it");
+  near(day.machine, 100, "the card machine is not");
+  near(day.total, 400, "and it is no part of the sales");
+  assert.deepEqual(day.withdrawals.map((w) => [w.name, w.amount]), [["Admin", 20.5], ["سارة", 50]], "in the order it was taken");
+  const text = (html: string) => html.replace(/<style>[\s\S]*?<\/style>/, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  const [slip] = daySummaryPapers(day, { ar: true, detail: true });
+  assert.ok(text(slip).includes("سحوبات من الصندوق (2) - ₪70.50"), "the sums say so");
+  assert.ok(text(slip).includes("15:00 · سارة · مصاريف المحل ₪50.00"), "and each one is named");
+  assert.ok(text(slip).includes("النقدي في الدرج ₪229.50"));
+  assert.ok(!text(slip).includes("حذاء"), "no products on it");
+  assert.ok(!text(slip).includes("بدون اتصال") && text(daySummaryPapers(day, { ar: true, detail: true, offline: true })[0]).includes("بدون اتصال"), "printed with no connection, it says so");
+  assert.equal(dayIsEmpty(daySummary([], [], now, [out("10.00")])), false, "a day with nothing but a withdrawal is not empty");
+  near(daySummary([], [], now, [out("10.00")]).drawer, -10, "taken from what the drawer started with");
+
+  assert.deepEqual([" 50 ", "0", "", "-5", "12.345", "abc", "2000000000274", null, 99.5].map(withdrawalAmount), [50, null, null, null, 12.35, null, null, null, 99.5]);
+  const mine = { byId: 7, createdAt: "2026-12-26T12:00:00Z", cancelledAt: null }, later = new Date("2026-12-26T20:00:00Z");
+  assert.equal(mayCancelWithdrawal(mine, { id: 7, role: "employee" }, later), true, "his own, the same day");
+  assert.equal(mayCancelWithdrawal(mine, { id: 8, role: "employee" }, later), false, "not a colleague's");
+  assert.equal(mayCancelWithdrawal(mine, { id: 7, role: "employee" }, new Date("2026-12-26T22:30:00Z")), false, "it is half past midnight in the shop: another day");
+  assert.equal(mayCancelWithdrawal(mine, { id: 1, role: "admin" }, new Date("2027-01-20T10:00:00Z")), true, "an admin's to cancel any day");
+  assert.equal(mayCancelWithdrawal({ ...mine, cancelledAt: later }, { id: 1, role: "admin" }, later), false, "once");
+}
+
 /* ── The slip ── */
 {
-  const evil = { ...line(1, 100), name: `<img src=x onerror="alert(1)">`, color: "<b>أحمر</b>" };
-  const orders = [sale([evil], { sellerName: "سارة" }), sale([line(2, 50)], { sellerName: "مها" })];
-  const [slip] = daySummaryPapers(daySummary(orders, [], now), { ar: true, detail: true, printedBy: "سارة" });
-  assert.ok(!slip.includes("<img src=x") && !slip.includes("<b>أحمر"), "a name is only text");
-  for (const word of ["جرد الصندوق", "النقدي في الدرج", "₪150.00", "جميع مبيعات اليوم", "حسب الكاشير", "مها"]) assert.ok(slip.includes(word), word);
+  const orders = [sale([line(1, 100)], { sellerName: `سارة<img src=x onerror="alert(1)">` }), sale([line(2, 50)], { sellerName: "مها" })];
+  const evil: any = { amount: "5.00", reason: "<b>قهوة</b>", byName: "مها", createdAt: at(0), cancelledAt: null };
+  const [slip] = daySummaryPapers(daySummary(orders, [], now, [evil]), { ar: true, detail: true, printedBy: "سارة" });
+  assert.ok(!slip.includes("<img src=x") && !slip.includes("<b>قهوة"), "a name is only text");
+  for (const word of ["جرد الصندوق", "النقدي في الدرج", "₪145.00", "فواتير اليوم", "حسب الكاشير", "مها"]) assert.ok(slip.includes(word), word);
   const [summary] = daySummaryPapers(daySummary(orders, [], now), { ar: true, detail: false });
-  assert.ok(summary.includes("ملخص اليوم") && !summary.includes("جميع مبيعات اليوم"), "the admin's has no invoices on it");
+  assert.ok(summary.includes("ملخص اليوم") && !summary.includes("فواتير اليوم"), "the admin's has no invoices on it");
 
   // The day before a feast: every invoice once, over papers a printer can take.
   const busy = Array.from({ length: 200 }, (_, i) => sale([line(1000 + i, 100), line(2000 + i, 50)], i % 3 ? {} : { discountAmount: "10.00" }));

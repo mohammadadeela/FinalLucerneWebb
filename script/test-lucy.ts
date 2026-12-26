@@ -366,6 +366,9 @@ const ask = async (message: string, options: any = {}, events: any[] = []) =>
   assert.deepEqual(mine.latestOrders.map((o: any) => o.orderNumber), [501, 502]);
   assert.match(mine.latestOrders[0].exchange, /^can be requested until /);
   assert.equal(mine.latestOrders[1].exchange, "possible only after the order is delivered");
+  assert.match(mine.latestOrders[1].expectedArrival, /^late: it was expected on /, "ordered six days ago and not there yet");
+  assert.equal(mine.latestOrders[0].expectedArrival, undefined, "a delivered order has no day to wait for");
+  assert.match(sent, /Expected arrival of a delivery, by the day it was ordered: today → \w+day,? \d+ \w+; yesterday → /);
   assert.equal(mine.latestOrders[1].pieces[0].cannotBeExchanged, true, "dresses are excluded from exchange");
   assert.deepEqual(toolResult(requests[1], 1), { error: "no_such_order_on_this_account" }, "someone else's order looks exactly like one that does not exist");
   assert.ok(!JSON.stringify(requests).includes("Hand Bag\",\"quantity"), "nothing of the other customer's order was read");

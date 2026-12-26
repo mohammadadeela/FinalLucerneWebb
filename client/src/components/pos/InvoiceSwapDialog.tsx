@@ -8,13 +8,15 @@ import { pieceCount } from "@/lib/counted";
 import { itemName } from "@/lib/productNames";
 import { isMobileOS } from "@/lib/device";
 import { findByBarcode } from "@/lib/findByBarcode";
+import { useScanned } from "@/lib/scanner";
+import { useOutsidePress } from "@/hooks/use-outside-press";
 import { useToast } from "@/hooks/use-toast";
 import { isNetworkError } from "@/lib/connection";
 
 import { translateColorName } from "@/lib/colorFamilies";
 import { productNumberFirst, typedProductNumber } from "@/lib/productNumber";
 import { ScanButton } from "@/components/pos/BarcodeCamera";
-import { Thumb, answers, hasAnyStock, colorStock, imageOf, listPriceOf, sizesOf, stockOf, useScanned, variantsOf } from "@/components/pos/pieces";
+import { Thumb, answers, hasAnyStock, colorStock, imageOf, listPriceOf, sizesOf, stockOf, variantsOf } from "@/components/pos/pieces";
 
 /**
  * Swap a piece, or several at once, directly on an invoice — a delivery invoice from the invoice
@@ -124,6 +126,12 @@ export default function InvoiceSwapDialog({
   useEffect(() => {
     if (!picking) setRaised(false);
   }, [picking]);
+
+  // The search is ready for the scanner and for typing (the till's keyboard comes when it is pressed; a phone has its camera).
+  const searchRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (picking && !isMobileOS()) searchRef.current?.focus({ preventScroll: true });
+  }, [picking, openIndex]);
 
   const openRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -602,6 +610,8 @@ export default function InvoiceSwapDialog({
           <div className="relative flex gap-2">
             <Search className="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <input
+              ref={searchRef}
+              data-ready=""
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               onKeyDown={(e) => {
@@ -852,12 +862,11 @@ export default function InvoiceSwapDialog({
     );
   };
 
+  const outside = useOutsidePress(() => { if (!saving) onClose(); });
   return (
     <div
       className={`fixed inset-0 z-[70] flex ${raised ? "items-start pt-4" : "items-center"} justify-center bg-black/60 p-3 sm:p-4 transition-[padding-top] duration-200`}
-      onClick={() => {
-        if (!saving) onClose();
-      }}
+      {...outside}
       data-testid="pos-swap-backdrop"
     >
       <div

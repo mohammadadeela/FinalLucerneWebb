@@ -8,16 +8,17 @@
    - POS page: network first (always the newest version when online), with the last good copy as the fallback when
      there is no connection, so the POS still opens.
    - /assets/*: the build's files have a content hash in their name, so a cached copy can never be stale: cache first.
-   - A few read-only requests the POS needs to start (who is logged in, products, categories, settings): network
-     first, last good copy as the fallback. The cached login is deleted the moment the server says "not logged in"
-     and on logout, so it never outlives a real sign-out.
+   - A few read-only requests the POS needs to start (who is logged in, products, categories, settings) and to count
+     its drawer (the invoices, the cash taken out): network first, last good copy as the fallback. The cached login
+     is deleted the moment the server says "not logged in" and on logout, so it never outlives a real sign-out.
    Sales, returns, exchanges and every other request are NOT touched. */
 
 const VERSION = "lucerne-pos-v1";
 const SHELL = `${VERSION}-shell`;
 const ASSETS = `${VERSION}-assets`;
 const API = `${VERSION}-api`;
-const API_PATHS = new Set(["/api/auth/me", "/api/products", "/api/categories", "/api/subcategories", "/api/site-settings"]);
+// The same list is in client/src/lib/connection.ts (KEPT_BY_WORKER).
+const API_PATHS = new Set(["/api/auth/me", "/api/products", "/api/categories", "/api/subcategories", "/api/site-settings", "/api/pos/orders", "/api/pos/withdrawals"]);
 const NETWORK_TIMEOUT_MS = 5000;
 const MAX_ASSETS = 160;
 

@@ -4,6 +4,7 @@ import {
   ImageIcon, Receipt, TicketPercent, FolderTree, BarChart2, ExternalLink, Database,
   Menu, X, ArrowLeftRight, Globe,
   Radar,
+  HandCoins,
 } from "lucide-react";
 import { useAuth, useLogout } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
@@ -81,6 +82,7 @@ export function AdminLayout({
     { label: t.admin.users, href: "/admin/users", icon: Users },
     { label: language === "ar" ? "محتوى الصفحات" : "Site Content", href: "/admin/site-content", icon: ImageIcon },
     { label: language === "ar" ? "نقطة البيع" : "POS", href: "/admin/pos", icon: Receipt },
+    { label: language === "ar" ? "السحوبات" : "Withdrawals", href: "/admin/withdrawals", icon: HandCoins },
     { label: language === "ar" ? "أكواد الخصم" : "Discount Codes", href: "/admin/discount-codes", icon: TicketPercent },
     { label: language === "ar" ? "الفئات" : "Categories", href: "/admin/categories", icon: FolderTree },
     ...(reportsPageEnabled

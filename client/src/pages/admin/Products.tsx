@@ -2,6 +2,7 @@ import type { SeenStock } from "@shared/stockEdit";
 import { copyText } from "@/lib/copy-text";
 import { prepareProductPhotoDownload, type PhotoExportMode } from "@/lib/productPhotoDownload";
 import { isProductNumber } from "@/lib/productNumber";
+import { useScannedSearch } from "@/lib/scanner";
 import { downloadProductMedia, productVideoRefs } from "@/lib/productMediaDownload";
 import { ProductVideoDialog } from "@/components/admin/ProductVideoDialog";
 import { Switch } from "@/components/ui/switch";
@@ -1355,6 +1356,7 @@ export default function Products() {
   const [photoNaturalSizes, setPhotoNaturalSizes] = useState<Record<string, { w: number; h: number }>>({});
   const LOW_RES_THRESHOLD = 800; // px — below this, photos look soft on the product page's ~1200px main viewer
   const searchInputRef = useRef<HTMLInputElement>(null);
+  useScannedSearch(searchInputRef, setSearch);
   const barcodeInputRef = useRef<HTMLInputElement>(null);
   // True the moment the admin clicks the barcode preview (or focuses the
   // field) to replace it — shows the "ready, scan now" state until a
@@ -1566,6 +1568,8 @@ export default function Products() {
   // --- Barcode print dialog state ---
   const [showBarcodePreview, setShowBarcodePreview] = useState(false);
   const [barcodeSearch, setBarcodeSearch] = useState("");
+  const barcodeSearchRef = useRef<HTMLInputElement>(null);
+  useScannedSearch(barcodeSearchRef, setBarcodeSearch);
   const [barcodeCategoryFilter, setBarcodeCategoryFilter] = useState<number | "">("");
   const [barcodeSubcategoryFilter, setBarcodeSubcategoryFilter] = useState<number | "">("");
   // Print a black "group" label at the start of each category/subcategory.
@@ -10632,6 +10636,7 @@ export default function Products() {
             <div className="relative">
               <Search className="absolute start-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground pointer-events-none" />
               <input
+                ref={barcodeSearchRef}
                 type="text"
                 value={barcodeSearch}
                 onChange={(e) => setBarcodeSearch(e.target.value)}

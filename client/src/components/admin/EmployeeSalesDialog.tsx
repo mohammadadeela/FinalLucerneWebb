@@ -1,7 +1,8 @@
 import { dayCount, invoiceCount, pieceCount } from "@/lib/counted";
 import { itemName, productLabel } from "@/lib/productNames";
 import { typedProductNumber } from "@/lib/productNumber";
-import { useMemo, useState } from "react";
+import { useScannedSearch } from "@/lib/scanner";
+import { useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { format, startOfDay, endOfDay, startOfWeek, startOfMonth, endOfMonth, subDays, subMonths } from "date-fns";
 import ExcelJS from "exceljs";
@@ -113,6 +114,8 @@ export function EmployeeSalesDialog({ user, onClose }: Props) {
   const [type, setType] = useState<TypeFilter>("all");
   const [sort, setSort] = useState<SortKey>("newest");
   const [search, setSearch] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
+  useScannedSearch(searchRef, setSearch);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [showDaily, setShowDaily] = useState(false);
 
@@ -311,7 +314,7 @@ export function EmployeeSalesDialog({ user, onClose }: Props) {
             </select>
             <div className="relative ms-auto">
               <Search className="absolute start-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
-              <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={ar ? "رقم فاتورة / منتج / باركود" : "Invoice # / product / barcode"} className="h-9 ps-8 w-56 text-sm" data-testid="input-sales-search" />
+              <Input ref={searchRef} value={search} onChange={(e) => setSearch(e.target.value)} placeholder={ar ? "رقم فاتورة / منتج / باركود" : "Invoice # / product / barcode"} className="h-9 ps-8 w-56 text-sm" data-testid="input-sales-search" />
               {search && <button onClick={() => setSearch("")} className="absolute end-2 top-1/2 -translate-y-1/2 text-muted-foreground"><X className="w-3 h-3" /></button>}
             </div>
           </div>

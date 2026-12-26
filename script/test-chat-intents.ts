@@ -8,6 +8,7 @@ const CASES: [string, Intent][] = [
   ["وين موقعكم؟", "location"], ["شو العنوان", "location"], ["وين المحل", "location"], ["شو ساعات الدوام؟", "location"], ["where are you located?", "location"], ["what is your address", "location"],
   ["كيف بدفع؟ في فيزا", "payment_methods"], ["طرق الدفع", "payment_methods"], ["is there cash on delivery?", "payment_methods"], ["can I pay by card, visa?", "payment_methods"],
   ["كيف أبدل المقاس", "exchange_policy"], ["how do I exchange?", "exchange_policy"], ["بدي أرجع القطعة", "return_policy"], ["can I get a refund", "return_policy"], ["الترجيع كيف؟", "return_policy"], ["بترجعوا القطع؟", "return_policy"], ["بدي أرد القطعة", "return_policy"], ["بقدر تبدلوا المقاس", "exchange_policy"], ["بوت لجو بارد", "unknown"],
+  ["وينتا بوصل طلبي؟", "order_tracking"], ["إيمتى بوصل؟", "order_tracking"], ["امتى بيوصل الطلب", "order_tracking"], ["متى سيصل طلبي؟", "order_tracking"], ["طلبت مبارح، وينتا رح يوصل؟", "order_tracking"], ["متى يصل الطلب", "order_tracking"], ["When will my order arrive?", "order_tracking"], ["when does my order come", "order_tracking"],
   ["وين طلبي", "order_tracking"], ["where is my order?", "order_tracking"], ["كود خصم", "discount_code"], ["كم نقاطي", "loyalty_points"], ["عندكم عروض؟", "sales_deals"],
   ["كيف أتواصل معكم", "contact"], ["الطلب تأخر كتير", "complaint"], ["نسيت كلمة المرور", "account_help"], ["how to choose size", "size_help"],
   // the questions the chat itself offers

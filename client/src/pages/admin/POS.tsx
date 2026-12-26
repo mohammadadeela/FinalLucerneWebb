@@ -10,6 +10,7 @@ import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useLanguage, tx, pName } from "@/i18n";
 import { itemName } from "@/lib/productNames";
+import { useOutsidePress } from "@/hooks/use-outside-press";
 import { useToast } from "@/hooks/use-toast";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import {
@@ -75,6 +76,7 @@ import {
   Layers,
   Loader2,
   TrendingUp,
+  HandCoins,
 } from "lucide-react";
 import {
   BarChart,
@@ -90,13 +92,17 @@ import type { Product, Category, ColorVariant, Subcategory } from "@shared/schem
 import { optimizeCloudinaryUrl, sortSizes } from "@/lib/utils";
 import { RECEIPT_INSTAGRAM_NAME, RECEIPT_INSTAGRAM_QR_SVG, RECEIPT_SITE_HOST, RECEIPT_SITE_QR_SVG } from "@/lib/receipt-qr";
 import { dayIsEmpty, daySummary, daySummaryPapers } from "@/lib/daySummary";
-import { ensureOnline, isNetworkError, isTimeoutError, timeoutSignal } from "@/lib/connection";
+import { checkConnectionNow, ensureOnline, isNetworkError, isTimeoutError, timeoutSignal } from "@/lib/connection";
 import { applyPendingToProducts, enqueueSale, loadProductsSnapshot, newClientRef, saveProductsSnapshot, useOfflineQueue } from "@/lib/offline-pos";
 import ConnectionBanner from "@/components/ConnectionBanner";
+import { lostPieces } from "@/hooks/use-orders";
 import OfflineSyncPanel from "@/components/pos/OfflineSyncPanel";
+import { CashWithdrawals, allTaken, useWithdrawals } from "@/components/pos/CashWithdrawals";
 import InvoiceSwapDialog from "@/components/pos/InvoiceSwapDialog";
 import { InvoiceEditDialog, InvoiceEditsNote } from "@/components/pos/InvoiceEdit";
-import { getPosSizeHints, setNativeInputValue } from "@/components/pos/pieces";
+import { getPosSizeHints } from "@/components/pos/pieces";
+import { setNativeInputValue, useScanned } from "@/lib/scanner";
+import { bestSellersFirst, useSoldAtTill } from "@/lib/soldAtTill";
 import { SwapTick, SwapTickAll, SwapTicked } from "@/components/pos/SwapTicks";
 import { DeliveryPickList, PieceReturnDialog, PieceReturnNote } from "@/components/pos/PieceReturn";
 import { LucerneLockup } from "@/components/ui/BrandButterfly";
@@ -905,6 +911,8 @@ function OnScreenKeyboard({
     el.dispatchEvent(
       new KeyboardEvent("keyup", { key: "Enter", code: "Enter", bubbles: true, cancelable: true }),
     );
+    // Less than the total was entered: the keyboard stays, to put it right.
+    if (el.getAttribute("aria-invalid") === "true") return;
     if (el.tagName === "TEXTAREA") {
       typeText("\n");
     } else {
@@ -2053,12 +2061,19 @@ export default function POS() {
     setExchangeOverride(false);
     setDressOverrideItems(new Set());
   };
+  const outsideExchange = useOutsidePress(closeExchange);
+  const outsideReturn = useOutsidePress(() => {
+    setReturnMode(false);
+    setReturnSearch("");
+  });
   // The invoice whose pieces came back, being taken in (admin only).
   const [pieceReturn, setPieceReturn] = useState<any | null>(null);
   // The invoice being put right after the sale (admin only).
   const [editTarget, setEditTarget] = useState<any | null>(null);
   const swapOpenRef = useRef(false);
-  swapOpenRef.current = !!swapTarget || !!pieceReturn || !!editTarget;
+  // Cash being taken out of the drawer.
+  const [cashOpen, setCashOpen] = useState(false);
+  swapOpenRef.current = !!swapTarget || !!pieceReturn || !!editTarget || cashOpen;
 
   /* Collapsible cart extras */
   const [showNote, setShowNote] = useState(false);
@@ -2114,11 +2129,13 @@ export default function POS() {
   const { data: subcategories = [] } = useQuery<Subcategory[]>({
     queryKey: ["/api/subcategories"],
   });
-  const { data: allPosOrders = [], refetch: refetchOrders } = useQuery<any[]>({
+  const { data: readPosOrders, refetch: refetchOrders } = useQuery<any[]>({
     queryKey: ["/api/pos/orders"],
     staleTime: 30_000,
     refetchOnWindowFocus: false,
   });
+  const allPosOrders = useMemo(() => readPosOrders ?? [], [readPosOrders]);
+  const soldHere = useSoldAtTill(readPosOrders ?? null);
   // An invoice that came back whole stays in the list, but it is no sale: every figure on this page
   // (the day, the months, the chart, the export) goes by the invoices that stand.
   const posOrders = useMemo(() => allPosOrders.filter((o: any) => !isPosCancelled(o)), [allPosOrders]);
@@ -2461,9 +2478,12 @@ export default function POS() {
     requestAnimationFrame(() => requestAnimationFrame(run));
   }, []);
 
+  // Ready for the scanner when the till opens (it is drawn once the account is known), and again when a window over it closes.
+  const overTill = exchangeMode || returnMode || swapOpenRef.current || !!expandedOrder;
+  const signedIn = !!currentUser;
   useEffect(() => {
-    if (activeTab === "pos") focusField(barcodeRef);
-  }, [activeTab, focusField]);
+    if (activeTab === "pos" && signedIn && !overTill) focusField(barcodeRef);
+  }, [activeTab, signedIn, overTill, focusField]);
 
   /** Nothing is looked up any more, and an answer still on its way is dropped. */
   const stopInvoiceLookup = useCallback(() => {
@@ -2523,6 +2543,10 @@ export default function POS() {
       return next;
     });
   };
+  /** Deleted invoices give their pieces back: the stock and the figures are read again. */
+  const afterDelete = () => {
+    for (const key of ["/api/pos/orders", "/api/products", "/api/stats", "/api/admin/low-stock", "/api/admin/pos-profit"]) qc.invalidateQueries({ queryKey: [key] });
+  };
   const deleteSelectedOrdersMutation = useMutation({
     mutationFn: async (ids: number[]) => {
       const res = await fetch("/api/pos/orders", {
@@ -2534,13 +2558,14 @@ export default function POS() {
       if (!res.ok) throw new Error("Failed to delete");
       return res.json();
     },
-    onSuccess: ({ deleted }) => {
-      qc.invalidateQueries({ queryKey: ["/api/pos/orders"] });
+    onSuccess: ({ deleted, lost }) => {
+      afterDelete();
       toast({
         title: ar
           ? `تم حذف ${deleted} فاتورة/معاملة بنجاح`
           : `${deleted} invoice(s)/transaction(s) deleted successfully`,
       });
+      if (lost?.length) toast(lostPieces(lost, ar));
       setSelectedOrderIds(new Set());
       setDeleteSelectedConfirmOpen(false);
     },
@@ -2655,6 +2680,11 @@ export default function POS() {
 
   /* ── Delete a single invoice from the reports list ──────────────── */
   const [deleteOrderConfirm, setDeleteOrderConfirm] = useState<any | null>(null);
+  const deleteRestocks = (
+    <span className="mt-2 block font-semibold text-foreground" data-testid="text-delete-restock">
+      {ar ? "ستُعاد القطع إلى المخزون." : "The pieces go back into stock."}
+    </span>
+  );
   const deleteSingleOrderMutation = useMutation({
     mutationFn: async (id: number) => {
       const res = await fetch("/api/pos/orders", {
@@ -2666,11 +2696,9 @@ export default function POS() {
       if (!res.ok) throw new Error("Failed to delete");
       return res.json();
     },
-    onSuccess: (_data, id) => {
-      qc.invalidateQueries({ queryKey: ["/api/pos/orders"] });
-      toast({
-        title: ar ? "تم حذف الفاتورة بنجاح" : "Invoice deleted successfully",
-      });
+    onSuccess: ({ lost }, id) => {
+      afterDelete();
+      toast(lost?.length ? lostPieces(lost, ar) : { title: ar ? "تم حذف الفاتورة بنجاح" : "Invoice deleted successfully" });
       setSelectedOrderIds((prev) => {
         if (!prev.has(id)) return prev;
         const next = new Set(prev);
@@ -2979,6 +3007,8 @@ export default function POS() {
     // every checkout, tab switches, etc.) — none of that is the cashier
     // asking to type, so the keyboard must never auto-open for it.
     const isBarcodeField = (el: Element | null) => !!el && el === barcodeRef.current;
+    // A search that a window opens with the cursor in it, ready for the scanner: its keyboard comes when it is pressed.
+    const isReadyField = (el: Element) => (el as HTMLElement).dataset.ready !== undefined;
 
     // A press closes the keyboard when it is over, not when it starts: a window that was lifted above
     // the keyboard comes down as it goes, and a button that moves away under the finger is never
@@ -2993,21 +3023,23 @@ export default function POS() {
       openedByPress = false;
     };
 
+    const open = (t: HTMLInputElement | HTMLTextAreaElement) => {
+      openedByPress = pressing;
+      setOskTarget(t);
+      // Let the keyboard finish rendering first, then bring the field
+      // (and whatever modal/section it's in — exchange, return, etc.)
+      // up above it instead of leaving it hidden behind the keyboard.
+      requestAnimationFrame(() => {
+        setTimeout(() => {
+          t.scrollIntoView({ behavior: "smooth", block: "center" });
+        }, 80);
+      });
+    };
     const onFocusIn = (e: FocusEvent) => {
       const t = e.target as Element;
       if (isBarcodeField(t)) return;
-      if (isEditable(t)) {
-        openedByPress = pressing;
-        setOskTarget(t);
-        // Let the keyboard finish rendering first, then bring the field
-        // (and whatever modal/section it's in — exchange, return, etc.)
-        // up above it instead of leaving it hidden behind the keyboard.
-        requestAnimationFrame(() => {
-          setTimeout(() => {
-            t.scrollIntoView({ behavior: "smooth", block: "center" });
-          }, 80);
-        });
-      }
+      if (isReadyField(t)) setOskTarget(null);
+      else if (isEditable(t)) open(t);
     };
     const onFocusOut = () => {
       // Give focus a tick to land on whatever's next — another field
@@ -3037,7 +3069,9 @@ export default function POS() {
     const onPointerEnd = () => {
       if (pressing) pressTimer = window.setTimeout(pressDone, 350);
     };
-    const onClick = () => {
+    const onClick = (e: MouseEvent) => {
+      const t = e.target as Element;
+      if (isEditable(t) && isReadyField(t)) open(t);
       if (pressing) setTimeout(pressDone, 0);
     };
     document.addEventListener("focusin", onFocusIn);
@@ -3214,7 +3248,8 @@ export default function POS() {
 
   /* ── Product filter (uses debounced search to avoid per-keystroke re-renders) */
   const filteredProducts = useMemo(() => {
-    let list = products.filter((p) => isProductInStock(p));
+    // What sells the most at the till is on top.
+    let list = bestSellersFirst(products.filter((p) => isProductInStock(p)), soldHere);
     if (categoryFilter !== "all")
       list = list.filter((p) => p.categoryId === categoryFilter);
     if (subcategoryFilter !== "all")
@@ -3237,7 +3272,7 @@ export default function POS() {
       list = productNumberFirst(list, debouncedSearch);
     }
     return list;
-  }, [products, categoryFilter, subcategoryFilter, debouncedSearch, isProductInStock]);
+  }, [products, categoryFilter, subcategoryFilter, debouncedSearch, isProductInStock, soldHere]);
 
   /* Steady handlers for the memoized product cards: the same functions on every draw, so the cards are
      not redrawn just because the POS redrew; they always run the newest openPicker / printProductBarcode. */
@@ -3451,6 +3486,15 @@ export default function POS() {
     return () => document.removeEventListener("click", close);
   }, [sizeEditIdx]);
 
+  /** The barcode or the number a piece was found by has done its work once the piece is on the invoice: the search is
+      empty for the next one. A name stays, with what it found. */
+  const dropCode = () => setSearch((was) => (/^[\d\s#-]+$/.test(normalizeArabicDigits(was)) || findByBarcode(products, was) ? "" : was));
+  /** The cursor to the barcode field, and the keyboard away from the window that opens. */
+  const toScanner = () => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    barcodeRef.current?.focus();
+  };
+
   /* ── Picker ──────────────────────────────────────────────────────── */
   const openPicker = (product: Product, matchedColorName?: string) => {
     setPickerIsHintSize(false);
@@ -3471,6 +3515,7 @@ export default function POS() {
         title: ar ? `تمت الإضافة: ${pName(product)}` : `Added: ${pName(product)}`,
         duration: 1200,
       });
+      dropCode();
       barcodeRef.current?.focus();
       return;
     }
@@ -3513,6 +3558,7 @@ export default function POS() {
       { forceNewSize: pickerIsHintSize },
     );
     setPickerProduct(null);
+    dropCode();
     barcodeRef.current?.focus();
   };
 
@@ -3973,23 +4019,31 @@ ${noteHtml}
   /* ── The day on paper: everything, the shoes alone, or the other departments alone. `detail`: with every
      piece sold (the cash count of the till's bar) ── */
   const [printingDay, setPrintingDay] = useState(false);
+  const { refetch: refetchWithdrawals } = useWithdrawals();
   const printDay = async (scope: "all" | "shoes" | "other", detail = false) => {
     if (printingDay) return;
     setPrintingDay(true);
     try {
-      // What is on the server right now, and the sales still waiting on this device. With no connection
-      // it prints what the till already has.
-      let orders: any[] = allPosOrders;
-      if (navigator.onLine) {
-        const fresh = await Promise.race([refetchOrders().then((r) => r.data, () => undefined), new Promise<undefined>((r) => setTimeout(r, 6000))]);
-        if (fresh) orders = fresh;
+      // What is on the server right now, and what still waits on this device. With no connection it prints what
+      // the till already has, and says so.
+      const online = (await ensureOnline()) && (await checkConnectionNow()), now = new Date();
+      let orders: any[] = allPosOrders, sent = qc.getQueryData<any[]>(["/api/pos/withdrawals"]) ?? [];
+      if (online) {
+        const late = new Promise<undefined>((r) => setTimeout(r, 6000));
+        const [invoices, cash] = await Promise.all([refetchOrders(), refetchWithdrawals()].map((asked: Promise<any>) => Promise.race([asked.then((r) => r.data, () => undefined), late])));
+        if (invoices) orders = invoices;
+        if (cash) sent = cash;
       }
-      const waiting = useOfflineQueue.getState().sales, now = new Date();
+      const queue = useOfflineQueue.getState(), taken = allTaken(sent, queue.withdrawals);
+      // A sale that was sent a moment before the line was cut again is not in the list this till has yet.
+      const newest = orders.reduce((most, o) => Math.max(most, Number(o?.id) || 0), 0);
+      const waiting = queue.sales.map((sale) => (!online && sale.status === "synced" && (sale.serverOrderId ?? 0) > newest ? { ...sale, status: "pending" as const } : sale));
       const isShoes = (id: number) => { const c = productCategoryById.get(id); return c != null && shoeCategoryIds.has(c); };
       const inScope = scope === "all" ? undefined : scope === "shoes" ? isShoes : (id: number) => !isShoes(id);
-      let day = daySummary(orders, waiting, now, inScope);
+      const out = scope === "all" ? taken : [];
+      let day = daySummary(orders, waiting, now, out, inScope);
       // Counted after midnight: the drawer is still last night's.
-      if (dayIsEmpty(day) && now.getHours() < 6) day = daySummary(orders, waiting, subDays(now, 1), inScope);
+      if (dayIsEmpty(day) && now.getHours() < 6) day = daySummary(orders, waiting, subDays(now, 1), out, inScope);
       if (dayIsEmpty(day)) {
         toast({ title: ar ? "لا توجد مبيعات اليوم بعد" : "No sales today yet" });
         return;
@@ -3997,7 +4051,7 @@ ${noteHtml}
       // The browser cuts a long page itself; the till's printer gets one paper after the other.
       const inApp = !!(window as any).electronPOS?.printReceipt;
       const department = scope === "shoes" ? (ar ? "قسم الأحذية" : "Shoes") : scope === "other" ? (ar ? "باقي الأقسام" : "Other departments") : "";
-      const papers = daySummaryPapers(day, { ar, detail, department, ...(detail ? { printedBy: (currentUser?.fullName || "").trim() } : {}), ...(inApp ? {} : { linesOnPaper: Infinity }) });
+      const papers = daySummaryPapers(day, { ar, detail, department, offline: !online, ...(detail ? { printedBy: (currentUser?.fullName || "").trim() } : {}), ...(inApp ? {} : { linesOnPaper: Infinity }) });
       for (const html of papers) if (!(await printPage(html))) return;
     } finally {
       setPrintingDay(false);
@@ -4165,6 +4219,8 @@ ${noteHtml}
       setPaymentMethod(null);
       setCashReceived("");
       setCardReceived("");
+      // On this till's list at once, whatever the connection does next.
+      if (order.id) qc.setQueryData<any[]>(["/api/pos/orders"], (list) => (list && !list.some((o) => o.id === order.id) ? [order, ...list] : list));
       qc.invalidateQueries({ queryKey: ["/api/products"] });
       qc.invalidateQueries({ queryKey: ["/api/pos/orders"] });
       qc.invalidateQueries({ queryKey: ["/api/stats"] });
@@ -4325,6 +4381,19 @@ ${noteHtml}
     }
   };
 
+  /** Enter after what the customer gave ends the sale, as the button does. */
+  const payOnEnter = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    const entered = e.currentTarget.value;
+    if (!/^\d{7,}$/.test(entered)) return void completeSale();
+    // A long number is no money: it is a barcode, from a scanner too slow to be told from a person.
+    setCashReceived("");
+    setCardReceived("");
+    toScanner();
+    processBarcode(entered);
+  };
+
   /* ── Return/Refund ───────────────────────────────────────────────── */
   const searchReturn = useCallback(async (codeOverride?: string) => {
     const code = normalizeArabicDigits(codeOverride ?? returnSearch).replace(/#/g, "").trim();
@@ -4388,8 +4457,12 @@ ${noteHtml}
         toast({ title: ar ? `أُعيدت الفاتورة #${order.id}` : `Invoice #${order.id} came back`, description: ar ? "أُعيدت جميع قطعها إلى المتجر، ولا يوجد ما يمكن تبديله منها." : "All its pieces came back to the shop, so there is nothing to exchange.", variant: "destructive" });
         return;
       }
-      // The invoice was asked for (not found while she still types its number): the keyboard makes way for its pieces.
-      if (!quiet) exchangeSearchRef.current?.blur();
+      // The invoice was asked for (not found while she still types its number): the keyboard makes way for its pieces,
+      // and the field is ready for another number.
+      if (!quiet) {
+        exchangeSearchRef.current?.blur();
+        setExchangeSearch("");
+      }
       setExchangeOrder(order);
       setExchangeSwapBase(Array.isArray(order.swapHistory ?? order.swap_history) ? (order.swapHistory ?? order.swap_history).length : 0);
       setExchangeOverride(false);
@@ -4400,85 +4473,37 @@ ${noteHtml}
     }
   }, [exchangeSearch, ar, toast, stopInvoiceLookup]);
 
-  /* ── Global barcode-scanner capture ──────────────────────────────────
-     A barcode scanner behaves like a very fast keyboard: every character
-     of the code arrives just a few milliseconds apart, followed by Enter.
-     This listens on the whole page (capture phase) whenever the POS tab
-     is active, so a scan always works — even if the cursor is sitting in
-     the product search box, the notes field, or anywhere else — without
-     ever interfering with normal, much slower human typing. */
-  // The listener is set once and asks for the newest of what follows: set again at every change of the page, it
-  // lost a scan that came in that very moment (the products read anew after a sale, the change's window closing).
-  const scanSoFar = useRef({ text: "", at: 0 });
-  const onScanKey = useRef<(e: KeyboardEvent) => void>(() => {});
-  onScanKey.current = (e) => {
-    const scan = scanSoFar.current;
-    const SCAN_GAP_MS = 45; // max ms between keystrokes to still count as a scanner
-    const MIN_SCAN_LENGTH = 3;
-    if (activeTab !== "pos") {
-      scan.text = "";
-      return;
-    }
-    // The swap-on-invoice dialog handles its own scans (the scan picks the
-    // replacement piece) — never add that scan to the cart behind it.
-    if (swapOpenRef.current) {
-      scan.text = "";
-      return;
-    }
-    // Leave real keyboard shortcuts (Ctrl/Cmd/Alt combos) alone.
-    if (e.ctrlKey || e.metaKey || e.altKey) {
-      scan.text = "";
-      return;
-    }
-    // OS key-repeat (holding a key down) fires the same key over and
-    // over just a few ms apart — that can look exactly like a barcode
-    // scan to the timing check below. A real scanner never repeats a
-    // key like this, so treat any repeat event as ordinary human typing
-    // and reset the buffer, instead of letting it silently build up and
-    // hijack the next Enter press in whatever field is focused.
-    if (e.repeat) {
-      scan.text = "";
-      return;
-    }
-    const gap = e.timeStamp - scan.at; // when the key was pressed, not when a busy page got to it
-    scan.at = e.timeStamp;
-
-    if (e.key === "Enter") {
-      if (scan.text.length >= MIN_SCAN_LENGTH) {
-        e.preventDefault();
-        e.stopPropagation();
-        const scanned = scan.text;
-        scan.text = "";
-        // Route the scan based on what's currently open:
-        //  - Exchange/Return mode with no invoice loaded yet → the scan is
-        //    the printed invoice's barcode, so look that invoice up.
-        //  - Exchange mode with an invoice loaded → nothing: the new piece is
-        //    chosen in the swap window, which reads its own scans.
-        //  - Otherwise → the scan is a product being added to the cart.
-        if (exchangeMode && !exchangeOrder) {
-          setExchangeSearch(scanned);
-          searchExchange(scanned);
-        } else if (returnMode) {
-          setReturnSearch(scanned);
-          searchReturn(scanned);
-        } else if (!exchangeMode) {
-          processBarcode(scanned);
-        }
+  /* ── The barcode scanner ─────────────────────────────────────────────
+     A scan is read wherever the cursor is (lib/scanner.ts) and goes where it belongs:
+      - in the exchange or the returns window it is a printed invoice's: that invoice opens;
+      - over the invoices too, and a product's barcode finds the invoices it is on;
+      - otherwise the piece goes on the invoice.
+     The windows that change an invoice (its exchange, its correction) read their own. */
+  useScanned(
+    (code) => {
+      // The pieces that came back, the cash taken out: they read no barcode, and none goes to the till behind them.
+      if (swapOpenRef.current) return;
+      if (exchangeMode) {
+        // With an invoice open, another one's barcode opens that one. A product's is for the window of its exchange.
+        if (!exchangeOrder || code.length < 8 || !findByBarcode(products, code)) void searchExchange(code);
+      } else if (returnMode) {
+        void searchReturn(code);
+      } else if (activeTab !== "pos") {
+        openInvoiceByCode(code);
       } else {
-        scan.text = "";
+        dropCode();
+        toScanner();
+        processBarcode(code);
       }
-      return;
-    }
-
-    // Only accumulate single printable characters (letters/digits/symbols).
-    if (e.key.length !== 1) return;
-    scan.text = gap <= SCAN_GAP_MS ? scan.text + e.key : e.key;
-  };
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => onScanKey.current(e);
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, []);
+    },
+    {
+      // The statistics page has fields of its own: a scan is read there from the search of the invoices, or from none.
+      takes: (field) => activeTab !== "dashboard" || exchangeMode || returnMode || !field || field.dataset.codes !== undefined,
+      // The shop's first invoices have one or two digits. They are read too, but not where something is typed: the last
+      // digit pressed there is no scan.
+      shortest: (field) => (!field && !swapOpenRef.current && (exchangeMode || returnMode || activeTab !== "pos") ? 1 : 3),
+    },
+  );
 
   /* ── Dashboard computed ──────────────────────────────────────────── */
   // Local calendar date, not UTC (toISOString()) — see printShiftSummary
@@ -4521,6 +4546,24 @@ ${noteHtml}
       orderMatchesPosDateFilter(o, dateFilter, todayStr, customDateRange),
     );
   }, [allPosOrders, dateFilter, todayStr, customDateRange, invoiceSearch, invoiceQuery]);
+
+  /** An invoice's number read from its barcode opens it; anything else is looked for in the list. */
+  const openInvoiceByCode = (typed: string) => {
+    const code = normalizeArabicDigits(typed).replace(/#/g, "").trim();
+    // The keyboard makes way for what was found.
+    (document.activeElement as HTMLElement | null)?.blur();
+    if (!code) return;
+    const isIt = (o: any) => String(o.id) === code || String(o.offlineNumber ?? o.offline_number ?? "").toUpperCase() === code.toUpperCase();
+    const open = (order: any) => {
+      setInvoiceQuery("");
+      setExpandedOrder(order);
+    };
+    const found = allPosOrders.find(isIt);
+    if (found) return open(found);
+    setInvoiceQuery(code);
+    // Sold on another screen since the list was read: it is read again.
+    if (/^\d{1,7}$/.test(code)) void refetchOrders().then(({ data }) => { const now = data?.find(isIt); if (now) open(now); });
+  };
 
   // The POS month by month: cash and card taken in the shop, and the delivery orders (paid to
   // the courier) on their own, so the three add up to the month's total. Newest month first.
@@ -4785,8 +4828,9 @@ ${noteHtml}
       onClick: () => void printDay("all", true),
       look: "green",
       testId: "button-cash-count",
-      title: ar ? "طباعة جميع مبيعات اليوم والمبلغ المفترض وجوده في الدرج" : "Prints today's sales and the cash that should be in the drawer",
+      title: ar ? "طباعة فواتير اليوم والسحوبات والمبلغ المفترض وجوده في الدرج" : "Prints today's invoices, the cash taken out and what should be in the drawer",
     },
+    { key: "withdraw", label: ar ? "سحب نقدي" : "Take cash", icon: HandCoins, onClick: () => setCashOpen(true), look: "green", testId: "button-withdrawals" },
     {
       key: "print",
       label: autoPrint ? (ar ? "طباعة تلقائية ✓" : "Auto-print ✓") : ar ? "طباعة يدوية" : "Manual print",
@@ -5227,6 +5271,7 @@ ${noteHtml}
                   onBlur={() => setInvoiceSearchFocused(false)}
                   placeholder={ar ? "رقم الفاتورة أو الباركود" : "Invoice number or barcode"}
                   className="h-9 w-full rounded-full border border-border bg-background ps-9 pe-9 text-sm outline-none transition-colors focus:border-foreground"
+                  data-codes=""
                   data-testid="input-invoice-search"
                 />
                 {invoiceQuery && (
@@ -5386,6 +5431,7 @@ ${noteHtml}
                   onKeyDown={handleBarcodeEnter}
                   placeholder={ar ? "باركود أو رقم المنتج..." : "Barcode or product no..."}
                   className="bg-transparent px-2 py-3.5 text-base font-mono outline-none w-full placeholder:text-muted-foreground/60"
+                  data-codes=""
                   data-testid="input-barcode-pos"
                 />
               </div>
@@ -5397,6 +5443,15 @@ ${noteHtml}
                 <input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
+                  onKeyDown={(e) => {
+                    // A barcode entered here sells like one entered beside it.
+                    const hit = e.key === "Enter" ? findByBarcode(products, e.currentTarget.value) : null;
+                    if (!hit) return;
+                    e.preventDefault();
+                    setSearch("");
+                    toScanner();
+                    openPicker(hit.product, hit.color);
+                  }}
                   placeholder={mobileOS ? (ar ? "الاسم، رقم المنتج أو الباركود..." : "Name, product no. or barcode...") : ar ? "ابحث بالاسم أو رقم المنتج..." : "Search by name or product no..."}
                   enterKeyHint="search"
                   className="min-w-0 bg-transparent px-2 py-3 text-base outline-none w-full placeholder:text-muted-foreground/60 md:py-3.5"
@@ -6088,6 +6143,9 @@ ${noteHtml}
                       inputMode="decimal"
                       autoFocus
                       min="0"
+                      onKeyDown={payOnEnter}
+                      aria-invalid={cashAmt < cartTotal}
+                      enterKeyHint="done"
                       placeholder={ar ? "أدخل المبلغ..." : "Enter amount..."}
                       aria-label={ar ? "المبلغ المستلم" : "Cash received"}
                       className="h-13 text-lg font-mono rounded-xl border-2"
@@ -6120,6 +6178,9 @@ ${noteHtml}
                           inputMode="decimal"
                           placeholder="₪0"
                           className="h-9 text-sm rounded-lg"
+                          onKeyDown={payOnEnter}
+                          aria-invalid={Math.abs(splitTotal - cartTotal) > 0.01}
+                          enterKeyHint="done"
                           data-testid="input-split-cash"
                         />
                       </div>
@@ -6136,6 +6197,9 @@ ${noteHtml}
                           inputMode="decimal"
                           placeholder="₪0"
                           className="h-9 text-sm rounded-lg"
+                          onKeyDown={payOnEnter}
+                          aria-invalid={Math.abs(splitTotal - cartTotal) > 0.01}
+                          enterKeyHint="done"
                           data-testid="input-split-card"
                         />
                       </div>
@@ -6181,7 +6245,7 @@ ${noteHtml}
                           setPaymentMethod("cash");
                           setTimeout(() => cashRef.current?.focus(), 100);
                         }}
-                        className="flex items-center justify-center gap-2 h-14 xl:h-16 short:h-12 short:xl:h-12 bg-foreground text-background hover:bg-foreground/90 transition-all font-bold text-base rounded-2xl shadow-sm active:scale-95"
+                        className="flex items-center justify-center gap-2 h-[4.5rem] short:h-16 bg-foreground text-background hover:bg-foreground/90 transition-all font-bold text-lg rounded-2xl shadow-sm active:scale-95"
                         data-testid="button-pay-cash"
                       >
                         <Banknote className="w-6 h-6" />
@@ -6189,7 +6253,7 @@ ${noteHtml}
                       </button>
                       <button
                         onClick={() => setPaymentMethod("card")}
-                        className="flex items-center justify-center gap-2 h-14 xl:h-16 short:h-12 short:xl:h-12 border-2 border-foreground hover:bg-muted transition-all font-bold text-base rounded-2xl active:scale-95"
+                        className="flex items-center justify-center gap-2 h-[4.5rem] short:h-16 border-2 border-foreground hover:bg-muted transition-all font-bold text-lg rounded-2xl active:scale-95"
                         data-testid="button-pay-card"
                       >
                         <CreditCard className="w-6 h-6" />
@@ -6202,7 +6266,7 @@ ${noteHtml}
                         setCardReceived("");
                         setTimeout(() => cashRef.current?.focus(), 100);
                       }}
-                      className="col-span-2 flex items-center justify-center gap-2 h-11 border-2 border-border hover:bg-muted text-sm font-semibold text-muted-foreground transition-colors rounded-2xl active:scale-95 short:col-span-1 short:h-12 short:px-1"
+                      className="col-span-2 flex items-center justify-center gap-2 h-14 border-2 border-border hover:bg-muted text-base font-semibold text-muted-foreground transition-colors rounded-2xl active:scale-95 short:col-span-1 short:h-16 short:px-1 short:text-lg"
                       data-testid="button-pay-split"
                     >
                       <Split className="w-5 h-5" />
@@ -6243,7 +6307,7 @@ ${noteHtml}
                         (paymentMethod === "split" &&
                           Math.abs(splitTotal - cartTotal) > 0.01)
                       }
-                      className="w-full h-14 xl:h-16 short:h-12 short:xl:h-12 short:w-auto short:flex-1 bg-foreground text-background hover:bg-foreground/90 disabled:opacity-40 disabled:cursor-not-allowed font-bold text-lg flex items-center justify-center gap-3 transition-all rounded-2xl shadow-sm active:scale-95"
+                      className="w-full h-[4.5rem] short:h-16 short:w-auto short:flex-1 bg-foreground text-background hover:bg-foreground/90 disabled:opacity-40 disabled:cursor-not-allowed font-bold text-lg flex items-center justify-center gap-3 transition-all rounded-2xl shadow-sm active:scale-95"
                       data-testid="button-confirm-sale"
                     >
                       {completing ? (
@@ -6259,7 +6323,7 @@ ${noteHtml}
                         setCashReceived("");
                         setCardReceived("");
                       }}
-                      className="w-full h-11 border-2 border-border hover:bg-muted text-sm font-semibold text-muted-foreground transition-colors flex items-center justify-center gap-2 rounded-2xl active:scale-95 short:h-12 short:w-auto short:px-4"
+                      className="w-full h-14 border-2 border-border hover:bg-muted text-base font-semibold text-muted-foreground transition-colors flex items-center justify-center gap-2 rounded-2xl active:scale-95 short:h-16 short:w-auto short:px-5"
                       data-testid="button-cancel-payment"
                     >
                       <X className="w-5 h-5" />
@@ -7278,6 +7342,26 @@ ${noteHtml}
         />
       )}
 
+      {/* ── Cash taken out of the drawer ─────────────────────────────── */}
+      {cashOpen && currentUser && (
+        <CashWithdrawals
+          ar={ar}
+          user={currentUser}
+          userName={(currentUser?.fullName || "").trim()}
+          lifted={!!oskTarget && !takesNumbers(oskTarget)}
+          onClose={() => setCashOpen(false)}
+          onTaken={(amount, reason, waiting) => {
+            setCashOpen(false);
+            setDone({
+              id: Date.now(),
+              title: ar ? "تم تسجيل السحب" : "Saved",
+              number: `₪${amount.toFixed(2)}`,
+              note: [reason, waiting ? (ar ? "لا يوجد اتصال: حُفظ على الجهاز وسيُرسل تلقائياً عند عودته." : "No connection: kept on this device, it is sent by itself when it is back.") : ""].filter(Boolean).join(" · ") || undefined,
+            });
+          }}
+        />
+      )}
+
       {/* ── An invoice put right after the sale ──────────────────────── */}
       {editTarget && (
         <InvoiceEditDialog
@@ -7314,7 +7398,7 @@ ${noteHtml}
       {exchangeMode && (
         <div
           className={`fixed inset-0 z-50 flex ${oskTarget ? "items-start pt-4" : "items-center"} justify-center bg-black/60 p-2 sm:p-4 transition-[padding-top] duration-200`}
-          onClick={closeExchange}
+          {...outsideExchange}
         >
           <div
             className={`bg-background border border-border w-full max-w-3xl shadow-2xl rounded-xl overflow-hidden ${oskTarget ? "max-h-[max(14rem,calc(100dvh-26rem))]" : "max-h-[94dvh]"} flex flex-col transition-[max-height] duration-200`}
@@ -7364,6 +7448,7 @@ ${noteHtml}
                   inputMode="numeric"
                   enterKeyHint="search"
                   autoComplete="off"
+                  data-codes=""
                   data-testid="input-exchange-search"
                 />
                 {mobileOS && (
@@ -7371,7 +7456,6 @@ ${noteHtml}
                     ar={ar}
                     title={ar ? "جارٍ البحث عن باركود الفاتورة" : "Looking for the invoice's barcode"}
                     onCode={(code) => () => {
-                      setExchangeSearch(code);
                       void searchExchange(code);
                     }}
                     className="flex w-12 shrink-0 items-center justify-center rounded-lg border border-border text-foreground transition-colors hover:bg-muted disabled:opacity-60"
@@ -7791,10 +7875,7 @@ ${noteHtml}
       {returnMode && (
         <div
           className={`fixed inset-0 z-50 flex ${oskTarget ? "items-start pt-4" : "items-center"} justify-center bg-black/50 p-2.5 sm:p-4 transition-[padding-top] duration-200`}
-          onClick={() => {
-            setReturnMode(false);
-            setReturnSearch("");
-          }}
+          {...outsideReturn}
         >
           <div
             className={`bg-background border border-border w-full max-w-md shadow-2xl rounded-xl overflow-y-auto overscroll-contain ${oskTarget ? "max-h-[max(14rem,calc(100dvh-26rem))]" : "max-h-[94dvh]"} transition-[max-height] duration-200`}
@@ -7835,6 +7916,7 @@ ${noteHtml}
                   inputMode="numeric"
                   enterKeyHint="search"
                   autoComplete="off"
+                  data-codes=""
                   data-testid="input-return-search"
                 />
                 {mobileOS && (
@@ -7842,7 +7924,6 @@ ${noteHtml}
                     ar={ar}
                     title={ar ? "جارٍ البحث عن باركود الفاتورة" : "Looking for the invoice's barcode"}
                     onCode={(code) => () => {
-                      setReturnSearch(code);
                       void searchReturn(code);
                     }}
                     className="flex w-12 shrink-0 items-center justify-center rounded-lg border border-border text-foreground transition-colors hover:bg-muted disabled:opacity-60"
@@ -7883,6 +7964,9 @@ ${noteHtml}
               {ar
                 ? `سيتم حذف ${allPosOrders.length} فاتورة/معاملة نهائياً من نقطة البيع ولا يمكن التراجع عن هذا الإجراء.`
                 : `${allPosOrders.length} POS invoice(s)/transaction(s) will be permanently deleted. This cannot be undone.`}
+              <span className="mt-2 block font-semibold text-foreground">
+                {ar ? "لا يغيّر حذف السجل كاملاً كميات المخزون." : "Clearing the whole log doesn't change the stock."}
+              </span>
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -7913,6 +7997,7 @@ ${noteHtml}
               {ar
                 ? `سيتم حذف ${selectedOrderIds.size} فاتورة/معاملة نهائياً من نقطة البيع ولا يمكن التراجع عن هذا الإجراء.`
                 : `${selectedOrderIds.size} POS invoice(s)/transaction(s) will be permanently deleted. This cannot be undone.`}
+              {allPosOrders.some((o: any) => selectedOrderIds.has(o.id) && !isPosCancelled(o)) && deleteRestocks}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -7945,13 +8030,7 @@ ${noteHtml}
               {ar
                 ? "لا يمكن التراجع عن هذا الإجراء."
                 : "This cannot be undone."}
-              {deleteOrderConfirm && isDeliverySale(deleteOrderConfirm) && !isPosCancelled(deleteOrderConfirm) && (
-                <span className="mt-2 block font-semibold text-foreground" data-testid="text-delete-delivery-hint">
-                  {ar
-                    ? "الحذف لا يعيد القطع إلى المخزون. إذا أُعيد الطلب، فافتح الفاتورة واضغط «أُعيد الطلب — إلغاء»."
-                    : "Deleting doesn't put the pieces back in stock. If the order came back, open it and press “It came back — cancel it”."}
-                </span>
-              )}
+              {deleteOrderConfirm && !isPosCancelled(deleteOrderConfirm) && deleteRestocks}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

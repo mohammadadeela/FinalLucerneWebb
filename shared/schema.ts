@@ -383,6 +383,23 @@ export const posOrders = pgTable("pos_orders", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
+// Cash taken out of the till's drawer (rules: shared/withdrawals.ts). The cash count takes it off.
+export const posWithdrawals = pgTable("pos_withdrawals", {
+  id: serial("id").primaryKey(),
+  amount: numeric("amount").notNull(),
+  reason: text("reason"),
+  // Who took it. The name is kept as it was, so it still says who when the account is renamed or deleted.
+  byId: integer("by_id"),
+  byName: text("by_name"),
+  byRole: text("by_role"),
+  // Written by mistake: it stays in the list and counts nowhere.
+  cancelledAt: timestamp("cancelled_at"),
+  cancelledBy: text("cancelled_by"),
+  // The till's own mark for it, so one that is sent twice is written once.
+  clientRef: text("client_ref").unique(),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
 export const insertPosOrderSchema = createInsertSchema(posOrders).omit({ id: true, createdAt: true });
 export type PosOrder = typeof posOrders.$inferSelect;
 export type InsertPosOrder = z.infer<typeof insertPosOrderSchema>;

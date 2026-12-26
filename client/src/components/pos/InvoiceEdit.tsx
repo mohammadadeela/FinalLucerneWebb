@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { format } from "date-fns";
 import { ArrowLeft, ArrowRight, Banknote, Check, ChevronDown, CreditCard, Loader2, Minus, Pencil, Plus, RotateCcw, Search, Split, Truck, X } from "lucide-react";
 import type { Product } from "@shared/schema";
@@ -6,24 +6,26 @@ import { invoiceDiscount, invoiceLines, invoicePaid, invoiceTotal, isDeliverySal
 import { invoiceEdits, invoiceRevision } from "@shared/posReturn";
 import type { EditedPayment, EditedPiece, InvoiceEdit, PaymentMethod } from "@shared/posEdit";
 import { pName } from "@/i18n";
+import { useOutsidePress } from "@/hooks/use-outside-press";
 import { useToast } from "@/hooks/use-toast";
 import { isNetworkError } from "@/lib/connection";
 import { isMobileOS } from "@/lib/device";
 import { findByBarcode } from "@/lib/findByBarcode";
-import { productNumberFirst } from "@/lib/productNumber";
+import { useScanned } from "@/lib/scanner";
+import { productNumberFirst, typedProductNumber } from "@/lib/productNumber";
 import { itemName } from "@/lib/productNames";
 import { translateColorName } from "@/lib/colorFamilies";
 import { typedAmount } from "@/lib/typedAmount";
 import { ScanButton } from "@/components/pos/BarcodeCamera";
-import { Thumb, answers, colorStock, getPosSizeHints, hasAnyStock, imageOf, listPriceOf, sizesOf, stockOf, useScanned, variantsOf } from "@/components/pos/pieces";
+import { Thumb, answers, colorStock, getPosSizeHints, hasAnyStock, imageOf, listPriceOf, sizesOf, stockOf, variantsOf } from "@/components/pos/pieces";
 
 /**
  * An invoice put right after the sale (admins only).
  *
  * `InvoiceEditDialog` shows the invoice as it was rung up, and every part of it can be changed in its
- * place: a piece's size, colour, number and price, a piece too many or one that was forgotten, the
- * discount, how it was paid, whether it was a delivery, and the note. It is saved as a correction, not as
- * an exchange. `InvoiceEditsNote` tells on the invoice what was changed, when and by whom.
+ * place: a piece for another product, its size, colour, number and price, a piece too many or one that was
+ * forgotten, the discount, how it was paid, whether it was a delivery, and the note. It is saved as a
+ * correction, not as an exchange. `InvoiceEditsNote` tells on the invoice what was changed, when and by whom.
  * The rules are in shared/posEdit.ts.
  */
 
@@ -86,8 +88,10 @@ export function InvoiceEditDialog({ order, products, ar, lifted, onClose, onSave
   });
   const [rows, setRows] = useState(first.rows);
   const [open, setOpen] = useState<{ key: string; what: "size" | "color" } | null>(null);
-  const [adding, setAdding] = useState(false);
+  // The search is open: for a piece that was forgotten ("new"), or for the product that a line should be.
+  const [finding, setFinding] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
   const [discount, setDiscount] = useState(first.discount ? plain(first.discount) : "");
   const [method, setMethod] = useState<PaymentMethod>(first.method);
   // Paid in two parts: one of them is typed, the other is the rest of the total.
@@ -126,20 +130,59 @@ export function InvoiceEditDialog({ order, products, ar, lifted, onClose, onSave
     if (row.index == null) setRows((all) => all.filter((r) => r.key !== row.key));
     else change(row.key, { removed: true });
   };
-  const add = (p: Product, colour?: string) => {
-    const colours = variantsOf(p), known = colours.find((cv) => cv.name === colour)?.name ?? (colours.length === 1 ? colours[0].name : undefined);
-    const color = known ?? (colours.find((cv) => colorStock(p, cv.name) > 0) ?? colours[0])?.name ?? "";
-    const key = `new-${Date.now()}`;
-    setRows((all) => [...all, { key, productId: Number(p.id), name: p.name, size: "", color, quantity: 1, price: plain(cents(listPriceOf(p))), newSize: false }]);
-    setAdding(false);
+  /** The search: for a new piece, or for a line's own product. */
+  const find = (what: string | null) => {
+    setFinding(what);
     setSearch("");
-    setOpen(colours.length > 0 && !known ? { key, what: "color" } : sizesOf(p, color).length > 0 ? { key, what: "size" } : null);
-    setTimeout(() => document.querySelector(`[data-edit-row="${key}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }), 60);
+    setOpen(null);
+  };
+  // Ready for the scanner and for typing. (The till's keyboard comes when the field is pressed; a phone has its camera.)
+  useEffect(() => {
+    if (!finding) return;
+    if (!isMobileOS()) searchRef.current?.focus({ preventScroll: true });
+    searchRef.current?.closest("[data-finder]")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [finding]);
+  const priceOf = (p: Product) => plain(cents(listPriceOf(p)));
+  /** The colour a piece starts with: the scanned one, its only one, or the first there is (then she is asked). */
+  const startColour = (p: Product, colour?: string) => {
+    const colours = variantsOf(p), known = colours.find((cv) => cv.name === colour)?.name ?? (colours.length === 1 ? colours[0].name : undefined);
+    return { color: known ?? (colours.find((cv) => colorStock(p, cv.name) > 0) ?? colours[0])?.name ?? "", asked: colours.length > 0 && !known };
+  };
+  const show = (key: string) => setTimeout(() => document.querySelector(`[data-edit-row="${key}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }), 60);
+  const add = (p: Product, colour?: string) => {
+    const { color, asked } = startColour(p, colour), key = `new-${Date.now()}`;
+    setRows((all) => [...all, { key, productId: Number(p.id), name: p.name, size: "", color, quantity: 1, price: priceOf(p), newSize: false }]);
+    find(null);
+    setOpen(asked ? { key, what: "color" } : sizesOf(p, color).length > 0 ? { key, what: "size" } : null);
+    show(key);
+  };
+  /** The wrong product was rung up: the line is this one, at its own price, in the same size when there is one. */
+  const replace = (row: Row, p: Product, colour?: string) => {
+    find(null);
+    show(row.key);
+    if (row.productId === Number(p.id)) return colour && colour !== row.color ? chooseColor(row, colour) : undefined;
+    const was = before(row);
+    if (was?.productId === Number(p.id)) {
+      change(row.key, { ...was }); // the one it was is as it was
+      return colour && colour !== was.color ? chooseColor({ ...was }, colour) : undefined;
+    }
+    const { color, asked } = startColour(p, colour), sizes = sizesOf(p, color);
+    const left = (size: string) => leftFor(row, { productId: Number(p.id), color, size });
+    const size = sizes.includes(row.size) && left(row.size) >= 1 ? row.size : "";
+    const quantity = sizes.length > 0 && !size ? row.quantity : Math.max(1, Math.min(row.quantity, left(size)));
+    change(row.key, { productId: Number(p.id), name: p.name, size, color, quantity, price: priceOf(p), newSize: false });
+    setOpen(asked ? { key: row.key, what: "color" } : sizes.length > 0 && !size ? { key: row.key, what: "size" } : null);
+  };
+  /** A piece found by its barcode or picked from the search: for the line whose product is being changed, or a new one. */
+  const take = (p: Product, colour?: string) => {
+    const row = rows.find((r) => r.key === finding);
+    if (row) replace(row, p, colour);
+    else add(p, colour);
   };
   useScanned((code) => {
     if (saving) return;
     const hit = findByBarcode(products, code);
-    if (hit) return add(hit.product, hit.color);
+    if (hit) return take(hit.product, hit.color);
     toast({ title: t("لم يُعثر على المنتج", "Product not found"), description: t(`لا يوجد منتج بهذا الرقم: ${code.trim()}`, `No product has this code: ${code.trim()}`), variant: "destructive" });
   });
 
@@ -171,6 +214,8 @@ export function InvoiceEditDialog({ order, products, ar, lifted, onClose, onSave
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose, saving]);
+
+  const outside = useOutsidePress(() => { if (!saving && !different) onClose(); });
 
   const save = async () => {
     if (!ready || saving) return;
@@ -218,17 +263,23 @@ export function InvoiceEditDialog({ order, products, ar, lifted, onClose, onSave
   };
 
   /* ── A piece ─────────────────────────────────────────────────────── */
+  /** The letters keyboard leaves room for little: while it is up for the search, the search is all there is. */
+  const onlySearch = lifted && !!finding;
   const chip = "flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-[13px] font-bold transition-colors";
   const step = "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-2 border-border bg-background transition-colors hover:bg-muted active:scale-95 disabled:cursor-not-allowed disabled:opacity-30";
   const pieceRow = (r: Row) => {
     const p = productOf(r.productId), was = before(r), isNew = !was, edited = !isNew && !sameRow(r, was!);
     const colours = variantsOf(p), sizes = p ? sizesOf(p, r.color) : [];
     const opened = open?.key === r.key ? open.what : null;
-    const toggle = (what: "size" | "color") => setOpen(opened === what ? null : { key: r.key, what });
+    const toggle = (what: "size" | "color") => {
+      if (finding) find(null);
+      setOpen(opened === what ? null : { key: r.key, what });
+    };
+    const changing = finding === r.key;
     const name = p ? pName(p) : itemName(r.name, r.productId) || `#${r.productId}`;
     if (r.removed)
       return (
-        <div key={r.key} className="flex items-center gap-3 rounded-2xl border border-dashed border-red-300 bg-red-50/50 p-2.5 dark:border-red-900 dark:bg-red-950/15" data-testid={`edit-row-${r.key}`} data-edit-row={r.key} data-removed>
+        <div key={r.key} className={`items-center gap-3 rounded-2xl border border-dashed border-red-300 bg-red-50/50 p-2.5 dark:border-red-900 dark:bg-red-950/15 ${onlySearch ? "hidden" : "flex"}`} data-testid={`edit-row-${r.key}`} data-edit-row={r.key} data-removed>
           <Thumb src={imageOf(p, r.color)} alt="" className="h-11 w-11 shrink-0 opacity-50" />
           <p className="min-w-0 flex-1 truncate text-sm font-semibold text-muted-foreground line-through">{[name, r.size].filter(Boolean).join(" · ")}</p>
           <button type="button" onClick={() => change(r.key, { removed: false })} className="flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-border bg-background px-3 text-[13px] font-semibold transition-colors hover:bg-muted" data-testid={`button-edit-restore-${r.key}`}>
@@ -239,8 +290,8 @@ export function InvoiceEditDialog({ order, products, ar, lifted, onClose, onSave
       );
     const most = r.newSize ? MOST : leftFor(r, r);
     return (
-      <div key={r.key} className={`rounded-2xl border bg-card p-2.5 ${isNew || edited ? "border-violet-400 dark:border-violet-700" : "border-border"}`} data-testid={`edit-row-${r.key}`} data-edit-row={r.key} data-changed={isNew || edited || undefined}>
-        <div className="grid grid-cols-[3.25rem_minmax(0,1fr)_2.5rem] items-center gap-x-3 gap-y-2.5 sm:grid-cols-[3.25rem_minmax(0,1fr)_auto_2.5rem]">
+      <div key={r.key} className={`rounded-2xl border bg-card p-2.5 ${onlySearch && !changing ? "hidden" : ""} ${isNew || edited ? "border-violet-400 dark:border-violet-700" : "border-border"}`} data-testid={`edit-row-${r.key}`} data-edit-row={r.key} data-changed={isNew || edited || undefined}>
+        <div className={`grid-cols-[3.25rem_minmax(0,1fr)_2.5rem] items-center gap-x-3 gap-y-2.5 sm:grid-cols-[3.25rem_minmax(0,1fr)_auto_2.5rem] ${onlySearch ? "hidden" : "grid"}`}>
           <Thumb src={imageOf(p, r.color)} alt="" className="h-[3.25rem] w-[3.25rem]" />
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold leading-tight">{name}</p>
@@ -258,6 +309,10 @@ export function InvoiceEditDialog({ order, products, ar, lifted, onClose, onSave
                   {colours.length > 1 && <ChevronDown className={`h-3.5 w-3.5 shrink-0 opacity-60 transition-transform ${opened === "color" ? "rotate-180" : ""}`} />}
                 </button>
               )}
+              <button type="button" onClick={() => find(changing ? null : r.key)} aria-expanded={changing} className={`${chip} ${changing ? on : "border-border bg-background hover:border-foreground/40"}`} data-testid={`button-edit-product-${r.key}`}>
+                {t("تغيير المنتج", "Change product")}
+                <ChevronDown className={`h-3.5 w-3.5 shrink-0 opacity-60 transition-transform ${changing ? "rotate-180" : ""}`} />
+              </button>
             </div>
           </div>
           <div className="flex items-center justify-between gap-3 max-sm:order-last max-sm:col-span-3">
@@ -282,6 +337,7 @@ export function InvoiceEditDialog({ order, products, ar, lifted, onClose, onSave
             <X className="h-[18px] w-[18px]" />
           </button>
         </div>
+        {changing && <div className={onlySearch ? "" : "mt-2.5"}>{finder}</div>}
         {opened === "size" && p && sizeChoices(r, p, sizes)}
         {opened === "color" && (
           <div className="mt-2.5 flex flex-wrap gap-1.5 rounded-xl bg-muted/60 p-2" data-testid="edit-colors">
@@ -330,27 +386,33 @@ export function InvoiceEditDialog({ order, products, ar, lifted, onClose, onSave
     );
   };
 
-  /* ── A piece that was forgotten ──────────────────────────────────── */
+  /* ── The search ──────────────────────────────────────────────────── */
+  const line = rows.find((r) => r.key === finding);
   const results = useMemo(() => {
-    if (!adding) return [];
-    const found = productNumberFirst(products.filter((p) => answers(p, search)), search);
+    if (!finding) return [];
+    // (A line's own product is no other product.)
+    const found = productNumberFirst(products.filter((p) => answers(p, search) && Number(p.id) !== line?.productId), search);
     // What is there comes first, in the order it was found.
     return [...found.filter(hasAnyStock), ...found.filter((p) => !hasAnyStock(p))].slice(0, 40);
-  }, [adding, search, products]);
-  const addPiece = adding ? (
-    <div className="rounded-2xl border border-border bg-card p-2.5" data-testid="edit-add">
+  }, [finding, line?.productId, search, products]);
+  const finder = (
+    <div className={line ? "" : "rounded-2xl border border-border bg-card p-2.5"} data-finder data-testid="edit-add">
       <div className="flex gap-2">
         <label className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-xl border-2 border-border bg-background px-3 focus-within:border-foreground">
           <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
           <input
+            ref={searchRef}
+            data-ready=""
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => {
               if (e.key !== "Enter" || !search.trim()) return;
               e.preventDefault();
               const hit = findByBarcode(products, search);
-              if (hit) add(hit.product, hit.color);
-              else if (results.length === 1) add(results[0]);
+              const typedId = typedProductNumber(search), byNumber = typedId === null ? undefined : results.find((p) => Number(p.id) === typedId);
+              if (hit) take(hit.product, hit.color);
+              else if (byNumber) take(byNumber);
+              else if (results.length === 1) take(results[0]);
             }}
             placeholder={t("الاسم أو الباركود أو رقم المنتج", "Name, barcode or product no.")}
             className="w-0 min-w-0 flex-1 bg-transparent text-base outline-none sm:text-sm"
@@ -363,20 +425,20 @@ export function InvoiceEditDialog({ order, products, ar, lifted, onClose, onSave
             title={t("جارٍ البحث عن الباركود", "Looking for the barcode")}
             onCode={(code) => {
               const hit = findByBarcode(products, code);
-              return hit ? () => add(hit.product, hit.color) : false;
+              return hit ? () => take(hit.product, hit.color) : false;
             }}
             className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-foreground text-background disabled:opacity-60"
             testId="button-scan-edit"
           />
         )}
-        <button type="button" onClick={() => { setAdding(false); setSearch(""); }} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-border text-muted-foreground transition-colors hover:bg-muted" aria-label={t("إغلاق البحث", "Close the search")} data-testid="button-edit-add-close"><X className="h-5 w-5" /></button>
+        <button type="button" onClick={() => find(null)} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-border text-muted-foreground transition-colors hover:bg-muted" aria-label={t("إغلاق البحث", "Close the search")} data-testid="button-edit-add-close"><X className="h-5 w-5" /></button>
       </div>
       <div className={`mt-2 overflow-y-auto overscroll-contain ${lifted ? "max-h-40" : "max-h-60"}`}>
         {results.length === 0 ? (
           <p className="px-3 py-6 text-center text-sm text-muted-foreground">{t("لا توجد منتجات مطابقة", "No matching products")}</p>
         ) : (
           results.map((p) => (
-            <button key={p.id} type="button" onClick={() => add(p)} className="flex w-full items-center gap-3 rounded-xl px-2 py-1.5 text-start transition-colors hover:bg-muted" data-testid={`edit-result-${p.id}`}>
+            <button key={p.id} type="button" onClick={() => take(p)} className="flex w-full items-center gap-3 rounded-xl px-2 py-1.5 text-start transition-colors hover:bg-muted" data-testid={`edit-result-${p.id}`}>
               <Thumb src={p.mainImage || variantsOf(p)[0]?.mainImage || ""} alt="" className="h-11 w-11 shrink-0" />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[13px] font-semibold">{pName(p)}</span>
@@ -388,8 +450,9 @@ export function InvoiceEditDialog({ order, products, ar, lifted, onClose, onSave
         )}
       </div>
     </div>
-  ) : (
-    <button type="button" onClick={() => { setAdding(true); setOpen(null); }} className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-foreground/20 text-sm font-semibold text-muted-foreground transition-colors hover:border-foreground hover:text-foreground" data-testid="button-edit-add">
+  );
+  const addPiece = finding === "new" ? finder : (
+    <button type="button" onClick={() => find("new")} className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-foreground/20 text-sm font-semibold text-muted-foreground transition-colors hover:border-foreground hover:text-foreground" data-testid="button-edit-add">
       <Plus className="h-4 w-4" />
       {t("إضافة قطعة", "Add a piece")}
     </button>
@@ -409,7 +472,7 @@ export function InvoiceEditDialog({ order, products, ar, lifted, onClose, onSave
   ];
 
   return (
-    <div className={`fixed inset-0 z-[70] flex justify-center bg-black/60 p-2 sm:p-4 ${lifted ? "items-start" : "items-center"}`} onClick={() => { if (!saving && !different) onClose(); }} data-testid="invoice-edit-backdrop">
+    <div className={`fixed inset-0 z-[70] flex justify-center bg-black/60 p-2 sm:p-4 ${lifted ? "items-start" : "items-center"}`} {...outside} data-testid="invoice-edit-backdrop">
       <div
         role="dialog"
         aria-modal="true"
@@ -428,14 +491,14 @@ export function InvoiceEditDialog({ order, products, ar, lifted, onClose, onSave
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain md:flex-row md:overflow-hidden">
-          {(!lifted || adding) && (
+          {(!lifted || finding) && (
             <section className="min-w-0 space-y-2.5 p-3 sm:p-4 md:min-h-0 md:flex-1 md:overflow-y-auto md:overscroll-contain" data-pad="end" data-testid="edit-pieces">
-              {!(lifted && adding) && rows.map(pieceRow)}
-              {addPiece}
+              {rows.map(pieceRow)}
+              {(!onlySearch || finding === "new") && addPiece}
             </section>
           )}
-          {!(lifted && adding) && (
-            <section className="shrink-0 space-y-4 border-t border-border bg-muted/25 p-3 sm:p-4 md:w-[19rem] md:overflow-y-auto md:overscroll-contain md:border-s md:border-t-0" data-pad="start" data-testid="edit-payment">
+          {!onlySearch && (
+            <section className="shrink-0 space-y-4 border-t border-border bg-muted/25 p-3 sm:p-4 md:w-[19rem] md:overflow-y-auto md:overscroll-contain md:border-s md:border-t-0" data-pad="start" onFocus={() => { if (finding) find(null); }} data-testid="edit-payment">
               <div>
                 <span className={title}>{t("الخصم", "Discount")}</span>
                 <div className="flex">{amountField(discount, setDiscount, t("الخصم", "Discount"), "input-edit-discount", tooMuchOff)}</div>
@@ -523,6 +586,7 @@ export function InvoiceEditsNote({ order, products, ar, className = "" }: { orde
       {p.quantity > 1 && <span className="font-bold">{num(`× ${p.quantity}`)}</span>}
     </>
   );
+  const nameOf = (p: EditedPiece) => itemName(p.name ?? "", p.productId) || `#${p.productId}`;
   const piece = ({ from, to }: InvoiceEdit["pieces"][number], i: number) => {
     const is = (to ?? from)!, product = products.find((p) => Number(p.id) === is.productId);
     return (
@@ -532,10 +596,11 @@ export function InvoiceEditsNote({ order, products, ar, className = "" }: { orde
           <p className="truncate text-[13px] font-semibold">
             {!to && <span className="me-1.5 text-red-600 dark:text-red-400">{t("أُزيلت", "Taken off")}</span>}
             {!from && <span className="me-1.5 text-green-700 dark:text-green-400">{t("أُضيفت", "Added")}</span>}
-            {itemName(is.name ?? "", is.productId) || `#${is.productId}`}
+            {from && to && from.productId !== to.productId && <span className="me-1.5 font-medium text-muted-foreground line-through">{nameOf(from)}</span>}
+            {nameOf(is)}
           </p>
           <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
-            {from && to ? (
+            {from && to && from.productId === to.productId ? (
               <>
                 {(from.size ?? "") !== (to.size ?? "") && went(num(from.size || "—"), num(to.size || "—"))}
                 {(from.color ?? "") !== (to.color ?? "") && went(from.color ? colourName(from.color) : "—", to.color ? colourName(to.color) : "—")}

@@ -425,6 +425,22 @@ async function ensureProductSchemaAndLegacyData() {
   // Corrections made on an invoice after the sale (see shared/posEdit.ts).
   await withRetry(() => db.execute(sql`ALTER TABLE pos_orders ADD COLUMN IF NOT EXISTS edit_history jsonb DEFAULT '[]'::jsonb`));
 
+  // Cash taken out of the till's drawer (see shared/withdrawals.ts).
+  await withRetry(() => db.execute(sql`
+    CREATE TABLE IF NOT EXISTS pos_withdrawals (
+      id serial PRIMARY KEY,
+      amount numeric NOT NULL,
+      reason text,
+      by_id integer,
+      by_name text,
+      by_role text,
+      cancelled_at timestamp,
+      cancelled_by text,
+      client_ref text UNIQUE,
+      created_at timestamp DEFAULT now()
+    )
+  `));
+
   // POS seller tracking: which admin/employee account rang up each invoice.
   await withRetry(() => db.execute(sql`
     ALTER TABLE pos_orders

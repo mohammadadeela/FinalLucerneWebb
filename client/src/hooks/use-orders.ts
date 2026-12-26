@@ -78,6 +78,14 @@ export function orderProblem(err: any, ar: boolean): string {
   }
 }
 
+/** Said when pieces came back and their colour is no longer in the product, so there is no shelf to put them on. */
+export const lostPieces = (lost: string[], ar: boolean) => ({
+  title: ar ? "قطع لم تُعَد إلى المخزون" : "Not back in stock",
+  description: `${ar ? "لونها لم يعد ضمن ألوان المنتج. يرجى إضافتها يدوياً:" : "Their colour is no longer on the product. Please add them by hand:"} ${lost.join(ar ? "، " : ", ")}`,
+  variant: "destructive" as const,
+  duration: 20000,
+});
+
 /** An order paid by card: where the bank's page is ({ url }), or the order itself when nothing is left to pay. */
 export const payByCard = (data: z.infer<typeof api.orders.create.input>): Promise<{ url?: string; order?: { id: number }; guestToken?: string }> =>
   send("POST", "/api/lahza/create-checkout", data);
@@ -115,7 +123,7 @@ export function useUpdateOrderStatus() {
 export function useBulkUpdateOrderStatus() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ ids, status }: { ids: number[]; status: string }): Promise<{ updated: number; failed: { id: number; piece?: string }[] }> => send("PATCH", "/api/orders/bulk-status", { ids, status }),
+    mutationFn: ({ ids, status }: { ids: number[]; status: string }): Promise<{ updated: number; failed: { id: number; piece?: string }[]; lost: string[] }> => send("PATCH", "/api/orders/bulk-status", { ids, status }),
     onSuccess: () => afterOrderMoved(queryClient),
   });
 }
