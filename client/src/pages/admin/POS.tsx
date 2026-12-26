@@ -88,7 +88,7 @@ import {
 import ExcelJS from "exceljs";
 import type { Product, Category, ColorVariant, Subcategory } from "@shared/schema";
 import { optimizeCloudinaryUrl, sortSizes } from "@/lib/utils";
-import { RECEIPT_SITE_QR_SVG, RECEIPT_SITE_HOST } from "@/lib/receipt-qr";
+import { RECEIPT_INSTAGRAM_NAME, RECEIPT_INSTAGRAM_QR_SVG, RECEIPT_SITE_HOST, RECEIPT_SITE_QR_SVG } from "@/lib/receipt-qr";
 import { dayIsEmpty, daySummary, daySummaryPapers } from "@/lib/daySummary";
 import { ensureOnline, isNetworkError, isTimeoutError, timeoutSignal } from "@/lib/connection";
 import { applyPendingToProducts, enqueueSale, loadProductsSnapshot, newClientRef, saveProductsSnapshot, useOfflineQueue } from "@/lib/offline-pos";
@@ -3890,10 +3890,11 @@ export default function POS() {
   .ftr-policy.exchange-lock{color:#111;font-weight:800;border:1.5px solid #111;border-radius:5px;padding:8px 6px;margin-top:8px}
   .ftr-qr{margin-top:14px;padding-top:12px;border-top:1px dashed #e0dcd6;text-align:center}
   .ftr-qr-title{font-size:13px;font-weight:800;color:#111}
-  .ftr-qr-sub{font-size:11px;color:#555;margin-top:2px;line-height:1.5}
-  .ftr-qr-code{display:flex;justify-content:center;margin-top:8px}
-  .ftr-qr-code svg{width:32mm;height:32mm}
-  .ftr-qr-url{font-size:11px;font-weight:700;color:#333;margin-top:4px;letter-spacing:0.5px;direction:ltr;unicode-bidi:isolate}
+  .ftr-qr-row{display:flex;justify-content:center;align-items:flex-start;gap:3mm;margin-top:6px}
+  .ftr-qr-item{flex:1 1 0;min-width:0;max-width:33mm}
+  .ftr-qr-code svg{display:block;width:100%;height:auto}
+  .ftr-qr-name{font-size:11px;font-weight:700;color:#222;margin-top:3px;line-height:1.4}
+  .ftr-qr-url{font-size:10px;font-weight:700;color:#333;margin-top:1px;direction:ltr;unicode-bidi:isolate;overflow-wrap:anywhere}
   .inv-barcode{display:flex;justify-content:center;width:100%;margin-top:16px}
   .inv-barcode svg{max-width:100%;height:auto}
   @media print{
@@ -3906,7 +3907,7 @@ export default function POS() {
     .totals-row,.totals-row.discount,.totals-final .label,.totals-final .amount,
     .cash-row,.change-row .label,.change-row .amount,
     .ftr-thanks,.ftr-brand,.ftr-policy,.ftr-dots,
-    .ftr-qr-title,.ftr-qr-sub,.ftr-qr-url{
+    .ftr-qr-title,.ftr-qr-name,.ftr-qr-url{
       color:#000 !important;
       font-weight:700 !important;
       -webkit-text-stroke:0.2px #000;
@@ -3939,7 +3940,7 @@ ${noteHtml}
 </div>
 <div class="inv-barcode">${renderBarcodeSvg(String(order.offlineNumber ?? order.id), { height: 40, width: 1.8, fontSize: 12 })}</div>
 <div class="ftr"><div class="ftr-dots">· · · · · · · · · · · ·</div><div class="ftr-thanks">شكراً لتسوقكم</div><div class="ftr-brand">LUCERNE BOUTIQUE</div>${isExchangeInvoice ? `<div class="ftr-policy exchange-lock">أي منتج في فاتورة التبديل هذه لا يمكن تبديله مرة أخرى</div>` : `<div class="ftr-policy strong">يجب إحضار هذه الفاتورة لإتمام أي عملية تبديل</div><div class="ftr-policy">مدة التبديل: يومان (٤٨ ساعة) من تاريخ الشراء فقط</div>`}<div class="ftr-policy">القطع الرسمية لا تُبدَّل &nbsp;·&nbsp; الفساتين لا تُبدَّل &nbsp;·&nbsp; العبايات لا تُبدَّل &nbsp;·&nbsp; لا يوجد إرجاع لجميع القطع</div></div>
-<div class="ftr-qr"><div class="ftr-qr-title">امسح الرمز</div><div class="ftr-qr-sub">لتتسوق عبر موقعنا الإلكتروني</div><div class="ftr-qr-code">${RECEIPT_SITE_QR_SVG}</div><div class="ftr-qr-url">${RECEIPT_SITE_HOST}</div></div>
+<div class="ftr-qr"><div class="ftr-qr-title">امسح الرمز</div><div class="ftr-qr-row"><div class="ftr-qr-item"><div class="ftr-qr-code">${RECEIPT_SITE_QR_SVG}</div><div class="ftr-qr-name">موقعنا الإلكتروني</div><div class="ftr-qr-url">${RECEIPT_SITE_HOST}</div></div><div class="ftr-qr-item"><div class="ftr-qr-code">${RECEIPT_INSTAGRAM_QR_SVG}</div><div class="ftr-qr-name">انستغرام</div><div class="ftr-qr-url">${RECEIPT_INSTAGRAM_NAME}</div></div></div></div>
 </body></html>`;
 
     void printPage(receiptHtml, true);

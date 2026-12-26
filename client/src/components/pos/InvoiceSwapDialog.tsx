@@ -861,7 +861,7 @@ export default function InvoiceSwapDialog({
       data-testid="pos-swap-backdrop"
     >
       <div
-        className={`flex w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-2xl ${raised ? "max-h-[52vh]" : "max-h-[92vh]"} transition-[max-height] duration-200`}
+        className={`flex w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-2xl ${raised ? "max-h-[max(14rem,calc(100dvh-26rem))]" : "max-h-[92vh]"} transition-[max-height] duration-200`}
         onClick={(e) => e.stopPropagation()}
         dir={ar ? "rtl" : "ltr"}
         data-testid="pos-swap-dialog"
