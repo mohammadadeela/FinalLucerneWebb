@@ -16,6 +16,8 @@ import { R2UploadStatusPill } from "@/components/admin/R2UploadStatusPill";
 export function AdminLayout({
   children,
   fullscreen = false,
+  menuOpen = false,
+  onMenuClose,
 }: {
   children: React.ReactNode;
   /**
@@ -26,6 +28,9 @@ export function AdminLayout({
    * AdminLayout renders none of its own chrome in this mode.
    */
   fullscreen?: boolean;
+  /** The till on a phone opens the admin's menu itself: it slides in over the till, which stays as it is behind it. */
+  menuOpen?: boolean;
+  onMenuClose?: () => void;
 }) {
   const [location] = useLocation();
   const { data: user, isLoading } = useAuth();
@@ -34,6 +39,10 @@ export function AdminLayout({
   const { t, language, setLanguage } = useLanguage();
   const BackArrow = language === "ar" ? ArrowRight : ArrowLeft;
   const [mobileOpen, setMobileOpen] = useState(false);
+  const closeMenu = () => {
+    setMobileOpen(false);
+    onMenuClose?.();
+  };
 
   const toggleLanguage = () => {
     setLanguage(language === "ar" ? "en" : "ar");
@@ -118,7 +127,7 @@ export function AdminLayout({
           return (
             <Link key={item.href} href={item.href}>
               <div
-                onClick={() => setMobileOpen(false)}
+                onClick={closeMenu}
                 className={`group relative flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all ${
                   isActive
                     ? "bg-primary/10 text-primary font-semibold"
@@ -174,6 +183,16 @@ export function AdminLayout({
     </>
   );
 
+  /** The menu over the page, sliding in from its own side of the screen. */
+  const drawer = (shown = "") => (
+    <>
+      <div className={`fixed inset-0 z-40 bg-black/50 animate-in fade-in duration-200 ${shown}`} onClick={closeMenu} data-testid="admin-menu-behind" />
+      <aside className={`fixed inset-y-0 start-0 z-50 flex w-72 flex-col bg-card shadow-xl animate-in slide-in-from-left duration-200 rtl:slide-in-from-right ${shown}`} data-testid="admin-menu">
+        {SidebarContent()}
+      </aside>
+    </>
+  );
+
   // Fullscreen mode (used by POS): no sidebar, no top bar — the page owns
   // the entire viewport for a clean, professional in-store checkout look.
   if (fullscreen) {
@@ -182,6 +201,7 @@ export function AdminLayout({
         <div className="flex-1 p-4 sm:p-6 md:p-8 overflow-auto">
           {children}
         </div>
+        {menuOpen && drawer()}
       </div>
     );
   }
@@ -194,14 +214,7 @@ export function AdminLayout({
       </aside>
 
       {/* Mobile drawer */}
-      {mobileOpen && (
-        <>
-          <div className="md:hidden fixed inset-0 bg-black/50 z-40" onClick={() => setMobileOpen(false)} />
-          <aside className="md:hidden fixed top-0 bottom-0 start-0 w-72 bg-card z-50 flex flex-col shadow-xl animate-in slide-in-from-left">
-            <SidebarContent />
-          </aside>
-        </>
-      )}
+      {(mobileOpen || menuOpen) && drawer("md:hidden")}
 
       <main className="flex-1 flex flex-col min-w-0">
         {/* Top bar */}
@@ -253,7 +266,8 @@ export function AdminLayout({
           </div>
         </div>
 
-        <div className="flex-1 p-4 sm:p-6 md:p-8 overflow-auto">
+        {/* (A page with a bar kept in sight at the bottom, like the bulk upload's, scrolls with the window, not in a box of its own.) */}
+        <div className="flex-1 p-4 sm:p-6 md:p-8 overflow-auto has-[[data-sticky-bar]]:overflow-visible">
           {children}
         </div>
       </main>

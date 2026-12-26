@@ -1,5 +1,5 @@
 import { copyText } from "@/lib/copy-text";
-import { useState, useRef, useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
+import { Fragment, memo, useState, useRef, useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -9,6 +9,9 @@ import { useQuery } from "@tanstack/react-query";
 import { tx, useLanguage } from "@/i18n";
 import { COLOR_FAMILIES, isColorNamed, nameOfColorCode, resolveColorFamily, type ColorMember } from "@/lib/colorFamilies";
 import { ColorFilterChips } from "@/components/admin/ColorFilterChips";
+import { SizeStrip, toNextCell } from "@/components/admin/SizeStrip";
+import { typedAmount } from "@/lib/typedAmount";
+import { counted } from "@/lib/counted";
 import {
   Info,
   CloudUpload,
@@ -18,21 +21,19 @@ import {
   Square,
   ChevronRight,
   ChevronLeft,
+  ChevronDown,
   Loader2,
   ImageIcon,
   Wand2,
   Package,
-  FolderOpen,
   RefreshCw,
   AlertCircle,
   Check,
   X,
   Plus,
-  ArrowUpFromLine,
   Key,
   Hash,
   Trash2,
-  Settings2,
   Bot,
   Copy,
   Link2,
@@ -53,7 +54,7 @@ import { useDraftState } from "@/lib/adminDraft";
 import { r2BulkDraft } from "@/lib/r2BulkDraft";
 import { FullCostIls, SuggestedPrice } from "@/components/admin/SuggestedPrice";
 import { VideoPreviewDialog } from "@/components/admin/R2VideoPicker";
-import { formulaPriceIls, parseCostUsd, suggestedPriceIls } from "@shared/pricing";
+import { parseCostUsd, suggestedPriceIls } from "@shared/pricing";
 import { normalizeAiNames } from "@shared/productNames";
 
 /* ─── Types ─── */
@@ -139,10 +140,10 @@ function waitForConnection(): Promise<void> {
 
 /* ─── Constants ─── */
 const STEPS = [
-  { id: 1, label: "Browse", icon: ImageIcon },
-  { id: 2, label: "Select", icon: CheckSquare },
-  { id: 3, label: "AI Generate", icon: Wand2 },
-  { id: 4, label: "Publish", icon: Package },
+  { id: 1, label: "Browse", labelAr: "الصور", icon: ImageIcon },
+  { id: 2, label: "Select", labelAr: "الاختيار", icon: CheckSquare },
+  { id: 3, label: "AI Generate", labelAr: "تعبئة تلقائية", icon: Wand2 },
+  { id: 4, label: "Publish", labelAr: "النشر", icon: Package },
 ];
 const CLOTHES_SIZES = ["XS", "S", "M", "L", "XL", "XXL"];
 const SHOES_SIZES   = ["35", "36", "37", "38", "39", "40", "41", "42", "43"];
@@ -214,6 +215,8 @@ function formatEta(ms: number): string {
   const rem = s % 60;
   return rem ? `${m}m ${rem}s` : `${m}m`;
 }
+/** It can go to the shop: it has a name and a price. */
+const isReady = (p: { name: string; price: string }) => Boolean(p.name.trim()) && Number(p.price) > 0;
 function catLabel(c: any) { return c.nameAr ? `${c.name} / ${c.nameAr}` : c.name; }
 function subLabel(s: any) { return s.nameAr ? `${s.name} / ${s.nameAr}` : s.name; }
 function isLight(hex: string) {
@@ -838,10 +841,12 @@ function Lightbox({ images, index, setIndex, onClose }: {
 }
 
 /* ══════════════════════════════════════════════
-   ProductCard — full inline form for one product
+   ProductRow — one product after the AI. What is typed for every product (how many of each
+   size, and the price) is in the row; what the AI has already filled in waits under its name.
    ══════════════════════════════════════════════ */
-function ProductCard({
-  product, idx, categories, subcategories, onUpdate, onRemove,
+const fieldLabel = "mb-1.5 block text-xs font-semibold text-muted-foreground";
+const ProductRow = memo(function ProductRow({
+  product, idx, categories, subcategories, onUpdate, onRemove, onPhoto,
   usedImageUrls, usedVideoUrls, getSizesForCategory,
 }: {
   product: GeneratedProduct;
@@ -850,119 +855,243 @@ function ProductCard({
   subcategories: any[];
   onUpdate: (idx: number, patch: Partial<GeneratedProduct>) => void;
   onRemove: (idx: number) => void;
+  onPhoto: (idx: number) => void;
   usedImageUrls?: Set<string>;
   usedVideoUrls?: Set<string>;
   getSizesForCategory: (catId: string | number) => SizeRow[];
 }) {
   const isAr = useLanguage().language === "ar";
+  const [open, setOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState<string | null>(null);
   const [mediaOpen, setMediaOpen] = useState(false);
   const [videoPreviewOpen, setVideoPreviewOpen] = useState(false);
-  const cardSubs = subcategories.filter(
-    (s: any) => String(s.categoryId) === String(product.categoryId),
-  );
-  const quickSizes = getQuickSizes(product.categoryId);
-  const isReady = Boolean(product.name && product.price);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const noName = !product.name.trim(), noPrice = !(Number(product.price) > 0);
 
-  /* variant helpers */
   const updV = (vIdx: number, patch: Partial<ColorVariant>) =>
-    onUpdate(idx, { variants: product.variants.map((v,i) => i===vIdx ? {...v,...patch} : v) });
+    onUpdate(idx, { variants: product.variants.map((v, i) => i === vIdx ? { ...v, ...patch } : v) });
   const removeV = (vIdx: number) =>
-    onUpdate(idx, { variants: product.variants.filter((_,i) => i!==vIdx) });
+    onUpdate(idx, { variants: product.variants.filter((_, i) => i !== vIdx) });
   const addVariantFromPalette = (member: ColorMember) => {
     if (product.variants.some(v => isColorNamed(v.name, member))) return;
     const family = resolveColorFamily(member.hex, member.nameEn);
     onUpdate(idx, { variants: [
       ...product.variants,
-      { name: member.nameEn, colorCode: member.hex, colorTags: family?[family.key]:[], sizeRows: getSizesForCategory(product.categoryId), newSizeName:"" },
-    ]});
+      { name: member.nameAr, colorCode: member.hex, colorTags: family ? [family.key] : [], sizeRows: getSizesForCategory(product.categoryId), newSizeName: "" },
+    ] });
     setPaletteOpen(null);
   };
-  const addSize = (vIdx: number, sizeName: string) => {
-    const name = sizeName.trim().toUpperCase();
-    if (!name || product.variants[vIdx].sizeRows.some(r => r.size === name)) return;
-    updV(vIdx, { sizeRows: [...product.variants[vIdx].sizeRows, { size: name, qty: 1 }], newSizeName: "" });
-  };
-  const updateSizeQty = (vIdx: number, sIdx: number, qty: number) =>
-    updV(vIdx, { sizeRows: product.variants[vIdx].sizeRows.map((r,i) => i===sIdx ? {...r,qty} : r) });
-  const removeSize = (vIdx: number, sIdx: number) =>
-    updV(vIdx, { sizeRows: product.variants[vIdx].sizeRows.filter((_,i) => i!==sIdx) });
+  const dot = (code: string) => <span className={cn("h-3.5 w-3.5 shrink-0 rounded-full border", isLight(code) ? "border-gray-300" : "border-transparent")} style={{ backgroundColor: code }} />;
 
   return (
-    <div className={cn(
-      "bg-card border rounded-xl overflow-hidden flex flex-col",
-      isReady ? "border-border" : "border-amber-300/70 dark:border-amber-700/50",
-    )}>
-      {/* Image header */}
-      <div className="relative w-full aspect-video bg-muted shrink-0">
-        <img
-          src={optimizeCloudinaryUrl(product.imageUrl, 600) || product.imageUrl}
-          alt="" className="w-full h-full object-cover" loading="lazy"
-        />
-        <div className="absolute top-2 left-2 flex gap-1">
-          {product.aiGenerated && (
-            <Badge className="text-[10px] bg-violet-600 hover:bg-violet-600">
-              <Bot className="w-2.5 h-2.5 me-0.5" /> AI
-            </Badge>
-          )}
-          {isReady
-            ? <Badge className="text-[10px] bg-emerald-600 hover:bg-emerald-600"><Check className="w-2.5 h-2.5 me-0.5" /> Ready</Badge>
-            : <Badge className="text-[10px] bg-amber-500 hover:bg-amber-500"><AlertCircle className="w-2.5 h-2.5 me-0.5" /> Incomplete</Badge>
-          }
-        </div>
-        <button onClick={() => onRemove(idx)}
-          className="absolute top-2 right-2 w-6 h-6 rounded-md bg-black/60 hover:bg-red-600 flex items-center justify-center text-white transition-colors">
-          <X className="w-3 h-3" />
+    <article className={cn("scroll-mt-24 rounded-2xl border bg-card", noName || noPrice ? "border-amber-400" : "border-border")}
+      data-row data-testid={`bulk-row-${idx}`} data-missing={noName || noPrice || undefined}>
+      <div className="grid grid-cols-[4.5rem_minmax(0,1fr)_6rem] items-center gap-x-3 gap-y-3 p-3 sm:grid-cols-[4.5rem_minmax(0,1fr)_8.5rem] lg:grid-cols-[4.5rem_10rem_minmax(0,1fr)_7rem] lg:gap-x-4 2xl:grid-cols-[4.5rem_13rem_minmax(0,1fr)_8rem] 2xl:gap-x-5">
+        <button type="button" tabIndex={-1} onClick={() => onPhoto(idx)} className="h-[4.5rem] w-[4.5rem] overflow-hidden rounded-xl bg-muted" aria-label={tx("تكبير الصورة", "Enlarge the photo")} data-testid={`button-bulk-photo-${idx}`}>
+          <img src={optimizeCloudinaryUrl(product.imageUrl, 200) || product.imageUrl} alt="" className="h-full w-full object-cover transition-transform duration-200 hover:scale-105" loading="lazy" />
         </button>
-      </div>
 
-      {/* ── Extra media (gallery photos + video) — NOT sent to AI ── */}
-      <div className="px-3 pt-3">
-        <div className="rounded-md border border-dashed border-border bg-muted/20 p-2.5">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-[11px] font-semibold flex items-center gap-1.5 text-muted-foreground">
-              <Images className="w-3.5 h-3.5" /> Extra media
-              <span className="text-[9px] font-normal opacity-70">· skips AI</span>
+        <button type="button" tabIndex={-1} onClick={() => setOpen(v => !v)} aria-expanded={open} className="group min-w-0 text-start" data-testid={`button-bulk-details-${idx}`}>
+          <span className={cn("line-clamp-2 text-[15px] font-bold leading-snug", noName && "text-amber-600")}>{product.name || tx("بدون اسم", "No name yet")}</span>
+          <span className="mt-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+            {product.variants.length === 1 && <>{dot(product.variants[0].colorCode)}<span className="truncate">{product.variants[0].name}</span></>}
+            {product.variants.length > 1 && <span className="flex shrink-0 items-center gap-1">{product.variants.slice(0, 5).map((v, i) => <Fragment key={i}>{dot(v.colorCode)}</Fragment>)}</span>}
+            <span className="inline-flex shrink-0 items-center gap-0.5 font-semibold text-foreground/70 group-hover:text-foreground">
+              {product.variants.length > 0 && <span className="me-1 text-muted-foreground/50">·</span>}
+              {open ? tx("إخفاء", "Hide") : tx("التفاصيل", "Details")}
+              <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", open && "rotate-180")} />
             </span>
-            <button type="button" onClick={() => setMediaOpen(true)}
-              className="text-[11px] font-medium text-primary hover:underline flex items-center gap-1">
-              <Plus className="w-3 h-3" /> Add
-            </button>
-          </div>
-          {(product.extraImages?.length || product.videoUrl) ? (
-            <div className="flex flex-wrap gap-1.5">
-              {product.videoUrl && (
-                <span className="relative w-12 h-12 rounded overflow-hidden border border-border bg-black flex items-center justify-center">
-                  <video src={product.videoUrl} className="w-full h-full object-cover" muted playsInline />
-                  <button type="button" title="Play" aria-label="Play video" onClick={() => setVideoPreviewOpen(true)}
-                    className="absolute inset-0 flex items-center justify-center bg-black/10 hover:bg-black/30 transition-colors"
-                    data-testid={`button-bulk-play-attached-video-${idx}`}>
-                    <Play className="w-4 h-4 text-white fill-white" />
-                  </button>
-                  <button type="button" onClick={() => onUpdate(idx, { videoUrl: undefined })}
-                    className="absolute top-0 right-0 w-4 h-4 bg-black/70 text-white flex items-center justify-center rounded-bl">
-                    <X className="w-2.5 h-2.5" />
-                  </button>
+          </span>
+        </button>
+
+        <div className="space-y-3 max-lg:order-2 max-lg:col-span-3">
+          {product.variants.map((variant, vIdx) => (
+            <div key={vIdx} className={cn(product.variants.length > 1 && "flex flex-col gap-2 lg:flex-row lg:items-center 2xl:gap-3")}>
+              {product.variants.length > 1 && (
+                <span className="flex shrink-0 items-center gap-2 text-xs font-semibold lg:w-20 2xl:w-24">
+                  {variant.mainImage && <img src={optimizeCloudinaryUrl(variant.mainImage, 100) || variant.mainImage} alt="" className="h-9 w-9 shrink-0 rounded-lg object-cover" loading="lazy" />}
+                  <span className="line-clamp-2 min-w-0 leading-tight">{variant.name}</span>
                 </span>
               )}
-              {(product.extraImages || []).map((u, i) => (
-                <span key={i} className="relative w-12 h-12 rounded overflow-hidden border border-border">
-                  <img src={optimizeCloudinaryUrl(u, 120) || u} alt="" className="w-full h-full object-cover" />
-                  <button type="button"
-                    onClick={() => onUpdate(idx, { extraImages: (product.extraImages || []).filter((_, j) => j !== i) })}
-                    className="absolute top-0 right-0 w-4 h-4 bg-black/70 text-white flex items-center justify-center rounded-bl">
-                    <X className="w-2.5 h-2.5" />
-                  </button>
+              <SizeStrip rows={variant.sizeRows} testId={`bulk-${idx}-${vIdx}`}
+                offered={getQuickSizes(product.categoryId)}
+                onChange={sizeRows => updV(vIdx, { sizeRows })} />
+            </div>
+          ))}
+        </div>
+
+        <label className="block max-lg:order-1">
+          <span className="mb-1 block text-[13px] font-bold leading-none">{tx("السعر", "Price")}</span>
+          <span className={cn("flex h-10 items-center gap-1.5 rounded-xl border bg-background px-3 max-sm:px-2.5 transition-colors focus-within:border-foreground max-lg:h-11", noPrice ? "border-amber-400 bg-amber-50 dark:bg-amber-950/20" : "border-border")}>
+            <input type="text" inputMode="decimal" data-cell value={product.price} placeholder="0"
+              onFocus={e => e.currentTarget.select()} onKeyDown={toNextCell}
+              onChange={e => onUpdate(idx, { price: typedAmount(e.target.value) })}
+              aria-label={tx("السعر", "Price")}
+              className="w-0 min-w-0 flex-1 bg-transparent text-end text-lg font-bold tabular-nums outline-none placeholder:text-muted-foreground/40" dir="ltr"
+              data-testid={`input-bulk-price-${idx}`} />
+            <span className="text-sm font-semibold text-muted-foreground">₪</span>
+          </span>
+        </label>
+      </div>
+
+      {open && (
+        <div className="grid gap-x-6 gap-y-5 border-t border-border p-4 lg:grid-cols-2" data-testid={`bulk-details-${idx}`}>
+          <div className="space-y-4">
+            <div>
+              <label className={fieldLabel}>{tx("الاسم بالعربية", "Name in Arabic")}</label>
+              <Input className="h-10 text-right text-sm max-lg:text-base" dir="rtl" value={product.name}
+                onChange={e => onUpdate(idx, { name: e.target.value, nameAr: e.target.value })} data-testid={`input-bulk-name-ar-${idx}`} />
+            </div>
+            <div>
+              <label className={fieldLabel}>{tx("الاسم بالإنجليزية", "Name in English")}</label>
+              <Input className="h-10 text-sm max-lg:text-base" dir="ltr" value={product.nameEn || ""}
+                onChange={e => onUpdate(idx, { nameEn: e.target.value })} data-testid={`input-bulk-name-en-${idx}`} />
+            </div>
+            <div>
+              <label className={fieldLabel}>{tx("الوصف بالعربية", "Description in Arabic")}</label>
+              <textarea className="block min-h-[5.5rem] w-full resize-none rounded-md border border-input bg-background p-2.5 text-sm focus:outline-none max-lg:text-base focus:ring-2 focus:ring-ring" dir="rtl"
+                value={product.description} onChange={e => onUpdate(idx, { description: e.target.value })} data-testid={`input-bulk-description-${idx}`} />
+            </div>
+            <div>
+              <label className={fieldLabel}>{tx("الوصف بالإنجليزية", "Description in English")}</label>
+              <textarea className="block min-h-[5.5rem] w-full resize-none rounded-md border border-input bg-background p-2.5 text-sm focus:outline-none max-lg:text-base focus:ring-2 focus:ring-ring" dir="ltr"
+                value={product.descriptionEn || ""} onChange={e => onUpdate(idx, { descriptionEn: e.target.value })} data-testid={`input-bulk-description-en-${idx}`} />
+            </div>
+          </div>
+
+          <div className="space-y-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className={fieldLabel}>{tx("الفئة", "Category")}</label>
+                <span className="relative block">
+                <select className="h-10 w-full appearance-none rounded-md border border-input bg-background pe-9 ps-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                  value={product.categoryId} data-testid={`select-bulk-category-${idx}`}
+                  onChange={e => {
+                    const categoryId = e.target.value;
+                    onUpdate(idx, { categoryId, subcategoryId: "", variants: product.variants.map(v => ({ ...v, sizeRows: getSizesForCategory(categoryId) })) });
+                  }}>
+                  <option value="">{tx("بدون فئة", "None")}</option>
+                  {categories.map((c: any) => <option key={c.id} value={c.id}>{catLabel(c)}</option>)}
+                </select>
+                <ChevronDown className="pointer-events-none absolute end-3 top-3 h-4 w-4 text-muted-foreground" />
                 </span>
+              </div>
+              <div>
+                <label className={fieldLabel}>{tx("تكلفة القطعة (اختياري)", "Cost (optional)")}</label>
+                <span className="flex h-10 items-center gap-1.5 rounded-md border border-input bg-background px-3 focus-within:ring-2 focus-within:ring-ring">
+                  <input type="text" inputMode="decimal" value={product.costPrice || ""} onChange={e => onUpdate(idx, { costPrice: typedAmount(e.target.value) })} dir="ltr"
+                    className="w-0 min-w-0 flex-1 bg-transparent text-end text-sm outline-none" data-testid={`input-bulk-cost-${idx}`} />
+                  <span className="text-sm text-muted-foreground">$</span>
+                </span>
+              </div>
+              <div>
+                <label className={fieldLabel}>{tx("الفئة الفرعية", "Subcategory")}</label>
+                <span className="relative block">
+                <select className="h-10 w-full appearance-none rounded-md border border-input bg-background pe-9 ps-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
+                  value={product.subcategoryId} disabled={!product.categoryId} onChange={e => onUpdate(idx, { subcategoryId: e.target.value })} data-testid={`select-bulk-subcategory-${idx}`}>
+                  <option value="">{tx("بدون فئة فرعية", "None")}</option>
+                  {subcategories.filter((s: any) => String(s.categoryId) === String(product.categoryId)).map((s: any) => <option key={s.id} value={s.id}>{subLabel(s)}</option>)}
+                </select>
+                <ChevronDown className="pointer-events-none absolute end-3 top-3 h-4 w-4 text-muted-foreground" />
+                </span>
+              </div>
+              <div className="space-y-0.5 self-end">
+                <FullCostIls costUsd={product.costPrice} ar={isAr} testId={`text-bulk-full-cost-${idx}`} />
+                <SuggestedPrice costUsd={product.costPrice} ar={isAr} onApply={price => onUpdate(idx, { price })} testId={`button-bulk-suggested-price-${idx}`} />
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {([["isNewArrival", "وصل حديثًا", "New arrival"], ["isFeatured", "مميز", "Featured"], ["isBestSeller", "الأكثر مبيعًا", "Best seller"]] as const).map(([flag, ar, en]) => (
+                <button key={flag} type="button" aria-pressed={Boolean(product[flag])} onClick={() => onUpdate(idx, { [flag]: !product[flag] })}
+                  className={cn("flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors", product[flag] ? "border-foreground bg-foreground text-background" : "border-border bg-background text-muted-foreground hover:border-foreground")} data-testid={`button-bulk-${flag}-${idx}`}>
+                  {product[flag] && <Check className="h-3.5 w-3.5" />}{tx(ar, en)}
+                </button>
               ))}
             </div>
-          ) : (
-            <p className="text-[10px] text-muted-foreground/70 leading-snug">
-              Add gallery photos &amp; a video — saved to the product but skipped by the AI to save tokens.
-            </p>
-          )}
+
+            {/* More photos and a video: they are saved with the product and cost the AI nothing */}
+            <div>
+              <span className={fieldLabel}>{tx("صور إضافية وفيديو", "More photos and a video")}</span>
+              <div className="flex flex-wrap gap-2">
+                {product.videoUrl && (
+                  <span className="relative flex h-14 w-14 items-center justify-center overflow-hidden rounded-lg border border-border bg-black">
+                    <video src={product.videoUrl} className="h-full w-full object-cover" muted playsInline />
+                    <button type="button" title={tx("تشغيل", "Play")} aria-label={tx("تشغيل الفيديو", "Play video")} onClick={() => setVideoPreviewOpen(true)}
+                      className="absolute inset-0 flex items-center justify-center bg-black/10 transition-colors hover:bg-black/30" data-testid={`button-bulk-play-attached-video-${idx}`}>
+                      <Play className="h-4 w-4 fill-white text-white" />
+                    </button>
+                    <button type="button" aria-label={tx("إزالة", "Remove")} onClick={() => onUpdate(idx, { videoUrl: undefined })}
+                      className="absolute right-0 top-0 flex h-5 w-5 items-center justify-center rounded-bl bg-black/70 text-white"><X className="h-3 w-3" /></button>
+                  </span>
+                )}
+                {(product.extraImages || []).map((u, i) => (
+                  <span key={i} className="relative h-14 w-14 overflow-hidden rounded-lg border border-border">
+                    <img src={optimizeCloudinaryUrl(u, 120) || u} alt="" className="h-full w-full object-cover" />
+                    <button type="button" aria-label={tx("إزالة", "Remove")} onClick={() => onUpdate(idx, { extraImages: (product.extraImages || []).filter((_, j) => j !== i) })}
+                      className="absolute right-0 top-0 flex h-5 w-5 items-center justify-center rounded-bl bg-black/70 text-white"><X className="h-3 w-3" /></button>
+                  </span>
+                ))}
+                <button type="button" onClick={() => setMediaOpen(true)} aria-label={tx("إضافة صور أو فيديو", "Add photos or a video")}
+                  className="flex h-14 w-14 items-center justify-center rounded-lg border border-dashed border-foreground/25 text-muted-foreground transition-colors hover:border-foreground hover:text-foreground" data-testid={`button-bulk-media-${idx}`}>
+                  <Plus className="h-5 w-5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              <span className="block text-xs font-semibold text-muted-foreground">{tx("الألوان", "Colours")}</span>
+              {product.variants.map((variant, vIdx) => (
+                <div key={vIdx} className="space-y-3 rounded-xl border border-border p-3">
+                  <div className="flex items-center gap-2">
+                    <input type="color" value={variant.colorCode} onChange={e => updV(vIdx, { colorCode: e.target.value })} aria-label={tx("درجة اللون", "Colour code")}
+                      className="h-10 w-10 shrink-0 cursor-pointer rounded-md border border-border p-0.5" />
+                    <Input className="h-10 min-w-0 flex-1 text-sm" value={variant.name} onChange={e => updV(vIdx, { name: e.target.value })} placeholder={tx("اسم اللون", "Colour name")} data-testid={`input-bulk-color-${idx}-${vIdx}`} />
+                    <Input className="h-10 w-28 shrink-0 font-mono text-xs" dir="ltr" value={variant.colorCode} onChange={e => { if (e.target.value.length <= 7) updV(vIdx, { colorCode: e.target.value }); }} />
+                    <button type="button" onClick={() => removeV(vIdx)} aria-label={tx("حذف اللون", "Remove the colour")} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive" data-testid={`button-bulk-remove-color-${idx}-${vIdx}`}><Trash2 className="h-4 w-4" /></button>
+                  </div>
+                  <ColorFilterChips variant={variant} ar={isAr} testId={`bulk-${idx}-${vIdx}`} onChange={patch => updV(vIdx, patch)} small />
+                </div>
+              ))}
+              <div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="me-1 text-xs text-muted-foreground">{tx("إضافة لون:", "Add a colour:")}</span>
+                  {COLOR_FAMILIES.map(family => (
+                    <button key={family.key} type="button" title={tx(family.nameAr, family.nameEn)} aria-label={tx(family.nameAr, family.nameEn)}
+                      onClick={() => family.members.length === 1 ? addVariantFromPalette(family.members[0]) : setPaletteOpen(paletteOpen === family.key ? null : family.key)}
+                      className={cn("h-8 w-8 rounded-full border-2 transition-transform hover:scale-110", isLight(family.hex) ? "border-gray-300" : "border-transparent", paletteOpen === family.key && "ring-2 ring-foreground ring-offset-2")}
+                      style={{ backgroundColor: family.hex }} />
+                  ))}
+                  <button type="button" onClick={() => onUpdate(idx, { variants: [...product.variants, makeVariant("#000000", product.categoryId, getSizesForCategory(product.categoryId))] })}
+                    aria-label={tx("لون آخر", "Another colour")} className="flex h-8 w-8 items-center justify-center rounded-full border border-dashed border-foreground/30 text-muted-foreground transition-colors hover:border-foreground hover:text-foreground" data-testid={`button-bulk-add-color-${idx}`}><Plus className="h-4 w-4" /></button>
+                </div>
+                {(() => {
+                  const family = COLOR_FAMILIES.find(f => f.key === paletteOpen);
+                  return family && (
+                    <div className="mt-2.5 flex flex-wrap gap-1.5 rounded-xl bg-muted/60 p-2.5">
+                      {family.members.filter(member => !member.aliasOnly).map(member => {
+                        const used = product.variants.some(v => isColorNamed(v.name, member));
+                        return (
+                          <button key={member.nameEn} type="button" disabled={used} onClick={() => addVariantFromPalette(member)}
+                            className="flex h-9 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 text-xs font-medium transition-colors hover:border-foreground disabled:opacity-40">
+                            {dot(member.hex)}{tx(member.nameAr, member.nameEn)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex justify-end lg:col-span-2">
+            <Button type="button" variant={confirmRemove ? "destructive" : "outline"} size="sm" className="h-9 shrink-0 gap-1.5"
+              onClick={() => { if (confirmRemove) return onRemove(idx); setConfirmRemove(true); setTimeout(() => setConfirmRemove(false), 4000); }} data-testid={`button-bulk-remove-${idx}`}>
+              <Trash2 className="h-4 w-4" />{confirmRemove ? tx("اضغط مرة أخرى للحذف", "Press again to remove") : tx("حذف المنتج من القائمة", "Remove from the list")}
+            </Button>
+          </div>
         </div>
-      </div>
+      )}
 
       <MediaPickerDialog
         open={mediaOpen}
@@ -978,309 +1107,9 @@ function ProductCard({
         video={videoPreviewOpen && product.videoUrl ? { url: product.videoUrl } : null}
         onClose={() => setVideoPreviewOpen(false)}
       />
-
-      {/* ── Form body ── */}
-      <div className="p-3 space-y-3 flex-1">
-
-        {/* Section 1: Basic info */}
-        <div className="rounded-md border border-border overflow-hidden">
-          <div className="bg-secondary/50 px-3 py-2 flex items-center gap-2 border-b border-border">
-            <span className="w-5 h-5 rounded-full bg-foreground text-background flex items-center justify-center text-[10px] font-bold shrink-0">1</span>
-            <span className="text-xs font-semibold">Basic Info</span>
-          </div>
-          <div className="p-3 space-y-2.5">
-            {/* Main name — Arabic. The Arabic shop and the admin tools read this one. */}
-            <div>
-              <div className="flex justify-between mb-1">
-                <span className="text-[11px] text-destructive font-medium">Required *</span>
-                <span className="text-[11px] text-muted-foreground">Name (AR)</span>
-              </div>
-              <Input className="h-9 text-sm text-right" dir="rtl" value={product.name}
-                onChange={e => onUpdate(idx,{name:e.target.value, nameAr:e.target.value})} placeholder="اسم المنتج"
-                data-testid={`input-bulk-name-ar-${idx}`} />
-            </div>
-            {/* English name — shown to customers browsing in English */}
-            <div>
-              <div className="flex justify-end mb-1">
-                <span className="text-[11px] text-muted-foreground">Name (EN)</span>
-              </div>
-              <Input className="h-9 text-sm" dir="ltr" value={product.nameEn || ""}
-                onChange={e => onUpdate(idx,{nameEn:e.target.value})} placeholder="English name" data-testid={`input-bulk-name-en-${idx}`} />
-            </div>
-            {/* Description */}
-            <div>
-              <div className="flex justify-end mb-1">
-                <span className="text-[11px] text-muted-foreground">Description</span>
-              </div>
-              <textarea className="w-full text-sm border border-input rounded-md p-2 min-h-[56px] bg-background resize-none focus:outline-none focus:ring-2 focus:ring-ring placeholder:text-muted-foreground/60"
-                value={product.description} onChange={e => onUpdate(idx,{description:e.target.value})} placeholder="Description" />
-            </div>
-            {/* English description */}
-            <div>
-              <div className="flex justify-end mb-1">
-                <span className="text-[11px] text-muted-foreground">Description (EN)</span>
-              </div>
-              <textarea className="w-full text-sm border border-input rounded-md p-2 min-h-[48px] bg-background resize-none focus:outline-none focus:ring-2 focus:ring-ring" dir="ltr"
-                value={product.descriptionEn || ""} onChange={e => onUpdate(idx,{descriptionEn:e.target.value})} placeholder="English description" data-testid={`input-bulk-description-en-${idx}`} />
-            </div>
-            {/* Cost and price */}
-            <div>
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <div className="flex justify-end mb-1">
-                    <span className="text-[11px] text-muted-foreground">($) Cost</span>
-                  </div>
-                  <Input className="h-9 text-sm text-right" type="number" min={0} step="0.01" inputMode="decimal"
-                    value={product.costPrice || ""} onChange={e => onUpdate(idx,{costPrice:e.target.value})}
-                    placeholder="Optional" data-testid={`input-bulk-cost-${idx}`} />
-                </div>
-                <div>
-                  <div className="flex justify-end mb-1">
-                    <span className="text-[11px] text-destructive font-medium">* (₪) Price</span>
-                  </div>
-                  <Input className="h-9 text-sm text-right" type="number" min={0}
-                    value={product.price} onChange={e => onUpdate(idx,{price:e.target.value})} placeholder="0"
-                    data-testid={`input-bulk-price-${idx}`} />
-                </div>
-              </div>
-              <div className="mt-1 flex flex-col items-end gap-0.5">
-                <FullCostIls costUsd={product.costPrice} testId={`text-bulk-full-cost-${idx}`} />
-                <SuggestedPrice costUsd={product.costPrice} onApply={price => onUpdate(idx,{price})}
-                  testId={`button-bulk-suggested-price-${idx}`} />
-              </div>
-            </div>
-            <div className="flex justify-end gap-3">
-              {(["isFeatured","isNewArrival","isBestSeller"] as const).map(flag => (
-                <label key={flag} className="flex items-center gap-1 cursor-pointer">
-                  <input type="checkbox" className="w-3.5 h-3.5 accent-foreground"
-                    checked={Boolean(product[flag])} onChange={e => onUpdate(idx,{[flag]:e.target.checked})} />
-                  <span className="text-[10px]">{flag==="isFeatured"?"Featured":flag==="isNewArrival"?"New":"Best"}</span>
-                </label>
-              ))}
-            </div>
-            {/* Category */}
-            <div>
-              <div className="flex justify-end mb-1"><span className="text-[11px] text-muted-foreground">Category</span></div>
-              <select className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
-                value={product.categoryId} onChange={e => {
-                  const categoryId = e.target.value;
-                  onUpdate(idx, {
-                    categoryId, subcategoryId: "",
-                    variants: product.variants.map(v => ({ ...v, sizeRows: getSizesForCategory(categoryId) })),
-                  });
-                }}>
-                <option value="">None</option>
-                {categories.map((c:any) => <option key={c.id} value={c.id}>{catLabel(c)}</option>)}
-              </select>
-            </div>
-            {/* Subcategory */}
-            <div>
-              <div className="flex justify-end mb-1"><span className="text-[11px] text-muted-foreground">Subcategory</span></div>
-              <select className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
-                value={product.subcategoryId} onChange={e => onUpdate(idx,{subcategoryId:e.target.value})}
-                disabled={!product.categoryId}>
-                <option value="">None</option>
-                {cardSubs.map((s:any) => <option key={s.id} value={s.id}>{subLabel(s)}</option>)}
-              </select>
-            </div>
-          </div>
-        </div>
-
-        {/* Section 2: Colors & Inventory */}
-        <div className="rounded-md border border-border overflow-hidden">
-          <div className="bg-secondary/50 px-3 py-2 flex items-center justify-between border-b border-border">
-            <div className="flex items-center gap-2">
-              <span className="w-5 h-5 rounded-full bg-foreground text-background flex items-center justify-center text-[10px] font-bold shrink-0">2</span>
-              <span className="text-xs font-semibold">Colors &amp; Inventory</span>
-            </div>
-            <Button type="button" variant="outline" size="sm"
-              className="h-7 text-xs border-dashed border-2 hover:border-solid hover:border-primary hover:bg-primary/5 transition-all"
-              onClick={() => onUpdate(idx, { variants: [...product.variants, makeVariant("#000000", product.categoryId, getSizesForCategory(product.categoryId))] })}>
-              <Plus className="w-3 h-3 me-1" /> Add Color
-            </Button>
-          </div>
-
-          <div className="p-3 space-y-3">
-            {/* Color palette quick-pick */}
-            <div>
-              <p className="text-[10px] text-muted-foreground mb-1.5">Quick pick a color:</p>
-              <div className="flex flex-wrap gap-1.5">
-                {COLOR_FAMILIES.map(family => {
-                  const light = isLight(family.hex);
-                  const isExpanded = paletteOpen === family.key;
-                  return (
-                    <button key={family.key} type="button"
-                      onClick={() => {
-                        if (family.members.length === 1) { addVariantFromPalette(family.members[0]); }
-                        else { setPaletteOpen(isExpanded ? null : family.key); }
-                      }}
-                      className={cn("flex flex-col items-center gap-0.5 p-1 rounded-md transition-all",
-                        isExpanded ? "bg-secondary ring-2 ring-primary" : "hover:bg-secondary/50")}
-                      title={tx(`${family.nameAr} — ${family.nameEn}`, family.nameEn)}>
-                      <span className={cn("w-6 h-6 rounded-full border-2 flex-shrink-0",
-                        light ? "border-gray-300" : "border-transparent",
-                        isExpanded && "ring-2 ring-offset-1 ring-primary")}
-                        style={{ backgroundColor: family.hex }} />
-                      <span className="text-[8px] leading-tight text-center max-w-[36px]">{family.nameEn}</span>
-                    </button>
-                  );
-                })}
-              </div>
-              {paletteOpen && (() => {
-                const family = COLOR_FAMILIES.find(f => f.key === paletteOpen);
-                if (!family) return null;
-                return (
-                  <div className="mt-2 border border-border bg-secondary/30 p-2 rounded-md space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <p className="text-[10px] font-semibold">{tx(`${family.nameAr} — ${family.nameEn}`, family.nameEn)}</p>
-                      <button type="button" onClick={() => setPaletteOpen(null)} className="text-muted-foreground hover:text-foreground">
-                        <X className="w-3 h-3" />
-                      </button>
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {family.members.filter(member => !member.aliasOnly).map(member => {
-                        const used = product.variants.some(v => isColorNamed(v.name, member));
-                        const light = isLight(member.hex);
-                        return (
-                          <button key={member.nameEn} type="button" disabled={used}
-                            onClick={() => addVariantFromPalette(member)}
-                            className={cn("flex items-center gap-1.5 px-2 py-1 border text-[10px] rounded-md transition-all",
-                              used ? "opacity-40 cursor-not-allowed border-border bg-muted"
-                                   : "border-border hover:border-foreground hover:shadow-sm cursor-pointer bg-card")}>
-                            <span className={cn("w-4 h-4 rounded-full border shrink-0", light?"border-gray-300":"border-transparent")}
-                              style={{ backgroundColor: member.hex }} />
-                            <span>{tx(member.nameAr, member.nameEn)}</span>
-                            {isAr && <span className="text-muted-foreground">({member.nameEn})</span>}
-                            {used && <Check className="w-2.5 h-2.5 text-muted-foreground ms-0.5" />}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })()}
-            </div>
-
-            {/* Variant list */}
-            {product.variants.length === 0 && (
-              <p className="text-xs text-muted-foreground border border-dashed border-border p-3 text-center rounded-md">
-                No colors yet — click Add Color or pick from palette above.
-              </p>
-            )}
-            <div className="space-y-3">
-              {product.variants.map((variant, vIdx) => (
-                <div key={vIdx} className="border border-border rounded-md overflow-hidden">
-                  {/* Variant header */}
-                  <div className="flex items-center justify-between bg-secondary/40 px-3 py-1.5 border-b border-border">
-                    <div className="flex items-center gap-2">
-                      <span className="w-5 h-5 rounded-full border-2 border-background ring-1 ring-border shrink-0"
-                        style={{ backgroundColor: variant.colorCode }} />
-                      <span className="text-xs font-semibold">{variant.name || `Color ${vIdx+1}`}</span>
-                    </div>
-                    <button type="button" onClick={() => removeV(vIdx)}
-                      className="text-destructive hover:text-destructive/70 transition-colors">
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-
-                  <div className="p-2.5 space-y-2.5">
-                    {/* Color name + picker */}
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
-                        <label className="text-[10px] font-medium block mb-1">Color Name *</label>
-                        <Input className="h-8 text-xs" value={variant.name}
-                          onChange={e => updV(vIdx,{name:e.target.value})} placeholder="e.g. Black" />
-                      </div>
-                      <div>
-                        <label className="text-[10px] font-medium block mb-1">Color Code</label>
-                        <div className="flex gap-1.5 items-center">
-                          <input type="color" value={variant.colorCode}
-                            onChange={e => updV(vIdx,{colorCode:e.target.value})}
-                            className="w-8 h-8 border border-border cursor-pointer rounded-md p-0 shrink-0" />
-                          <Input className="h-8 text-xs font-mono flex-1 min-w-0" value={variant.colorCode}
-                            onChange={e => { if(e.target.value.length <= 7) updV(vIdx,{colorCode:e.target.value}); }} />
-                        </div>
-                      </div>
-                    </div>
-
-                    <ColorFilterChips variant={variant} ar={isAr} testId={`bulk-${idx}-${vIdx}`} onChange={patch => updV(vIdx, patch)} small />
-
-                    {/* Sizes */}
-                    <div>
-                      <label className="text-[10px] font-medium block mb-1">Sizes &amp; Qty</label>
-
-                      {/* Quick-add chips */}
-                      {(() => {
-                        const existing = new Set(variant.sizeRows.map(r => r.size));
-                        const available = quickSizes.filter(s => !existing.has(s));
-                        if (!available.length) return null;
-                        return (
-                          <div className="flex flex-wrap gap-1 p-1.5 bg-muted/40 border border-dashed border-border rounded-md mb-1.5">
-                            <span className="text-[9px] font-semibold uppercase text-muted-foreground self-center me-0.5">Quick:</span>
-                            {available.map(s => (
-                              <button key={s} type="button" onClick={() => addSize(vIdx, s)}
-                                className="px-2 py-0.5 text-[10px] border border-primary/40 text-primary bg-background hover:bg-primary hover:text-primary-foreground hover:border-primary rounded transition-colors">
-                                +{s}
-                              </button>
-                            ))}
-                            {available.length > 1 && (
-                              <button type="button"
-                                onClick={() => onUpdate(idx, { variants: product.variants.map((v,i) =>
-                                  i !== vIdx ? v : { ...v, sizeRows: [...v.sizeRows, ...available.map(s=>({size:s,qty:1}))] }
-                                )})}
-                                className="px-2 py-0.5 text-[10px] bg-primary text-primary-foreground font-semibold rounded">
-                                +All
-                              </button>
-                            )}
-                          </div>
-                        );
-                      })()}
-
-                      {/* Size rows */}
-                      {variant.sizeRows.length > 0 && (
-                        <div className="border border-border rounded-md overflow-hidden mb-1.5">
-                          <div className="grid grid-cols-[1fr_80px_28px] bg-secondary/50 px-2 py-1 text-[10px] font-semibold uppercase tracking-wider border-b border-border">
-                            <span>Size</span><span>Qty</span><span />
-                          </div>
-                          {variant.sizeRows.map((row, sIdx) => (
-                            <div key={sIdx} className="grid grid-cols-[1fr_80px_28px] items-center px-2 py-1 border-t border-border first:border-t-0">
-                              <span className="text-xs font-medium">{row.size}</span>
-                              <input type="number" min={0} value={row.qty}
-                                onChange={e => updateSizeQty(vIdx, sIdx, parseInt(e.target.value)||0)}
-                                className="h-7 w-full border border-input rounded-md px-2 text-xs text-right bg-background focus:outline-none focus:ring-1 focus:ring-ring" />
-                              <button type="button" onClick={() => removeSize(vIdx, sIdx)}
-                                className="flex items-center justify-center w-6 h-6 rounded text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors ms-0.5">
-                                <X className="w-3 h-3" />
-                              </button>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-
-                      {/* Custom size input */}
-                      <div className="flex gap-1.5">
-                        <Input className="h-7 text-xs flex-1" placeholder="Custom size (e.g. 38 or XXL)"
-                          value={variant.newSizeName}
-                          onChange={e => updV(vIdx,{newSizeName:e.target.value})}
-                          onKeyDown={e => { if(e.key==="Enter"){ e.preventDefault(); addSize(vIdx,variant.newSizeName); }}} />
-                        <Button type="button" size="sm" variant="outline"
-                          className="h-7 text-xs px-3"
-                          onClick={() => addSize(vIdx, variant.newSizeName)}
-                          disabled={!variant.newSizeName.trim()}>
-                          Add
-                        </Button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
+    </article>
   );
-}
+});
 
 /* ══════════════════════════════════════════════════════════════ */
 export function BulkUploadTab() {
@@ -1881,23 +1710,23 @@ export function BulkUploadTab() {
   const applyGlobalPrice = () => {
     const price = globalPrice.trim();
     if (!price) {
-      toast({ title: "Enter a price first", variant: "destructive" });
+      toast({ title: tx("أدخل السعر أولاً", "Enter a price first"), variant: "destructive" });
       return;
     }
     setGeneratedProducts(prev => prev.map(p => ({ ...p, price })));
-    toast({ title: `Price set to ${price} for all products` });
+    toast({ title: tx(`تم تطبيق السعر ₪${price} على جميع المنتجات`, `Price ₪${price} set for all products`), duration: 2500 });
   };
 
   /** One delivery usually has one cost: put it on every product, with the price the formula suggests. */
   const applyGlobalCost = () => {
     const cost = parseCostUsd(globalCost);
     if (cost === null) {
-      toast({ title: "Enter a cost first", variant: "destructive" });
+      toast({ title: tx("أدخل التكلفة أولاً", "Enter a cost first"), variant: "destructive" });
       return;
     }
     const price = String(suggestedPriceIls(cost));
     setGeneratedProducts(prev => prev.map(p => ({ ...p, costPrice: String(cost), price })));
-    toast({ title: `Cost $${cost} and price ₪${price} set for all products` });
+    toast({ title: tx(`تم تطبيق التكلفة $${cost} والسعر ₪${price} على جميع المنتجات`, `Cost $${cost} and price ₪${price} set for all products`), duration: 2500 });
   };
 
   const handlePublish = async () => {
@@ -1907,9 +1736,9 @@ export function BulkUploadTab() {
       ? generatedProducts.map(p => (p.categoryId ? p : withCategory(p, globalCategory, globalSubcategory, true)))
       : generatedProducts;
     if (ready !== generatedProducts) setGeneratedProducts(ready);
-    const toPublish = ready.filter(p => p.name && p.price);
+    const toPublish = ready.filter(isReady);
     if (!toPublish.length) {
-      toast({ title: "Nothing to publish", description: "Fill in name & price for each product.", variant: "destructive" }); return;
+      toast({ title: tx("لا يوجد ما يُنشر", "Nothing to publish"), description: tx("أدخل اسم كل منتج وسعره أولاً.", "Fill in a name and a price first."), variant: "destructive" }); return;
     }
     setPublishing(true);
     try {
@@ -2017,9 +1846,9 @@ export function BulkUploadTab() {
       const failedIndexes = new Set(result.errors.map((e: any) => Number(e?.index)));
       const published = new Set(toPublish.filter((_, index) => !failedIndexes.has(index)).map(p => p.imageUrl));
       setGeneratedProducts(prev => prev.filter(p => !published.has(p.imageUrl)));
-      toast({ title: `${result.created} products published!`, description: result.errors.length ? `${result.errors.length} failed` : "All added successfully." });
+      toast({ title: tx(`تم نشر ${productCount(result.created, true)}`, `${result.created} products published`), description: result.errors.length ? tx(`لم يُنشر ${productCount(result.errors.length)}، وبقي في القائمة.`, `${result.errors.length} failed and stay in the list.`) : undefined });
     } catch (err: any) {
-      toast({ title: "Publish failed", description: err.message, variant: "destructive" });
+      toast({ title: tx("تعذّر النشر", "Publish failed"), description: err.message, variant: "destructive" });
     } finally { setPublishing(false); }
   };
 
@@ -2057,12 +1886,31 @@ export function BulkUploadTab() {
     }
   };
 
-  const updateProduct = (idx: number, patch: Partial<GeneratedProduct>) =>
-    setGeneratedProducts(prev => prev.map((p,i) => i===idx ? {...p,...patch} : p));
-  const removeProduct = (idx: number) =>
-    setGeneratedProducts(prev => prev.filter((_,i) => i!==idx));
+  // The same functions from one drawing to the next, so typing in one row does not draw the others again.
+  const updateProduct = useCallback((idx: number, patch: Partial<GeneratedProduct>) =>
+    setGeneratedProducts(prev => prev.map((p,i) => i===idx ? {...p,...patch} : p)), [setGeneratedProducts]);
+  const removeProduct = useCallback((idx: number) =>
+    setGeneratedProducts(prev => prev.filter((_,i) => i!==idx)), [setGeneratedProducts]);
+  const latestSizes = useRef(getSizesForCategory);
+  latestSizes.current = getSizesForCategory;
+  const sizesForCategory = useCallback((catId: string | number) => latestSizes.current(catId), []);
+  const [photoShown, setPhotoShown] = useState<number | null>(null);
 
-  const readyCount = generatedProducts.filter(p => p.name && p.price).length;
+  /** The sizes and quantities set once for every product: the chosen category's own, or none until there is one. */
+  const [looseSizes, setLooseSizes] = useState<SizeRow[]>([]);
+  const allSizes = globalCategory ? getSizesForCategory(globalCategory) : looseSizes;
+  const setAllSizes = (rows: SizeRow[]) => (globalCategory ? updateCurrentSizeRows(rows) : setLooseSizes(rows));
+  const applySizesToAll = () => {
+    setGeneratedProducts(prev => prev.map(p => ({
+      ...p,
+      variants: (p.variants.length ? p.variants : [{ ...makeVariant("#000000", p.categoryId, allSizes), mainImage: p.imageUrl }]).map(v => ({ ...v, sizeRows: copySizeRows(allSizes) })),
+    })));
+    toast({ title: tx("تم تطبيق المقاسات والكميات على جميع المنتجات", "The sizes and quantities are on every product"), duration: 2500 });
+  };
+  const productCount = (n: number, after = false) =>
+    tx(n > 10 || n === 0 ? `${n} ${n ? "منتجًا" : "منتج"}` : counted(n, "منتج واحد", after ? "منتجين" : "منتجان", "منتجات"), `${n} ${n === 1 ? "product" : "products"}`);
+
+  const readyCount = generatedProducts.filter(isReady).length;
 
   /* ── Render ── */
   return (
@@ -2074,7 +1922,7 @@ export function BulkUploadTab() {
             <CloudUpload className="w-5 h-5 text-white" />
           </div>
           <div>
-            <h2 className="font-semibold text-base">Bulk Upload from R2</h2>
+            <h2 className="font-semibold text-base">{tx("إضافة منتجات كثيرة مرة واحدة", "Add many products at once")}</h2>
             <p className="text-xs text-muted-foreground">
               {tx("يُحفظ كل شيء هنا تلقائياً: يمكنك مغادرة الصفحة أو المتصفح والعودة إلى الخطوة نفسها.",
                 "Everything here is saved as you go: you can leave the page or the browser and come back to the same step.")}
@@ -2099,7 +1947,7 @@ export function BulkUploadTab() {
         )}
       </div>
 
-      <R2MediaUploader />
+      {step < 4 && <R2MediaUploader />}
 
       {/* Steps */}
       <div className="flex items-center gap-1">
@@ -2116,7 +1964,7 @@ export function BulkUploadTab() {
                   isActive && "bg-primary-foreground/20", isDone && "bg-primary/15")}>
                   {isDone ? <Check className="w-3 h-3" /> : <s.icon className="w-3 h-3" />}
                 </div>
-                <span className="hidden sm:inline truncate">{s.label}</span>
+                <span className="hidden sm:inline truncate">{tx(s.labelAr, s.label)}</span>
               </button>
               {i < STEPS.length-1 && <div className={cn("h-px flex-1 mx-1", step > s.id ? "bg-primary/40" : "bg-border")} />}
             </div>
@@ -2626,39 +2474,73 @@ export function BulkUploadTab() {
                 : "bg-emerald-50 border-emerald-200 text-emerald-800 dark:bg-emerald-950/20 dark:border-emerald-800/40 dark:text-emerald-300")}>
               <Check className="w-5 h-5 shrink-0" />
               <div>
-                <p className="font-semibold">{publishResults.created} products published!</p>
-                {publishResults.errors?.length > 0 && <p className="text-sm">{publishResults.errors.length} failed.</p>}
+                <p className="font-semibold">{tx(`تم نشر ${productCount(publishResults.created, true)}`, `${publishResults.created} products published`)}</p>
+                {publishResults.errors?.length > 0 && <p className="text-sm">{tx(`لم يُنشر: ${publishResults.errors.length}`, `${publishResults.errors.length} failed`)}</p>}
               </div>
-              <Button variant="ghost" size="sm" className="ms-auto" onClick={() => r2BulkDraft.clear()}>Start Over</Button>
+              <Button variant="ghost" size="sm" className="ms-auto" onClick={() => r2BulkDraft.clear()}>{tx("البدء من جديد", "Start over")}</Button>
             </div>
           )}
 
-          {/* Apply category to all: choosing here applies to every product at once */}
-          <div className="bg-card border border-border rounded-xl p-4 flex flex-col sm:flex-row gap-3 items-end">
-            <div className="flex-1 grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label className="text-xs">Apply Category to All</Label>
-                <select className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
-                  value={globalCategory} onChange={e => changeGlobalCategoryForAll(e.target.value)}
-                  data-testid="select-bulk-category-all">
-                  <option value="">None</option>
-                  {(categories as any[]).map(c => <option key={c.id} value={c.id}>{catLabel(c)}</option>)}
-                </select>
+          {/* What most of them share, set once: each part goes to every product */}
+          {generatedProducts.length > 0 && (
+            <section className="space-y-4 rounded-2xl border border-border bg-card p-4" data-testid="bulk-for-all">
+              <h3 className="font-sans text-sm font-bold">{tx("لكل المنتجات", "For every product")}</h3>
+              <div className="grid grid-cols-2 gap-x-3 gap-y-4 lg:grid-cols-4 lg:gap-x-5">
+                <div>
+                  <label className={fieldLabel}>{tx("الفئة", "Category")}</label>
+                  <span className="relative block">
+                  <select className={cn("h-11 w-full appearance-none rounded-xl border bg-background pe-9 ps-3 text-sm focus:border-foreground focus:outline-none", !globalCategory && generatedProducts.some(p => !p.categoryId) ? "border-amber-400" : "border-border")}
+                    value={globalCategory} onChange={e => changeGlobalCategoryForAll(e.target.value)}
+                    data-testid="select-bulk-category-all">
+                    <option value="">{tx("اختر الفئة", "Choose a category")}</option>
+                    {(categories as any[]).map(c => <option key={c.id} value={c.id}>{catLabel(c)}</option>)}
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute end-3 top-3.5 h-4 w-4 text-muted-foreground" />
+                  </span>
+                </div>
+                <div>
+                  <label className={fieldLabel}>{tx("الفئة الفرعية", "Subcategory")}</label>
+                  <span className="relative block">
+                  <select className="h-11 w-full appearance-none rounded-xl border border-border bg-background pe-9 ps-3 text-sm focus:border-foreground focus:outline-none disabled:opacity-50"
+                    value={globalSubcategory} onChange={e => changeGlobalSubcategoryForAll(e.target.value)} disabled={!globalCategory}
+                    data-testid="select-bulk-subcategory-all">
+                    <option value="">{tx("بدون فئة فرعية", "None")}</option>
+                    {filteredSubs.map((s: any) => <option key={s.id} value={s.id}>{subLabel(s)}</option>)}
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute end-3 top-3.5 h-4 w-4 text-muted-foreground" />
+                  </span>
+                </div>
+                {([
+                  { key: "cost", sign: "$", label: tx("التكلفة (اختياري)", "Cost (optional)"), value: globalCost, set: setGlobalCost, apply: applyGlobalCost },
+                  { key: "price", sign: "₪", label: tx("السعر", "Price"), value: globalPrice, set: setGlobalPrice, apply: applyGlobalPrice },
+                ]).map(field => (
+                  <div key={field.key}>
+                    <label className={fieldLabel}>{field.label}</label>
+                    <span className="flex h-11 items-center gap-1.5 rounded-xl border border-border bg-background pe-1 ps-3 transition-colors focus-within:border-foreground">
+                      <input type="text" inputMode="decimal" dir="ltr" value={field.value} placeholder="0" onChange={e => field.set(typedAmount(e.target.value))}
+                        onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); field.apply(); } }}
+                        className="w-0 min-w-0 flex-1 bg-transparent text-end text-base font-bold tabular-nums outline-none placeholder:text-muted-foreground/40" data-testid={`input-bulk-${field.key}-all`} />
+                      <span className="text-sm font-semibold text-muted-foreground">{field.sign}</span>
+                      <button type="button" disabled={!field.value.trim()} onClick={field.apply} className="ms-1 h-9 shrink-0 rounded-lg bg-foreground px-3 text-xs max-sm:px-2.5 font-bold text-background transition-opacity disabled:opacity-25" data-testid={`button-bulk-apply-${field.key}-all`}><span className="sm:hidden">{tx("تطبيق", "Apply")}</span><span className="max-sm:hidden">{tx("تطبيق على الكل", "Apply to all")}</span></button>
+                    </span>
+                    {field.key === "cost" && parseCostUsd(globalCost) !== null && (
+                      <p className="mt-1.5 text-xs text-muted-foreground" data-testid="text-bulk-cost-all-suggestion">
+                        {tx("السعر المقترح:", "Suggested price:")} <span className="font-bold text-foreground" dir="ltr">₪{suggestedPriceIls(parseCostUsd(globalCost)!)}</span>
+                      </p>
+                    )}
+                  </div>
+                ))}
               </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs">Apply Subcategory to All</Label>
-                <select className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm disabled:opacity-50"
-                  value={globalSubcategory} onChange={e => changeGlobalSubcategoryForAll(e.target.value)} disabled={!globalCategory}
-                  data-testid="select-bulk-subcategory-all">
-                  <option value="">None</option>
-                  {filteredSubs.map((s:any) => <option key={s.id} value={s.id}>{subLabel(s)}</option>)}
-                </select>
+              <div>
+                <span className={fieldLabel}>{tx("المقاسات والكميات", "Sizes and quantities")}</span>
+                <div data-row className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+                  <SizeStrip rows={allSizes} testId="bulk-all" onChange={setAllSizes}
+                    offered={globalCategory ? getQuickSizes(globalCategory) : [...SHOES_SIZES, ...CLOTHES_SIZES]} />
+                  <button type="button" onClick={applySizesToAll} disabled={!allSizes.length} className="h-10 shrink-0 rounded-xl bg-foreground px-4 text-xs font-bold text-background transition-opacity disabled:opacity-25 max-lg:h-11" data-testid="button-bulk-apply-sizes-all">{tx("تطبيق على الكل", "Apply to all")}</button>
+                </div>
               </div>
-            </div>
-            <Button variant="outline" size="sm" className="gap-1.5 shrink-0" onClick={applyGlobalCategory}>
-              <FolderOpen className="w-3.5 h-3.5" /> Apply to All
-            </Button>
-          </div>
+            </section>
+          )}
           {(() => {
             // Products without a category never show in a shop section, so this is said before publishing.
             const missing = globalCategory ? 0 : generatedProducts.filter(p => !p.categoryId).length;
@@ -2669,93 +2551,52 @@ export function BulkUploadTab() {
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>
                   {tx(
-                    `${missing} منتج بدون فئة، ولن يظهر في أي قسم من أقسام المتجر. اختر الفئة من «Apply Category to All» أعلاه، أو من بطاقة المنتج.`,
-                    `${missing} product(s) have no category, so they won't show in any shop section. Choose one in "Apply Category to All" above, or on the product's card.`,
+                    `${missing} منتج بدون فئة، ولن يظهر في أي قسم من أقسام المتجر. اختر الفئة لكل المنتجات أعلاه، أو من تفاصيل المنتج.`,
+                    `${missing} product(s) have no category, so they won't show in any shop section. Choose one for all above, or in the product's details.`,
                   )}
                 </span>
               </div>
             );
           })()}
-          {globalCategory && (
-            <CategorySizeEditor
-              categoryId={globalCategory}
-              rows={getSizesForCategory(globalCategory)}
-              onChange={updateCurrentSizeRows}
-              onReset={resetCurrentSizeRows}
-            />
-          )}
 
-          {/* Set one cost for all products (optional): also fills the price the formula suggests */}
-          <div className="bg-card border border-border rounded-xl p-4 flex flex-col sm:flex-row gap-3 items-end">
-            <div className="flex-1 space-y-1.5">
-              <Label className="text-xs">Set Cost for All in $ (optional)</Label>
-              <Input type="number" min={0} step="0.01" inputMode="decimal"
-                value={globalCost} onChange={e => setGlobalCost(e.target.value)}
-                placeholder="e.g. 20" className="h-9 text-sm" data-testid="input-bulk-cost-all" />
-              {parseCostUsd(globalCost) !== null && (
-                <p className="text-xs text-muted-foreground" data-testid="text-bulk-cost-all-suggestion">
-                  Suggested price:{" "}
-                  <span className="font-semibold text-primary" dir="ltr">₪{suggestedPriceIls(parseCostUsd(globalCost)!)}</span>
-                  {" "}(formula <span dir="ltr">₪{formulaPriceIls(parseCostUsd(globalCost)!)}</span>)
-                </p>
-              )}
-            </div>
-            <Button variant="outline" size="sm" className="gap-1.5 shrink-0" onClick={applyGlobalCost}
-              data-testid="button-bulk-apply-cost-all">
-              <Hash className="w-3.5 h-3.5" /> Apply Cost + Suggested Price to All
-            </Button>
-          </div>
-
-          {/* Set one price for all products (optional) */}
-          <div className="bg-card border border-border rounded-xl p-4 flex flex-col sm:flex-row gap-3 items-end">
-            <div className="flex-1 space-y-1.5">
-              <Label className="text-xs">Set Price for All (optional)</Label>
-              <Input type="number" min={0} step="0.01" inputMode="decimal"
-                value={globalPrice} onChange={e => setGlobalPrice(e.target.value)}
-                placeholder="e.g. 120" className="h-9 text-sm" />
-            </div>
-            <Button variant="outline" size="sm" className="gap-1.5 shrink-0" onClick={applyGlobalPrice}>
-              <Hash className="w-3.5 h-3.5" /> Apply Price to All
-            </Button>
-          </div>
-
-          {/* Publish bar */}
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-            <div>
-              <p className="font-semibold text-sm">{generatedProducts.length} products to review</p>
-              <p className="text-xs text-muted-foreground">
-                <span className="text-emerald-600 font-medium">{readyCount} ready</span>
-                {generatedProducts.length - readyCount > 0 &&
-                  <span className="text-amber-500"> · {generatedProducts.length - readyCount} need name/price</span>}
-              </p>
-            </div>
-            <div className="flex gap-2">
-              <Button variant="outline" size="sm" onClick={() => setStep(2)}>
-                <ChevronLeft className="w-4 h-4 me-1" /> Back
-              </Button>
-              <Button onClick={handlePublish} disabled={publishing || readyCount===0}
-                className="gap-2 bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-700 hover:to-emerald-600 shadow text-white">
-                {publishing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
-                Publish {readyCount} Products
-              </Button>
-            </div>
-          </div>
-
-          {/* Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+          {/* The products, one under the other */}
+          <div className="space-y-2.5">
             {generatedProducts.map((product, idx) => (
-              <ProductCard key={idx} product={product} idx={idx}
+              <ProductRow key={product.imageUrl} product={product} idx={idx}
                 categories={categories as any[]} subcategories={subcategories as any[]}
-                onUpdate={updateProduct} onRemove={removeProduct}
-                getSizesForCategory={getSizesForCategory}
+                onUpdate={updateProduct} onRemove={removeProduct} onPhoto={setPhotoShown}
+                getSizesForCategory={sizesForCategory}
                 usedImageUrls={usedImageUrls} usedVideoUrls={usedVideoUrls} />
             ))}
-            <button onClick={() => setStep(2)}
-              className="border-2 border-dashed border-border rounded-xl flex flex-col items-center justify-center gap-2 text-muted-foreground hover:border-primary/50 hover:text-primary transition-colors min-h-[200px]">
-              <Plus className="w-6 h-6" />
-              <span className="text-xs">Add more</span>
+            <button type="button" onClick={() => setStep(2)}
+              className="flex h-14 w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-foreground/25 text-sm font-semibold text-muted-foreground transition-colors hover:border-foreground hover:text-foreground" data-testid="button-bulk-add-more">
+              <Plus className="h-4 w-4" />{tx("إضافة صور أخرى", "Add more photos")}
             </button>
           </div>
+          {photoShown !== null && generatedProducts[photoShown] && (
+            <Lightbox images={generatedProducts.map(p => ({ publicId: p.imageUrl, url: optimizeCloudinaryUrl(p.imageUrl, 200) || p.imageUrl, fullUrl: optimizeCloudinaryUrl(p.imageUrl, 1200) || p.imageUrl }))}
+              index={photoShown} setIndex={setPhotoShown} onClose={() => setPhotoShown(null)} />
+          )}
+
+          {/* Always in sight: how many are ready, and publishing them */}
+          {generatedProducts.length > 0 && (
+            <div className="sticky bottom-3 z-30 flex items-center gap-2.5 rounded-2xl border border-border bg-background/95 p-2.5 ps-4 shadow-[0_12px_40px_-12px_rgba(0,0,0,0.35)] backdrop-blur" data-sticky-bar data-testid="bulk-publish-bar">
+              <p className="min-w-0 flex-1 text-sm font-bold leading-snug">
+                {productCount(generatedProducts.length)}
+                {generatedProducts.length > readyCount && (
+                  <button type="button" onClick={() => document.querySelector("[data-missing]")?.scrollIntoView({ behavior: "smooth", block: "center" })}
+                    className="ms-2 font-semibold text-amber-600 underline-offset-4 hover:underline" data-testid="button-bulk-missing">
+                    {tx(`${generatedProducts.length - readyCount} بدون اسم أو سعر`, `${generatedProducts.length - readyCount} without a name or price`)}
+                  </button>
+                )}
+              </p>
+              <Button variant="outline" onClick={() => setStep(2)} className="h-11 shrink-0 rounded-xl max-sm:hidden" data-testid="button-bulk-back">{tx("رجوع", "Back")}</Button>
+              <Button onClick={handlePublish} disabled={publishing || readyCount === 0} className="h-11 shrink-0 gap-2 rounded-xl px-5 text-sm font-bold" data-testid="button-bulk-publish">
+                {publishing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+                {tx(`نشر ${productCount(readyCount, true)}`, `Publish ${productCount(readyCount)}`)}
+              </Button>
+            </div>
+          )}
         </div>
       )}
     </div>

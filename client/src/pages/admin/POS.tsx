@@ -2932,6 +2932,8 @@ export default function POS() {
      shrink it back down with the button whenever they want; that choice
      is remembered across visits. */
   const [posFullscreen, setPosFullscreen] = useState(() => {
+    // On a phone the till always fills the screen; the admin's menu slides in over it.
+    if (mobileOS && window.matchMedia("(max-width: 767px)").matches) return true;
     try {
       const stored = localStorage.getItem("pos_fullscreen");
       return stored === null ? true : stored === "1";
@@ -2939,6 +2941,8 @@ export default function POS() {
       return true;
     }
   });
+
+  const [adminMenu, setAdminMenu] = useState(false);
 
   const toggleFullscreen = useCallback(() => {
     setPosFullscreen((prev) => {
@@ -2984,7 +2988,7 @@ export default function POS() {
   // (or the browser UI) without using our button.
   useEffect(() => {
     const onFsChange = () => {
-      if (!document.fullscreenElement && posFullscreen) {
+      if (!document.fullscreenElement && posFullscreen && !mobileOS) {
         setPosFullscreen(false);
         try {
           localStorage.setItem("pos_fullscreen", "0");
@@ -4788,7 +4792,7 @@ ${noteHtml}
   /* The buttons of a phone's sheet (from tablets up they are in a row over the till). */
   const plainTool = "border-border bg-card text-foreground";
   const phoneTools = [
-    { label: posFullscreen ? (ar ? "قائمة الإدارة" : "Admin menu") : ar ? "ملء الشاشة" : "Fullscreen", icon: posFullscreen ? Menu : Maximize2, onClick: toggleFullscreen, look: plainTool, stays: false, testId: "button-phone-menu" },
+    { label: posFullscreen ? (ar ? "قائمة الإدارة" : "Admin menu") : ar ? "ملء الشاشة" : "Fullscreen", icon: posFullscreen ? Menu : Maximize2, onClick: posFullscreen ? () => setAdminMenu(true) : toggleFullscreen, look: plainTool, stays: false, testId: "button-phone-menu" },
     ...(!isEmployee
       ? [{ label: ar ? "مرتجعات" : "Returns", icon: Undo2, onClick: () => setReturnMode(true), look: "border-orange-200 bg-orange-50 text-orange-700 dark:border-orange-800 dark:bg-orange-950/20", stays: false, testId: "button-return-mode-phone" }]
       : []),
@@ -4799,7 +4803,7 @@ ${noteHtml}
   ];
 
   return (
-    <AdminLayout fullscreen={posFullscreen}>
+    <AdminLayout fullscreen={posFullscreen} menuOpen={adminMenu} onMenuClose={() => setAdminMenu(false)}>
       {customerScreenBlocked && !isEmployee && (
         <div
           role="button"
