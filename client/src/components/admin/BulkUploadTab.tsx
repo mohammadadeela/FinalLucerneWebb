@@ -52,7 +52,7 @@ import { cn, optimizeCloudinaryUrl } from "@/lib/utils";
 import { R2MediaUploader } from "@/components/admin/R2MediaUploader";
 import { useDraftState } from "@/lib/adminDraft";
 import { r2BulkDraft } from "@/lib/r2BulkDraft";
-import { FullCostIls, SuggestedPrice } from "@/components/admin/SuggestedPrice";
+import { FullCostIls } from "@/components/admin/SuggestedPrice";
 import { VideoPreviewDialog } from "@/components/admin/R2VideoPicker";
 import { parseCostUsd, suggestedPriceIls } from "@shared/pricing";
 import { normalizeAiNames } from "@shared/productNames";
@@ -881,12 +881,29 @@ const ProductRow = memo(function ProductRow({
     ] });
     setPaletteOpen(null);
   };
+  const cost = parseCostUsd(product.costPrice), suggested = cost === null ? null : suggestedPriceIls(cost);
+  /** Its name stands over it on a wide screen, and in it where there is less room. */
+  const moneyField = (label: string, sign: string, value: string, set: (typed: string) => void, testId: string, missing = false) => (
+    <label className="block min-w-0 flex-1 2xl:w-[6.75rem] 2xl:flex-none">
+      <span className="mb-1 hidden text-[13px] font-bold leading-none 2xl:block">{label}</span>
+      <span className={cn("flex h-11 items-center gap-1.5 rounded-xl border bg-background px-2.5 transition-colors focus-within:border-foreground lg:h-9 2xl:h-10 2xl:px-3", missing ? "border-amber-400 bg-amber-50 dark:bg-amber-950/20" : "border-border")}>
+        <span className="text-xs font-semibold text-muted-foreground 2xl:hidden">{label}</span>
+        <input type="text" inputMode="decimal" data-cell value={value} placeholder="0"
+          onFocus={e => e.currentTarget.select()} onKeyDown={toNextCell}
+          onChange={e => set(typedAmount(e.target.value))}
+          aria-label={label}
+          className="w-0 min-w-0 flex-1 bg-transparent text-end text-base font-bold tabular-nums outline-none placeholder:text-muted-foreground/40 2xl:text-lg" dir="ltr"
+          data-testid={testId} />
+        <span className="text-sm font-semibold text-muted-foreground">{sign}</span>
+      </span>
+    </label>
+  );
   const dot = (code: string) => <span className={cn("h-3.5 w-3.5 shrink-0 rounded-full border", isLight(code) ? "border-gray-300" : "border-transparent")} style={{ backgroundColor: code }} />;
 
   return (
-    <article className={cn("scroll-mt-24 rounded-2xl border bg-card", noName || noPrice ? "border-amber-400" : "border-border")}
+    <article className={cn("scroll-mt-24 rounded-2xl border bg-card", noName ? "border-amber-400" : "border-border")}
       data-row data-testid={`bulk-row-${idx}`} data-missing={noName || noPrice || undefined}>
-      <div className="grid grid-cols-[4.5rem_minmax(0,1fr)_6rem] items-center gap-x-3 gap-y-3 p-3 sm:grid-cols-[4.5rem_minmax(0,1fr)_8.5rem] lg:grid-cols-[4.5rem_10rem_minmax(0,1fr)_7rem] lg:gap-x-4 2xl:grid-cols-[4.5rem_13rem_minmax(0,1fr)_8rem] 2xl:gap-x-5">
+      <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] items-center gap-3 p-3 lg:grid-cols-[4.5rem_9rem_minmax(0,1fr)_8rem] lg:gap-x-4 2xl:grid-cols-[4.5rem_12rem_minmax(0,1fr)_auto] 2xl:gap-x-5">
         <button type="button" tabIndex={-1} onClick={() => onPhoto(idx)} className="h-[4.5rem] w-[4.5rem] overflow-hidden rounded-xl bg-muted" aria-label={tx("تكبير الصورة", "Enlarge the photo")} data-testid={`button-bulk-photo-${idx}`}>
           <img src={optimizeCloudinaryUrl(product.imageUrl, 200) || product.imageUrl} alt="" className="h-full w-full object-cover transition-transform duration-200 hover:scale-105" loading="lazy" />
         </button>
@@ -904,11 +921,11 @@ const ProductRow = memo(function ProductRow({
           </span>
         </button>
 
-        <div className="space-y-3 max-lg:order-2 max-lg:col-span-3">
+        <div className="space-y-3 max-lg:order-2 max-lg:col-span-2">
           {product.variants.map((variant, vIdx) => (
-            <div key={vIdx} className={cn(product.variants.length > 1 && "flex flex-col gap-2 lg:flex-row lg:items-center 2xl:gap-3")}>
+            <div key={vIdx} className={cn(product.variants.length > 1 && "flex flex-col gap-2 lg:flex-row lg:items-center")}>
               {product.variants.length > 1 && (
-                <span className="flex shrink-0 items-center gap-2 text-xs font-semibold lg:w-20 2xl:w-24">
+                <span className="flex shrink-0 items-center gap-2 text-xs font-semibold lg:w-20">
                   {variant.mainImage && <img src={optimizeCloudinaryUrl(variant.mainImage, 100) || variant.mainImage} alt="" className="h-9 w-9 shrink-0 rounded-lg object-cover" loading="lazy" />}
                   <span className="line-clamp-2 min-w-0 leading-tight">{variant.name}</span>
                 </span>
@@ -920,18 +937,17 @@ const ProductRow = memo(function ProductRow({
           ))}
         </div>
 
-        <label className="block max-lg:order-1">
-          <span className="mb-1 block text-[13px] font-bold leading-none">{tx("السعر", "Price")}</span>
-          <span className={cn("flex h-10 items-center gap-1.5 rounded-xl border bg-background px-3 max-sm:px-2.5 transition-colors focus-within:border-foreground max-lg:h-11", noPrice ? "border-amber-400 bg-amber-50 dark:bg-amber-950/20" : "border-border")}>
-            <input type="text" inputMode="decimal" data-cell value={product.price} placeholder="0"
-              onFocus={e => e.currentTarget.select()} onKeyDown={toNextCell}
-              onChange={e => onUpdate(idx, { price: typedAmount(e.target.value) })}
-              aria-label={tx("السعر", "Price")}
-              className="w-0 min-w-0 flex-1 bg-transparent text-end text-lg font-bold tabular-nums outline-none placeholder:text-muted-foreground/40" dir="ltr"
-              data-testid={`input-bulk-price-${idx}`} />
-            <span className="text-sm font-semibold text-muted-foreground">₪</span>
-          </span>
-        </label>
+        <div className="max-lg:order-1 max-lg:col-span-2">
+          <div className="flex gap-2 lg:flex-col lg:gap-1.5 2xl:flex-row 2xl:gap-3">
+            {moneyField(tx("التكلفة", "Cost"), "$", product.costPrice || "", costPrice => onUpdate(idx, { costPrice }), `input-bulk-cost-${idx}`)}
+            {moneyField(tx("السعر", "Price"), "₪", product.price, price => onUpdate(idx, { price }), `input-bulk-price-${idx}`, noPrice)}
+          </div>
+          {suggested !== null && Number(product.price) !== suggested && (
+            <button type="button" tabIndex={-1} onClick={() => onUpdate(idx, { price: String(suggested) })} className="mt-1.5 block w-full text-end text-xs text-muted-foreground transition-colors hover:text-foreground" data-testid={`button-bulk-suggested-price-${idx}`}>
+              {tx("السعر المقترح", "Suggested price")} <span className="font-bold text-foreground underline underline-offset-4" dir="ltr">₪{suggested}</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {open && (
@@ -977,14 +993,6 @@ const ProductRow = memo(function ProductRow({
                 </span>
               </div>
               <div>
-                <label className={fieldLabel}>{tx("تكلفة القطعة (اختياري)", "Cost (optional)")}</label>
-                <span className="flex h-10 items-center gap-1.5 rounded-md border border-input bg-background px-3 focus-within:ring-2 focus-within:ring-ring">
-                  <input type="text" inputMode="decimal" value={product.costPrice || ""} onChange={e => onUpdate(idx, { costPrice: typedAmount(e.target.value) })} dir="ltr"
-                    className="w-0 min-w-0 flex-1 bg-transparent text-end text-sm outline-none" data-testid={`input-bulk-cost-${idx}`} />
-                  <span className="text-sm text-muted-foreground">$</span>
-                </span>
-              </div>
-              <div>
                 <label className={fieldLabel}>{tx("الفئة الفرعية", "Subcategory")}</label>
                 <span className="relative block">
                 <select className="h-10 w-full appearance-none rounded-md border border-input bg-background pe-9 ps-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
@@ -995,10 +1003,7 @@ const ProductRow = memo(function ProductRow({
                 <ChevronDown className="pointer-events-none absolute end-3 top-3 h-4 w-4 text-muted-foreground" />
                 </span>
               </div>
-              <div className="space-y-0.5 self-end">
-                <FullCostIls costUsd={product.costPrice} ar={isAr} testId={`text-bulk-full-cost-${idx}`} />
-                <SuggestedPrice costUsd={product.costPrice} ar={isAr} onApply={price => onUpdate(idx, { price })} testId={`button-bulk-suggested-price-${idx}`} />
-              </div>
+              <div className="empty:hidden sm:col-span-2"><FullCostIls costUsd={product.costPrice} ar={isAr} testId={`text-bulk-full-cost-${idx}`} /></div>
             </div>
             <div className="flex flex-wrap gap-2">
               {([["isNewArrival", "وصل حديثًا", "New arrival"], ["isFeatured", "مميز", "Featured"], ["isBestSeller", "الأكثر مبيعًا", "Best seller"]] as const).map(([flag, ar, en]) => (
@@ -1402,7 +1407,7 @@ export function BulkUploadTab() {
     });
     return { imageUrl: r.url, name: nm.name||"", nameAr: nm.nameAr||"",
       nameEn: nm.nameEn||"", descriptionEn: nm.descriptionEn||"",
-      description: nm.description||"", price: String(r.data?.suggestedPrice||""),
+      description: nm.description||"", price: "", // the admin's: a photo says nothing of what it costs
       categoryId: globalCategory, subcategoryId: globalSubcategory,
       isFeatured: false, isNewArrival: true, isBestSeller: false,
       variants, aiGenerated: r.success, styleKey: r.data?.styleKey || "" };

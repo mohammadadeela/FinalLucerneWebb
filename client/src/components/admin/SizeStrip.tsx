@@ -5,14 +5,16 @@ import { cn } from "@/lib/utils";
 
 export type SizeRow = { size: string; qty: number };
 
-/** Enter goes on to the next field of the list, like in a sheet. A price standing over its sizes (a small screen) comes before them. */
+/** Enter goes on to the next field of the list, like in a sheet. What stands over the sizes (the money, on a small screen) comes before them. */
 export function toNextCell(e: KeyboardEvent<HTMLElement>) {
   if (e.key !== "Enter") return;
   e.preventDefault();
   const cells = Array.from(document.querySelectorAll<HTMLElement>("[data-row]")).flatMap((row) => {
     const own = Array.from(row.querySelectorAll<HTMLInputElement>("[data-cell]"));
-    const last = own[own.length - 1];
-    return own.length > 1 && last.getBoundingClientRect().bottom <= own[0].getBoundingClientRect().top ? [last, ...own.slice(0, -1)] : own;
+    if (own.length === 0) return own;
+    const top = own[0].getBoundingClientRect().top;
+    const over = own.filter((cell) => cell.getBoundingClientRect().bottom <= top);
+    return [...over, ...own.filter((cell) => !over.includes(cell))];
   });
   cells[cells.indexOf(e.currentTarget as HTMLInputElement) + 1]?.focus();
 }
@@ -25,9 +27,9 @@ function SizeStep({ size, qty, onChange, testId }: { size: string; qty: number; 
     onChange(next);
     if (typed !== null) setTyped(String(next));
   };
-  const arrow = "flex w-6 shrink-0 items-center justify-center text-muted-foreground transition-colors hover:bg-muted hover:text-foreground active:bg-foreground active:text-background disabled:opacity-25 max-lg:w-9 2xl:w-7";
+  const arrow = "flex w-6 shrink-0 items-center justify-center text-muted-foreground transition-colors hover:bg-muted hover:text-foreground active:bg-foreground active:text-background disabled:opacity-25 max-lg:w-9";
   return (
-    <div className="min-w-0 lg:w-20 2xl:w-[5.5rem]">
+    <div className="min-w-0 lg:w-20">
       <span className="mb-1 block text-center text-[13px] font-bold leading-none">{size}</span>
       <div className={cn("flex h-10 items-stretch overflow-hidden rounded-xl border bg-background transition-colors focus-within:border-foreground max-lg:h-11", qty ? "border-border" : "border-dashed border-border")}>
         <button type="button" tabIndex={-1} disabled={!qty} onClick={() => step(-1)} aria-label={tx(`إنقاص مقاس ${size}`, `One less of ${size}`)} className={arrow} data-testid={`${testId}-${size}-less`}><ChevronDown className="h-4 w-4" /></button>
@@ -86,7 +88,7 @@ export function SizeStrip({ rows, offered, onChange, testId }: { rows: SizeRow[]
           type="button"
           onClick={() => setChoosing((v) => !v)}
           aria-expanded={choosing}
-          className={cn("flex h-10 items-center justify-center gap-1.5 rounded-xl border border-dashed px-3 text-xs font-semibold transition-colors max-lg:h-11 lg:px-2.5 2xl:px-3", choosing ? "border-foreground bg-foreground text-background" : "border-foreground/25 text-muted-foreground hover:border-foreground hover:text-foreground")}
+          className={cn("flex h-10 items-center justify-center gap-1.5 rounded-xl border border-dashed px-3 text-xs font-semibold transition-colors max-lg:h-11 lg:px-2.5", choosing ? "border-foreground bg-foreground text-background" : "border-foreground/25 text-muted-foreground hover:border-foreground hover:text-foreground")}
           data-testid={`${testId}-choose`}
         >
           {choosing ? <Check className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
