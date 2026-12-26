@@ -98,6 +98,7 @@ import ConnectionBanner from "@/components/ConnectionBanner";
 import { lostPieces } from "@/hooks/use-orders";
 import OfflineSyncPanel from "@/components/pos/OfflineSyncPanel";
 import { CashWithdrawals, allTaken, useWithdrawals } from "@/components/pos/CashWithdrawals";
+import { WithdrawalsReport, withdrawnSum } from "@/components/pos/WithdrawalsReport";
 import InvoiceSwapDialog from "@/components/pos/InvoiceSwapDialog";
 import { InvoiceEditDialog, InvoiceEditsNote } from "@/components/pos/InvoiceEdit";
 import { getPosSizeHints } from "@/components/pos/pieces";
@@ -1115,6 +1116,8 @@ function OnScreenKeyboard({
 
 interface PosReportDateFilterProps {
   ar: boolean;
+  /** Of its buttons, where a page has more than one. */
+  testId?: string;
   dateFilter: PosDateFilterPreset;
   customDateRange: { from?: Date; to?: Date };
   onApply: (
@@ -1125,6 +1128,7 @@ interface PosReportDateFilterProps {
 
 function PosReportDateFilter({
   ar,
+  testId = "button-date-filter",
   dateFilter,
   customDateRange,
   onApply,
@@ -1191,7 +1195,7 @@ function PosReportDateFilter({
           type="button"
           onClick={() => onApply(preset)}
           className={`h-9 px-3 text-xs rounded-full border transition-colors sm:h-8 ${dateFilter === preset ? "bg-foreground text-background border-foreground" : "border-border hover:bg-muted"}`}
-          data-testid={`button-date-filter-${preset}`}
+          data-testid={`${testId}-${preset}`}
         >
           {preset === "today"
             ? ar
@@ -1216,7 +1220,7 @@ function PosReportDateFilter({
           <button
             type="button"
             className={`flex h-9 items-center gap-1 px-3 text-xs rounded-full border transition-colors sm:h-8 ${dateFilter === "custom" ? "bg-foreground text-background border-foreground" : "border-border hover:bg-muted"}`}
-            data-testid="button-date-filter-custom"
+            data-testid={`${testId}-custom`}
           >
             <CalendarIcon className="w-2.5 h-2.5" />
             {dateFilter === "custom" && customLabel
@@ -2023,6 +2027,8 @@ export default function POS() {
     },
     [],
   );
+  /** The dates of the withdrawals in the statistics. */
+  const [takenDates, setTakenDates] = useState<{ filter: PosDateFilterPreset; range: { from?: Date; to?: Date } }>({ filter: "month", range: {} });
   const [chartView, setChartView] = useState<"today" | "week">("today");
 
   /* Return / refund */
@@ -4019,7 +4025,7 @@ ${noteHtml}
   /* ── The day on paper: everything, the shoes alone, or the other departments alone. `detail`: with every
      piece sold (the cash count of the till's bar) ── */
   const [printingDay, setPrintingDay] = useState(false);
-  const { refetch: refetchWithdrawals } = useWithdrawals();
+  const { list: takenOut, loading: takenLoading, failed: takenFailed, refetch: refetchWithdrawals } = useWithdrawals();
   const printDay = async (scope: "all" | "shoes" | "other", detail = false) => {
     if (printingDay) return;
     setPrintingDay(true);
@@ -5251,6 +5257,18 @@ ${noteHtml}
                 </table>
               </div>}
             </div>
+          )}
+
+          {isAdmin && (
+            <WithdrawalsReport
+              ar={ar}
+              list={takenOut.filter((w) => orderMatchesPosDateFilter(w, takenDates.filter, todayStr, takenDates.range))}
+              today={withdrawnSum(takenOut.filter((w) => orderMatchesPosDateFilter(w, "today", todayStr, {})))}
+              dates={<PosReportDateFilter ar={ar} testId="button-withdrawals-date" dateFilter={takenDates.filter} customDateRange={takenDates.range} onApply={(filter, range) => setTakenDates({ filter, range: filter === "custom" ? range ?? {} : {} })} />}
+              loading={takenLoading}
+              failed={takenFailed}
+              onOpen={() => void refetchWithdrawals()}
+            />
           )}
 
           <div className="space-y-3">

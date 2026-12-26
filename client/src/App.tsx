@@ -51,7 +51,6 @@ const AdminDiscountCodes = lazy(() => import("@/pages/admin/DiscountCodes"));
 const AdminCategories = lazy(() => import("@/pages/admin/Categories"));
 const AdminAnalytics = lazy(() => import("@/pages/admin/Analytics"));
 const AdminVisitors = lazy(() => import("@/pages/admin/Visitors"));
-const AdminWithdrawals = lazy(() => import("@/pages/admin/Withdrawals"));
 const AdminCategoryReports = lazy(() => import("@/pages/admin/CategoryReports"));
 const AdminCategoryReportDetail = lazy(() => import("@/pages/admin/CategoryReportDetail"));
 const AdminExchanges = lazy(() => import("@/pages/admin/Exchanges"));
@@ -375,7 +374,6 @@ function Router() {
         <Route path="/admin/categories" component={AdminCategories} />
         <Route path="/admin/analytics" component={AdminAnalytics} />
         <Route path="/admin/visitors" component={AdminVisitors} />
-        <Route path="/admin/withdrawals" component={AdminWithdrawals} />
         <Route path="/admin/reports/categories/:id" component={AdminCategoryReportDetail} />
         <Route path="/admin/reports/categories" component={AdminCategoryReports} />
         <Route path="/admin/exchanges" component={AdminExchanges} />

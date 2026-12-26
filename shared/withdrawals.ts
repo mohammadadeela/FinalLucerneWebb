@@ -4,7 +4,7 @@
    drawer should hold. One that was written by mistake is cancelled, not deleted: it stays in the list, crossed
    out, and counts nowhere.
 
-   These are the rules, for the till's window, the admin's page, the server and script/test-day-summary.ts. */
+   These are the rules, for the till's window, the admin's list, the server and script/test-day-summary.ts. */
 
 export type Withdrawal = {
   id: number;
@@ -33,7 +33,7 @@ export function withdrawalAmount(typed: unknown): number | null {
 }
 
 /** The shop's calendar day (2026-12-26), whatever clock the computer or the server goes by. */
-export const dayInShop = (at: Date) => at.toLocaleDateString("en-CA", { timeZone: "Asia/Hebron" });
+const dayInShop = (at: Date) => at.toLocaleDateString("en-CA", { timeZone: "Asia/Hebron" });
 
 export type Taker = { key: string; name: string | null; role: string | null; total: number; count: number };
 
@@ -47,7 +47,7 @@ export function takers(list: Withdrawal[]): Taker[] {
   for (const w of list) {
     if (w.cancelledAt) continue;
     const key = takerOf(w), one = all.get(key) ?? { key, name: w.byName, role: w.byRole ?? null, total: 0, count: 0 };
-    all.set(key, { ...one, total: one.total + (Number(w.amount) || 0), count: one.count + 1 });
+    all.set(key, { ...one, role: one.role ?? w.byRole ?? null, total: one.total + (Number(w.amount) || 0), count: one.count + 1 });
   }
   return [...all.values()].sort((a, b) => b.total - a.total);
 }

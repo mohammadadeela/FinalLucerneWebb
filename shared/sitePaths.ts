@@ -7,7 +7,7 @@ export const SITE_PATHS = [
   "/order-confirmation/:id", "/auth", "/copy-code", "/profile", "/wishlist", "/our-location", "/faq",
   "/shipping-returns", "/contact", "/admin", "/privacy-policy", "/terms-of-service", "/admin/products",
   "/admin/orders", "/admin/users", "/admin/site-content", "/admin/pos", "/admin/pos-customer", "/admin/database",
-  "/admin/discount-codes", "/admin/categories", "/admin/analytics", "/admin/visitors", "/admin/withdrawals", "/admin/reports/categories/:id",
+  "/admin/discount-codes", "/admin/categories", "/admin/analytics", "/admin/visitors", "/admin/reports/categories/:id",
   "/admin/reports/categories", "/admin/exchanges", "/admin/bulk-upload", "/category/:slug",
 ];
 
