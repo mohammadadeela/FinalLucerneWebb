@@ -387,7 +387,7 @@ export async function sendOrderNotificationWA(orderDetails: {
     .join("\n");
   const msg =
     `🛎️ طلب جديد — New Order ${orderRef}\n\n` +
-    `العميل: ${orderDetails.customerName}\n` +
+    `الزبون: ${orderDetails.customerName}\n` +
     `الهاتف: ${orderDetails.phone}\n` +
     `العنوان: ${orderDetails.address}, ${orderDetails.city}\n` +
     `الدفع: ${orderDetails.paymentMethod}\n\n` +
@@ -461,7 +461,7 @@ export async function sendExchangeAdminNotificationWA(details: {
   const orderRef = `#${String(details.orderId).padStart(6, "0")}`;
   let msg =
     `🔄 طلب استبدال جديد — New Exchange Request\n\n` +
-    `العميل: ${details.customerName}\n` +
+    `الزبون: ${details.customerName}\n` +
     `البريد: ${details.customerEmail}\n` +
     `رقم الطلب: ${orderRef}\n` +
     `المنتج: ${details.productName}\n`;

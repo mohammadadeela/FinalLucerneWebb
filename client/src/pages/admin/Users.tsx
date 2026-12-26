@@ -466,7 +466,7 @@ export default function AdminUsers() {
             },
             {
               key: "bestCustomers",
-              label: language === "ar" ? "أفضل العملاء" : "Best Customers",
+              label: language === "ar" ? "أفضل الزبائن" : "Best Customers",
               value: stats.bestCustomers,
               icon: Crown,
               color: "text-yellow-600",
@@ -545,7 +545,7 @@ export default function AdminUsers() {
           </Button>
           <Button size="sm" disabled={bulkPending} onClick={() => handleBulkAction("make-customer")} variant="outline" className="gap-1.5 h-8" data-testid="button-bulk-make-customer">
             <UserCheck className="w-3.5 h-3.5" />
-            {isAr ? "خفض لعميل" : "Make Customer"}
+            {isAr ? "خفض لزبون" : "Make Customer"}
           </Button>
           <Button size="sm" disabled={bulkPending} onClick={handleBulkDelete} variant="destructive" className="gap-1.5 h-8 shadow-sm" data-testid="button-bulk-delete-users">
             <Trash2 className="w-3.5 h-3.5" />
@@ -890,7 +890,7 @@ export default function AdminUsers() {
                                 {isAr ? "تغيير الدور" : "Change Role"}
                               </DropdownMenuLabel>
                               {[
-                                { role: "customer", label: isAr ? "عميل" : "Customer", icon: <Users className="w-3.5 h-3.5" />, color: "text-foreground", focus: "focus:bg-muted" },
+                                { role: "customer", label: isAr ? "زبون" : "Customer", icon: <Users className="w-3.5 h-3.5" />, color: "text-foreground", focus: "focus:bg-muted" },
                                 { role: "employee", label: isAr ? "موظف" : "Employee", icon: <Receipt className="w-3.5 h-3.5" />, color: "text-amber-600", focus: "focus:bg-amber-50 dark:focus:bg-amber-950/30 focus:text-amber-600" },
                                 { role: "admin", label: isAr ? "مدير" : "Admin", icon: <Shield className="w-3.5 h-3.5" />, color: "text-purple-600", focus: "focus:bg-purple-50 dark:focus:bg-purple-950/30 focus:text-purple-600" },
                               ].map(option => (

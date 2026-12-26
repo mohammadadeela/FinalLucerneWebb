@@ -136,7 +136,7 @@ export default function AdminVisitors() {
   const header = (
     <AdminPageHeader
       title={tr("الزوار", "Visitors")}
-      description={tr("عدد العملاء الحقيقيين الذين دخلوا الموقع ومن أين جاؤوا", "How many real shoppers visited the site and where they came from")}
+      description={tr("عدد الزبائن الحقيقيين الذين دخلوا الموقع ومن أين جاؤوا", "How many real shoppers visited the site and where they came from")}
       icon={Radar}
       testId="text-visitors-title"
       actions={rangeSelect}
@@ -392,7 +392,7 @@ export default function AdminVisitors() {
 
       <p className={`${muted} mt-4`} data-testid="text-visitors-how">
         {tr(
-          "تُحسب زيارات العملاء فقط: لا تُحسب الروبوتات ومحركات البحث، ولا لوحة الإدارة، ولا أي متصفح فُتحت منه لوحة الإدارة. الزيارة تنتهي بعد 30 دقيقة بلا حركة.",
+          "تُحسب زيارات الزبائن فقط: لا تُحسب الروبوتات ومحركات البحث، ولا لوحة الإدارة، ولا أي متصفح فُتحت منه لوحة الإدارة. الزيارة تنتهي بعد 30 دقيقة بلا حركة.",
           "Only shoppers are counted: no bots or search-engine crawlers, not the admin area, and not any browser the admin area was opened in. A visit ends after 30 minutes without activity.",
         )}
       </p>

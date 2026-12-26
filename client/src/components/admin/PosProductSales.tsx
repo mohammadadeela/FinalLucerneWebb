@@ -352,7 +352,7 @@ function SalesWindow({
 
   /** Why a line is not a sale, in plain words. */
   const whyNot = (r: SaleRow): string => {
-    if (r.source === "web" && !r.counted) return ar ? "لم يصل إلى العميل بعد، ويُحتسب عند استلامه" : "Not delivered yet — counts once delivered";
+    if (r.source === "web" && !r.counted) return ar ? "لم يصل إلى الزبون بعد، ويُحتسب عند استلامه" : "Not delivered yet — counts once delivered";
     if (r.cameBack && r.channel === "delivery") return ar ? "أُعيدت مع التوصيل، ولم تُبَع" : "Came back with the courier — not sold";
     if (r.cameBack) return ar ? "أُعيدت إلى المتجر، ولم تُبَع" : "Brought back to the shop — not sold";
     if (r.swappedOut) return ar ? "استُبدلت بقطعة أخرى على الفاتورة نفسها، ولم تُبَع" : "Swapped for another piece on the invoice — not sold";

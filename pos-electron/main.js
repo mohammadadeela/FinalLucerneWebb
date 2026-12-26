@@ -353,7 +353,7 @@ function buildMenu() {
           },
         },
         {
-          label: customerOpen ? "Close customer screen  ·  إغلاق شاشة العميل" : "Open customer screen  ·  فتح شاشة العميل",
+          label: customerOpen ? "Close customer screen  ·  إغلاق شاشة الزبون" : "Open customer screen  ·  فتح شاشة الزبون",
           accelerator: "F6",
           click: () => {
             if (customerWindow && !customerWindow.isDestroyed()) customerWindow.close();

@@ -202,7 +202,7 @@ export default function DiscountCodes() {
       closeEmailDialog();
       toast({
         title: ar
-          ? `تم إرسال البريد إلى ${data.recipientCount} عميل ✓`
+          ? `تم إرسال البريد إلى ${data.recipientCount} زبون ✓`
           : `Email sent to ${data.recipientCount} customer(s) ✓`,
       });
     },
@@ -274,7 +274,7 @@ export default function DiscountCodes() {
       closeWaDialog();
       toast({
         title: ar
-          ? `تم إرسال واتساب إلى ${data.recipientCount} عميل ✓`
+          ? `تم إرسال واتساب إلى ${data.recipientCount} زبون ✓`
           : `WhatsApp sent to ${data.recipientCount} customer(s) ✓`,
       });
     },
@@ -539,8 +539,8 @@ export default function DiscountCodes() {
               <Input type="number" min={1} value={form.maxUses} onChange={e => setForm({ ...form, maxUses: e.target.value })} placeholder={ar ? "اتركه فارغاً لاستخدام غير محدود" : "Leave empty for unlimited"} className="h-10" data-testid="input-discount-max-uses" />
             </div>
             <div className="space-y-1.5">
-              <Label className="text-xs font-semibold">{ar ? "الحد الأقصى للاستخدام لكل عميل (اختياري)" : "Max Uses Per Customer (optional)"}</Label>
-              <Input type="number" min={1} value={form.maxUsesPerUser} onChange={e => setForm({ ...form, maxUsesPerUser: e.target.value })} placeholder={ar ? "مثال: 1 لجعله لمرة واحدة لكل عميل" : "e.g. 1 to make it one-time per customer"} className="h-10" data-testid="input-discount-max-uses-per-user" />
+              <Label className="text-xs font-semibold">{ar ? "الحد الأقصى للاستخدام لكل زبون (اختياري)" : "Max Uses Per Customer (optional)"}</Label>
+              <Input type="number" min={1} value={form.maxUsesPerUser} onChange={e => setForm({ ...form, maxUsesPerUser: e.target.value })} placeholder={ar ? "مثال: 1 لجعله لمرة واحدة لكل زبون" : "e.g. 1 to make it one-time per customer"} className="h-10" data-testid="input-discount-max-uses-per-user" />
             </div>
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold">{ar ? "تاريخ ووقت الانتهاء (اختياري)" : "Expiry Date & Time (optional)"}</Label>
@@ -817,7 +817,7 @@ export default function DiscountCodes() {
                       {(d as any).maxUsesPerUser ? (
                         <div className="text-[10px] text-muted-foreground whitespace-nowrap">
                           {ar
-                            ? `${(d as any).maxUsesPerUser} لكل عميل`
+                            ? `${(d as any).maxUsesPerUser} لكل زبون`
                             : `${(d as any).maxUsesPerUser} per customer`}
                         </div>
                       ) : null}
@@ -843,7 +843,7 @@ export default function DiscountCodes() {
                         <button
                           onClick={() => openEmailDialog(d)}
                           className="p-1.5 hover:bg-blue-50 dark:hover:bg-blue-950/40 rounded text-blue-600 dark:text-blue-400"
-                          title={ar ? "إرسال بريد إلكتروني للعملاء" : "Email this code to customers"}
+                          title={ar ? "إرسال بريد إلكتروني للزبائن" : "Email this code to customers"}
                           data-testid={`button-email-${d.id}`}
                         >
                           <Mail className="w-3.5 h-3.5" />
@@ -883,7 +883,7 @@ export default function DiscountCodes() {
           <div className="shrink-0 pb-3 border-b border-border space-y-3">
             <p className="text-xs text-muted-foreground">
               {ar
-                ? "اختر العملاء الذين تريد إرسال الكود إليهم. أفضل العملاء في الأعلى."
+                ? "اختر الزبائن الذين تريد إرسال الكود إليهم. أفضل الزبائن في الأعلى."
                 : "Choose which customers to send this code to. Best customers appear first."}
             </p>
             <div className="relative">
@@ -892,7 +892,7 @@ export default function DiscountCodes() {
                 type="text"
                 value={emailUserSearch}
                 onChange={(e) => setEmailUserSearch(e.target.value)}
-                placeholder={ar ? "ابحث عن عميل..." : "Search customers..."}
+                placeholder={ar ? "ابحث عن زبون..." : "Search customers..."}
                 className="w-full border border-border bg-background ps-9 pe-4 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-primary"
                 data-testid="input-email-user-search"
               />
@@ -921,7 +921,7 @@ export default function DiscountCodes() {
           <div className="flex-1 overflow-y-auto min-h-0 py-1">
             {eligibleUsers.length === 0 ? (
               <div className="text-center py-8 text-muted-foreground text-sm">
-                {ar ? "لا يوجد عملاء" : "No customers found"}
+                {ar ? "لا يوجد زبائن" : "No customers found"}
               </div>
             ) : filteredEmailUsers.length === 0 ? (
               <div className="text-center py-8 text-muted-foreground text-sm">
@@ -1003,7 +1003,7 @@ export default function DiscountCodes() {
                 <Send className="w-4 h-4" />
               )}
               {emailSelectedIds.size > 0
-                ? (ar ? `إرسال إلى ${emailSelectedIds.size} عميل` : `Send to ${emailSelectedIds.size} customer(s)`)
+                ? (ar ? `إرسال إلى ${emailSelectedIds.size} زبون` : `Send to ${emailSelectedIds.size} customer(s)`)
                 : (ar ? `إرسال للكل (${eligibleUsers.length})` : `Send to all (${eligibleUsers.length})`)}
             </Button>
           </div>
@@ -1027,7 +1027,7 @@ export default function DiscountCodes() {
           <div className="shrink-0 pb-3 border-b border-border space-y-3">
             <p className="text-xs text-muted-foreground">
               {ar
-                ? "سيتم الإرسال فقط للعملاء الذين لديهم أرقام هاتف مسجلة."
+                ? "سيتم الإرسال فقط للزبائن الذين لديهم أرقام هاتف مسجلة."
                 : "Only customers with registered phone numbers will receive this."}
             </p>
             <div className="relative">
@@ -1065,7 +1065,7 @@ export default function DiscountCodes() {
           <div className="flex-1 overflow-y-auto min-h-0 py-1">
             {eligibleWaUsers.length === 0 ? (
               <div className="text-center py-8 text-muted-foreground text-sm">
-                {ar ? "لا يوجد عملاء بأرقام هاتف" : "No customers with phone numbers"}
+                {ar ? "لا يوجد زبائن بأرقام هاتف" : "No customers with phone numbers"}
               </div>
             ) : filteredWaUsers.length === 0 ? (
               <div className="text-center py-8 text-muted-foreground text-sm">
@@ -1144,7 +1144,7 @@ export default function DiscountCodes() {
                 <MessageSquare className="w-4 h-4" />
               )}
               {waSelectedIds.size > 0
-                ? (ar ? `إرسال إلى ${waSelectedIds.size} عميل` : `Send to ${waSelectedIds.size} customer(s)`)
+                ? (ar ? `إرسال إلى ${waSelectedIds.size} زبون` : `Send to ${waSelectedIds.size} customer(s)`)
                 : (ar ? `إرسال للكل (${eligibleWaUsers.length})` : `Send to all (${eligibleWaUsers.length})`)}
             </Button>
           </div>
@@ -1163,7 +1163,7 @@ export default function DiscountCodes() {
             </AlertDialogTitle>
             <AlertDialogDescription>
               {ar
-                ? "لن يتمكن العملاء الذين لديهم الكود من استخدامه بعد ذلك. لإيقافه مؤقتاً فقط، عدّله وألغِ خيار «مفعّل»."
+                ? "لن يتمكن الزبائن الذين لديهم الكود من استخدامه بعد ذلك. لإيقافه مؤقتاً فقط، عدّله وألغِ خيار «مفعّل»."
                 : "Customers who have it can't use it any more. To pause it instead, edit it and untick “Active”."}
             </AlertDialogDescription>
           </AlertDialogHeader>

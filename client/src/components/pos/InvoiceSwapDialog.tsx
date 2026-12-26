@@ -521,9 +521,9 @@ export default function InvoiceSwapDialog({
       if (delivery) toast({
         title:
           moved > 0.005
-            ? t(`تم التبديل · المطلوب من العميل ${money(moved)}`, `Swapped · due from the customer ${money(moved)}`)
+            ? t(`تم التبديل · المطلوب من الزبون ${money(moved)}`, `Swapped · due from the customer ${money(moved)}`)
             : moved < -0.005
-              ? t(`تم التبديل · يُعاد للعميل ${money(Math.abs(moved))}`, `Swapped · back to the customer ${money(Math.abs(moved))}`)
+              ? t(`تم التبديل · يُعاد للزبون ${money(Math.abs(moved))}`, `Swapped · back to the customer ${money(Math.abs(moved))}`)
               : t("تم التبديل · لا يوجد فرق في السعر", "Swapped · no price difference"),
       });
       if (delivery) return onSwapped(data);
@@ -1128,8 +1128,8 @@ export default function InvoiceSwapDialog({
                     <>
                       <p className="text-[11px] font-semibold">
                         {diff > 0
-                          ? t("المطلوب من العميل", "Amount due from the customer")
-                          : t("يُعاد للعميل", "Back to the customer")}
+                          ? t("المطلوب من الزبون", "Amount due from the customer")
+                          : t("يُعاد للزبون", "Back to the customer")}
                       </p>
                       <p className="text-xl font-extrabold leading-tight ltr-num">{money(Math.abs(diff))}</p>
                     </>

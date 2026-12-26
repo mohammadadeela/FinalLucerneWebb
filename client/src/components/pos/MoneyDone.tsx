@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, Printer } from "lucide-react";
+import { Check } from "lucide-react";
 
 /**
  * After a sale, an exchange or a return: what to hand back to the customer (or to take from her), large.
@@ -18,7 +18,6 @@ export type Done = {
   take?: number;
   /** A line under it: how it was paid, or that it is saved on this device. */
   note?: string;
-  onPrint?: () => void;
   /** What else closes with it (the exchange window). Not when she goes on working in the page behind. */
   after?: () => void;
 };
@@ -36,12 +35,12 @@ const LOOK = {
 export function MoneyDone({ done, ar, onClose }: { done: Done; ar: boolean; onClose: () => void }) {
   const t = (a: string, e: string) => (ar ? a : e);
   const change = done.change ?? 0, cardBack = done.cardBack ?? 0, take = done.take ?? 0;
-  const sum = take > 0 ? { ...LOOK.take, text: t("المطلوب من العميل", "To take from her"), amount: take }
-    : change > 0 ? { ...LOOK.change, text: t("يُعاد للعميل", "Give back"), amount: change }
+  const sum = take > 0 ? { ...LOOK.take, text: t("المطلوب من الزبون", "To take from her"), amount: take }
+    : change > 0 ? { ...LOOK.change, text: t("يُعاد للزبون", "Give back"), amount: change }
     : cardBack > 0 ? { ...LOOK.card, text: t("يُعاد إلى البطاقة", "Back to the card"), amount: cardBack }
     : null;
-  // Long enough to count the change out; the invoice panel goes on showing it afterwards.
-  const time = sum ? 9000 : done.note ? 4000 : 2500;
+  // Long enough to read; after a sale the invoice panel goes on showing it.
+  const time = sum ? 4000 : done.note ? 3000 : 1800;
   const [left, setLeft] = useState(time);
   const card = useRef<HTMLDivElement>(null);
   const close = (withRest: boolean) => {
@@ -100,9 +99,8 @@ export function MoneyDone({ done, ar, onClose }: { done: Done; ar: boolean; onCl
           </div>
         )}
         {done.note && <p className="px-5 pt-3 text-sm leading-relaxed text-muted-foreground" data-testid="done-note">{done.note}</p>}
-        <div className="flex gap-2 px-5 pb-4 pt-4">
-          {done.onPrint && <button type="button" onClick={() => { done.onPrint?.(); }} className="flex h-11 flex-1 items-center justify-center gap-2 rounded-2xl border border-border px-3 text-sm font-bold transition-colors hover:bg-muted" data-testid="button-done-print"><Printer className="h-4 w-4" />{t("طباعة", "Print")}</button>}
-          <button type="button" onClick={() => close(true)} className="flex h-11 flex-1 items-center justify-center rounded-2xl bg-foreground px-3 text-sm font-bold text-background transition-colors hover:bg-foreground/90" data-testid="button-done-close">{t("تم", "Done")}</button>
+        <div className="px-5 pb-4 pt-4">
+          <button type="button" onClick={() => close(true)} className="flex h-11 w-full items-center justify-center rounded-2xl bg-foreground px-3 text-sm font-bold text-background transition-colors hover:bg-foreground/90" data-testid="button-done-close">{t("تم", "Done")}</button>
         </div>
         <span className="block h-1 w-full bg-muted" aria-hidden="true">
           <span className="block h-full origin-right bg-green-600 transition-transform duration-100 ease-linear" style={{ transform: `scaleX(${Math.max(0, left / time)})` }} />

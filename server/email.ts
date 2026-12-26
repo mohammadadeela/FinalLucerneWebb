@@ -618,7 +618,7 @@ export async function sendExchangeAdminNotification(details: {
           🔄 طلب استبدال جديد — New Exchange Request
         </div>
         <table style="width:100%;font-size:14px;border-collapse:collapse;">
-          <tr><td style="color:#888;padding:4px 8px 4px 0;">العميل:</td><td>${esc(details.customerName)}</td></tr>
+          <tr><td style="color:#888;padding:4px 8px 4px 0;">الزبون:</td><td>${esc(details.customerName)}</td></tr>
           <tr><td style="color:#888;padding:4px 8px 4px 0;">البريد:</td><td>${esc(details.customerEmail)}</td></tr>
           <tr><td style="color:#888;padding:4px 8px 4px 0;">رقم الطلب:</td><td><strong>#${String(details.orderId).padStart(6, "0")}</strong></td></tr>
           <tr><td style="color:#888;padding:4px 8px 4px 0;">المنتج:</td><td>${esc(details.productName)}</td></tr>

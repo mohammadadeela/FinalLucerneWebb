@@ -95,11 +95,12 @@ import OfflineSyncPanel from "@/components/pos/OfflineSyncPanel";
 import InvoiceSwapDialog from "@/components/pos/InvoiceSwapDialog";
 import { SwapTick, SwapTickAll, SwapTicked } from "@/components/pos/SwapTicks";
 import { DeliveryPickList, PieceReturnDialog, PieceReturnNote } from "@/components/pos/PieceReturn";
-import { HeldBadge, HeldInvoices, type HeldInvoice } from "@/components/pos/HeldInvoices";
+import { HeldInvoices, type HeldInvoice } from "@/components/pos/HeldInvoices";
 import { MoneyDone, type Done } from "@/components/pos/MoneyDone";
 import { pieceColour } from "@/lib/colorFamilies";
 import { counted, pieceCount } from "@/lib/counted";
 import { isMobileOS, isPhone } from "@/lib/device";
+import { typedAmount } from "@/lib/typedAmount";
 import { findByBarcode } from "@/lib/findByBarcode";
 import { ScanButton } from "@/components/pos/BarcodeCamera";
 import { normalizeArabicDigits } from "@/lib/digits";
@@ -886,6 +887,9 @@ function setNativeInputValue(el: HTMLInputElement | HTMLTextAreaElement, value: 
   el.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
+/** Money, a phone number, an invoice's number: no letters go in these. */
+const takesNumbers = (el: HTMLInputElement | HTMLTextAreaElement) => ["number", "tel"].includes(el.type) || ["decimal", "numeric", "tel"].includes(el.inputMode);
+
 const OSK_NUMBER_ROW = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
 const OSK_ROWS_EN = [
   ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"],
@@ -977,6 +981,34 @@ function OnScreenKeyboard({
   // Prevent every tap on the keyboard from stealing focus away from the
   // field being typed into — this is what keeps the cursor/selection alive.
   const holdFocus = (e: React.MouseEvent | React.TouchEvent) => e.preventDefault();
+
+  // A field that takes nothing but numbers gets a number pad, beside the invoice when it is one of its fields.
+  if (takesNumbers(targetEl)) {
+    const point = targetEl.type === "number" || targetEl.inputMode === "decimal";
+    const key = "flex h-[3.75rem] items-center justify-center rounded-xl bg-background text-2xl font-bold shadow-[0_1px_2px_rgba(0,0,0,0.12)] select-none transition-[transform,background-color] duration-75 active:scale-95 active:bg-foreground active:text-background";
+    const press = { type: "button" as const, tabIndex: -1, onMouseDown: holdFocus };
+    const digit = (text: string) => <button key={text} {...press} onClick={() => typeText(text)} className={key} data-testid={`button-pad-${text === "." ? "point" : text}`}>{text}</button>;
+    return (
+      <div className={`fixed inset-x-0 bottom-3 z-[200] flex justify-center px-3 pointer-events-none sm:bottom-6 ${targetEl.closest('[data-testid="pos-cart-panel"]') ? "md:justify-end md:pe-[22.5rem] xl:pe-[27.5rem]" : ""}`}>
+        <div ref={containerRef} onMouseDown={holdFocus} dir="ltr" className="pointer-events-auto w-full max-w-[21rem] rounded-3xl border border-border bg-muted p-2.5 shadow-[0_18px_50px_rgba(0,0,0,0.3)]" data-testid="onscreen-keyboard" data-kind="numbers">
+          <div className="mb-1.5 flex justify-end">
+            <button {...press} onClick={onClose} dir={ar ? "rtl" : "ltr"} className="flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold text-muted-foreground active:bg-background" data-testid="button-osk-close"><ChevronDown className="h-4 w-4" />{ar ? "إخفاء" : "Hide"}</button>
+          </div>
+          <div className="grid grid-cols-4 gap-2">
+            {["1", "2", "3"].map(digit)}
+            <button {...press} onClick={backspace} className={key} aria-label={ar ? "حذف رقم" : "Delete"} data-testid="button-osk-backspace"><Delete className="h-6 w-6" /></button>
+            {["4", "5", "6"].map(digit)}
+            <button {...press} onClick={() => setNativeInputValue(targetEl, "")} className={`${key} !text-base`} data-testid="button-pad-clear">{ar ? "مسح" : "Clear"}</button>
+            {["7", "8", "9"].map(digit)}
+            <button {...press} onClick={pressEnter} className={`${key} row-span-2 !h-auto !bg-foreground !text-lg !text-background active:opacity-80`} data-testid="button-osk-enter">{ar ? "إدخال" : "Enter"}</button>
+            {digit("00")}
+            {digit("0")}
+            {point ? digit(".") : <span />}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     // Outer layer only centers/positions the panel — it doesn't intercept
@@ -2400,9 +2432,9 @@ export default function POS() {
                     }`}
                   >
                     {swapDiff > 0.005 ? (
-                      <>{ar ? "دفع العميل" : "Paid by the customer"} <span className="ltr-num">₪{swapDiff.toFixed(2)}</span></>
+                      <>{ar ? "دفع الزبون" : "Paid by the customer"} <span className="ltr-num">₪{swapDiff.toFixed(2)}</span></>
                     ) : swapDiff < -0.005 ? (
-                      <>{ar ? "يُعاد للعميل" : "Back to customer"} <span className="ltr-num">₪{Math.abs(swapDiff).toFixed(2)}</span></>
+                      <>{ar ? "يُعاد للزبون" : "Back to customer"} <span className="ltr-num">₪{Math.abs(swapDiff).toFixed(2)}</span></>
                     ) : ar ? "لا يوجد فرق في السعر" : "No price difference"}
                   </span>
                 </div>
@@ -3654,9 +3686,6 @@ export default function POS() {
     })).reverse(),
     [heldCarts, ar],
   );
-  /** Their list, open over the invoice being worked on. A piece added to that one puts it away. */
-  const [heldOpen, setHeldOpen] = useState(false);
-  useEffect(() => setHeldOpen(false), [cart, heldCarts]);
 
   /* ── Auto-scroll cart to bottom when new item added ─────────────── */
   useEffect(() => {
@@ -3957,7 +3986,7 @@ ${noteHtml}
   ${order.discountAmount > 0 ? `<div class="totals-divider"></div><div class="totals-row"><span>المجموع الفرعي</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${order.subtotal.toFixed(2)}</span></div><div class="totals-row discount"><span>خصم</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">- ₪${order.discountAmount.toFixed(2)}</span></div>` : ""}
   <div class="totals-final"><span class="label">الإجمالي</span><span class="amount" style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${order.total.toFixed(2)}</span></div>
   ${splitHtml}
-  ${order.paymentMethod === "cash" && order.cashReceived > 0 ? `<div class="cash-row"><span>المبلغ المدفوع</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${order.cashReceived.toFixed(2)}</span></div><div class="change-row"><span class="label">الباقي للعميل</span><span class="amount" style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${order.change.toFixed(2)}</span></div>` : ""}
+  ${order.paymentMethod === "cash" && order.cashReceived > 0 ? `<div class="cash-row"><span>المبلغ المدفوع</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${order.cashReceived.toFixed(2)}</span></div><div class="change-row"><span class="label">الباقي للزبون</span><span class="amount" style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${order.change.toFixed(2)}</span></div>` : ""}
 </div>
 <div class="inv-barcode">${renderBarcodeSvg(String(order.offlineNumber ?? order.id), { height: 40, width: 1.8, fontSize: 12 })}</div>
 <div class="ftr"><div class="ftr-dots">· · · · · · · · · · · ·</div><div class="ftr-thanks">شكراً لتسوقكم</div><div class="ftr-brand">LUCERNE BOUTIQUE</div>${isExchangeInvoice ? `<div class="ftr-policy exchange-lock">أي منتج في فاتورة التبديل هذه لا يمكن تبديله مرة أخرى</div>` : `<div class="ftr-policy strong">يجب إحضار هذه الفاتورة لإتمام أي عملية تبديل</div><div class="ftr-policy">مدة التبديل: يومان (٤٨ ساعة) من تاريخ الشراء فقط</div>`}<div class="ftr-policy">القطع الرسمية لا تُبدَّل &nbsp;·&nbsp; الفساتين لا تُبدَّل &nbsp;·&nbsp; العبايات لا تُبدَّل &nbsp;·&nbsp; لا يوجد إرجاع لجميع القطع</div></div>
@@ -4200,7 +4229,6 @@ ${noteHtml}
           paymentMethod === "split" ? (ar ? `نقدي ₪${cashAmt.toFixed(2)} وبطاقة ₪${cardAmt.toFixed(2)}.` : `Cash ₪${cashAmt.toFixed(2)} and card ₪${cardAmt.toFixed(2)}.`) : "",
           offlineNumber ? (ar ? "لا يوجد اتصال: حُفظت على الجهاز وستُرسل تلقائياً عند عودته." : "No connection: saved on this device, it uploads by itself when it is back.") : "",
         ].filter(Boolean).join(" ") || undefined,
-        onPrint: delivery ? undefined : () => triggerPrint(finished),
       });
       // Delivery orders are packed, not handed over the counter: no receipt is printed.
       if (autoPrint && !delivery) triggerPrint(finished);
@@ -4782,7 +4810,7 @@ ${noteHtml}
           <span className="flex items-center gap-2">
             <Monitor className="w-4 h-4 shrink-0" />
             {ar
-              ? "المتصفح منع فتح شاشة العميل تلقائياً — اضغط هنا لفتحها بملء الشاشة"
+              ? "المتصفح منع فتح شاشة الزبون تلقائياً — اضغط هنا لفتحها بملء الشاشة"
               : "Your browser blocked the customer display from opening automatically — click here to open it full-size"}
           </span>
           <span className="text-xs font-semibold underline shrink-0">
@@ -4905,10 +4933,10 @@ ${noteHtml}
                 : "border-purple-200 bg-purple-50 text-purple-700 hover:bg-purple-100 dark:bg-purple-950/20 dark:border-purple-800 dark:hover:bg-purple-950/40"
             }`}
             data-testid="button-customer-screen"
-            title={ar ? "فتح شاشة العميل في نافذة جديدة" : "Open customer display"}
+            title={ar ? "فتح شاشة الزبون في نافذة جديدة" : "Open customer display"}
           >
             <Monitor className="w-3.5 h-3.5" />
-            {ar ? "شاشة العميل" : "Customer Screen"}
+            {ar ? "شاشة الزبون" : "Customer Screen"}
           </button>
           )}
           {!isEmployee && (
@@ -4985,6 +5013,7 @@ ${noteHtml}
       {/* Offline mode lives on the POS page only: connection banner + saved-sales panel */}
       <ConnectionBanner />
       <OfflineSyncPanel />
+      {activeTab === "pos" && heldInvoices.length > 0 && <HeldInvoices invoices={heldInvoices} ar={ar} onOpen={recallCart} />}
       {/* ── DASHBOARD TAB ─────────────────────────────────────────── */}
       {activeTab === "dashboard" && (
         <div className="space-y-5">
@@ -5415,7 +5444,7 @@ ${noteHtml}
 
       {/* ── POS TAB ────────────────────────────────────────────────── */}
       {activeTab === "pos" && (
-        <div className={`flex min-h-[26rem] gap-4 ${posFullscreen ? "h-[calc(100dvh-6.75rem)] sm:h-[calc(100dvh-7.75rem)]" : "h-[calc(100dvh-10.5rem)]"} md:h-[calc(100vh-160px)] md:min-h-[600px]`}>
+        <div className={`flex min-h-[calc(26rem-var(--held))] gap-4 ${posFullscreen ? "h-[calc(100dvh-6.75rem-var(--held))] sm:h-[calc(100dvh-7.75rem-var(--held))]" : "h-[calc(100dvh-10.5rem-var(--held))]"} md:h-[calc(100vh-160px-var(--held))] md:min-h-[calc(600px-var(--held))] ${heldInvoices.length > 0 ? "[--held:5.5rem]" : "[--held:0px]"}`}>
           {/* ── LEFT: Products ──────────────────────────────────────── */}
           <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
             {/* Search + Barcode */}
@@ -5660,21 +5689,6 @@ ${noteHtml}
               )}
             </div>
 
-            {/* Phones: the invoices on hold, while no invoice is open */}
-            {cart.length === 0 && heldInvoices.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setPhoneSide("invoice")}
-                className="mb-[env(safe-area-inset-bottom)] mt-2.5 flex h-14 shrink-0 items-center gap-3 rounded-2xl bg-foreground px-4 text-background shadow-lg active:scale-[0.99] md:hidden"
-                data-testid="button-pos-side-held"
-              >
-                <img src={heldInvoices[0].photos[0]} alt="" className="h-9 w-9 rounded-full object-cover ring-2 ring-background" />
-                <span className="text-[15px] font-bold">{ar ? "الفواتير المعلّقة" : "On hold"}</span>
-                <span className="flex h-7 min-w-7 items-center justify-center rounded-full bg-amber-400 px-2 text-sm font-bold text-black"><span className="ltr-num">{heldInvoices.length}</span></span>
-                {ar ? <ChevronLeft className="ms-auto h-5 w-5 shrink-0" /> : <ChevronRight className="ms-auto h-5 w-5 shrink-0" />}
-              </button>
-            )}
-
             {/* Phones: the running invoice, always at the bottom; a tap opens it */}
             {cart.length > 0 && (
               <button
@@ -5721,7 +5735,6 @@ ${noteHtml}
                 )}
               </div>
               <div className="flex items-center gap-2">
-                {cart.length > 0 && heldInvoices.length > 0 && <HeldBadge invoices={heldInvoices} ar={ar} open={heldOpen} onPress={() => setHeldOpen((v) => !v)} />}
                 {cart.length > 0 && (
                   <button
                     onClick={holdCart}
@@ -5752,17 +5765,9 @@ ${noteHtml}
               </div>
             </div>
 
-            <div className="relative flex min-h-0 flex-1 flex-col">
-            {heldOpen && cart.length > 0 && (
-              <div className="absolute inset-0 z-30 animate-in overflow-y-auto overscroll-contain bg-card fade-in duration-150">
-                <HeldInvoices invoices={heldInvoices} ar={ar} onOpen={recallCart} onClose={() => setHeldOpen(false)} />
-              </div>
-            )}
             {/* Cart items */}
             <div className="flex-1 overflow-y-auto">
-              {cart.length === 0 && heldInvoices.length > 0 ? (
-                <HeldInvoices invoices={heldInvoices} ar={ar} onOpen={recallCart} />
-              ) : cart.length === 0 ? (
+              {cart.length === 0 ? (
                 <div className="flex flex-col items-center justify-center h-full text-muted-foreground py-12 px-6">
                   <div className="w-16 h-16 rounded-2xl bg-muted/60 flex items-center justify-center mb-4">
                     <ShoppingCart className="w-7 h-7 opacity-30" />
@@ -5783,7 +5788,7 @@ ${noteHtml}
                       </div>
                       {completedOrder.change > 0 && (
                         <div className="mt-1.5 flex items-baseline justify-between gap-2 text-sm">
-                          <span className="text-muted-foreground">{ar ? "الباقي للعميل" : "Change"}</span>
+                          <span className="text-muted-foreground">{ar ? "الباقي للزبون" : "Change"}</span>
                           <span className="font-bold text-green-700 ltr-num dark:text-green-400" data-testid="last-sale-change">₪{completedOrder.change.toFixed(2)}</span>
                         </div>
                       )}
@@ -6080,11 +6085,11 @@ ${noteHtml}
                   <div className="flex gap-2 items-center">
                     <Input
                       value={discountValue}
-                      onChange={(e) => setDiscountValue(e.target.value)}
+                      onChange={(e) => setDiscountValue(typedAmount(e.target.value))}
                       placeholder="0"
                       className="h-12 text-base flex-1 rounded-xl border-2"
-                      type="number"
-                      min="0"
+                      type="text"
+                      inputMode="decimal"
                       data-testid="input-discount"
                       autoFocus
                     />
@@ -6157,9 +6162,7 @@ ${noteHtml}
                       ref={cashRef}
                       value={cashReceived}
                       onChange={(e) =>
-                        setCashReceived(
-                          e.target.value.replace(/[^0-9.]/g, ""),
-                        )
+                        setCashReceived(typedAmount(e.target.value))
                       }
                       onFocus={(e) => e.target.select()}
                       type="text"
@@ -6185,7 +6188,7 @@ ${noteHtml}
                     {cashAmt >= cartTotal && cashAmt > 0 && (
                       <div className="flex justify-between items-center bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-800 px-3 py-2.5 rounded-lg">
                         <span className="text-xs font-semibold text-green-700 dark:text-green-300">
-                          {ar ? "الباقي للعميل" : "Change"}
+                          {ar ? "الباقي للزبون" : "Change"}
                         </span>
                         <span className="text-lg font-bold text-green-600 dark:text-green-400 ltr-num">
                           ₪{changeAmount.toFixed(2)}
@@ -6211,15 +6214,12 @@ ${noteHtml}
                           ref={cashRef}
                           value={cashReceived}
                           onChange={(e) => {
-                            setCashReceived(e.target.value);
-                            setCardReceived(
-                              (
-                                cartTotal - (parseFloat(e.target.value) || 0)
-                              ).toFixed(2),
-                            );
+                            const cash = typedAmount(e.target.value);
+                            setCashReceived(cash);
+                            setCardReceived((cartTotal - (parseFloat(cash) || 0)).toFixed(2));
                           }}
-                          type="number"
-                          min="0"
+                          type="text"
+                          inputMode="decimal"
                           placeholder="₪0"
                           className="h-9 text-sm rounded-lg"
                           data-testid="input-split-cash"
@@ -6233,9 +6233,9 @@ ${noteHtml}
                         <Input
                           ref={cardRef}
                           value={cardReceived}
-                          onChange={(e) => setCardReceived(e.target.value)}
-                          type="number"
-                          min="0"
+                          onChange={(e) => setCardReceived(typedAmount(e.target.value))}
+                          type="text"
+                          inputMode="decimal"
                           placeholder="₪0"
                           className="h-9 text-sm rounded-lg"
                           data-testid="input-split-card"
@@ -6346,7 +6346,6 @@ ${noteHtml}
                 )}
               </div>
             )}
-            </div>
           </div>
         </div>
       )}
@@ -6860,13 +6859,12 @@ ${noteHtml}
                                 disabled={isUpdating}
                                 value={splitCashInput}
                                 onChange={(e) => {
-                                  setSplitCashInput(e.target.value);
-                                  setSplitCardInput(
-                                    (invoiceTotal - (parseFloat(e.target.value) || 0)).toFixed(2),
-                                  );
+                                  const cash = typedAmount(e.target.value);
+                                  setSplitCashInput(cash);
+                                  setSplitCardInput((invoiceTotal - (parseFloat(cash) || 0)).toFixed(2));
                                 }}
-                                type="number"
-                                min="0"
+                                type="text"
+                                inputMode="decimal"
                                 placeholder="₪0"
                                 className="h-6 w-16 text-[11px] px-1.5 rounded-md"
                                 data-testid="input-invoice-split-cash"
@@ -6877,9 +6875,9 @@ ${noteHtml}
                               <Input
                                 disabled={isUpdating}
                                 value={splitCardInput}
-                                onChange={(e) => setSplitCardInput(e.target.value)}
-                                type="number"
-                                min="0"
+                                onChange={(e) => setSplitCardInput(typedAmount(e.target.value))}
+                                type="text"
+                                inputMode="decimal"
                                 placeholder="₪0"
                                 className="h-6 w-16 text-[11px] px-1.5 rounded-md"
                                 data-testid="input-invoice-split-card"
@@ -7329,7 +7327,6 @@ ${noteHtml}
               title: ar ? "تم التبديل" : "Swapped",
               number: `#${updated.id}`,
               ...money,
-              onPrint: () => reprintOrder(changed),
               // The exchange window closes with it.
               after: fromExchange ? closeExchange : undefined,
             });
@@ -7511,7 +7508,7 @@ ${noteHtml}
                               {ar ? `تنبيه: تم التبديل من هذه الفاتورة سابقاً (${exchangeHistory.length})` : `Alert: this invoice was exchanged before (${exchangeHistory.length})`}
                             </p>
                             <p className="text-xs text-amber-700 dark:text-amber-300 mt-0.5">
-                              {ar ? "لا يمكن اختيار الكميات التي تم تبديلها سابقاً لأنها أُعيدت إلى المتجر ولم تعد مع العميل." : "Previously exchanged quantities cannot be selected again because they were returned to the store and are no longer with the customer."}
+                              {ar ? "لا يمكن اختيار الكميات التي تم تبديلها سابقاً لأنها أُعيدت إلى المتجر ولم تعد مع الزبون." : "Previously exchanged quantities cannot be selected again because they were returned to the store and are no longer with the customer."}
                             </p>
                           </div>
                         </div>
@@ -7737,7 +7734,7 @@ ${noteHtml}
                               {previouslyFullyExchanged ? (
                                 <span
                                   className="text-[10px] font-bold text-red-600 dark:text-red-400 shrink-0 text-center leading-tight"
-                                  title={ar ? "أُعيدت هذه القطعة إلى المتجر ولم تعد مع العميل" : "This item was returned to the store and is no longer with the customer"}
+                                  title={ar ? "أُعيدت هذه القطعة إلى المتجر ولم تعد مع الزبون" : "This item was returned to the store and is no longer with the customer"}
                                   data-testid={`label-already-exchanged-${i}`}
                                 >
                                   {ar ? "تم تبديله\nغير متاح" : "Already exchanged\nUnavailable"}

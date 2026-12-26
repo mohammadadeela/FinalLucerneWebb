@@ -760,7 +760,7 @@ export default function POSCustomer() {
   }, []);
 
   useEffect(() => {
-    document.title = tx("شاشة العميل — Lucerne Boutique", "Customer screen — Lucerne Boutique");
+    document.title = tx("شاشة الزبون — Lucerne Boutique", "Customer screen — Lucerne Boutique");
 
     let channel: BroadcastChannel | null = null;
     try {

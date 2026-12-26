@@ -1700,7 +1700,7 @@ export default function Products() {
             toast({
               title:
                 language === "ar"
-                  ? `تم إرسال البريد إلى ${emailData.recipientCount} عميل`
+                  ? `تم إرسال البريد إلى ${emailData.recipientCount} زبون`
                   : `Email sent to ${emailData.recipientCount} customer(s)`,
             });
           }
@@ -1724,7 +1724,7 @@ export default function Products() {
             toast({
               title:
                 language === "ar"
-                  ? `تم إرسال واتساب إلى ${waData.recipientCount} عميل`
+                  ? `تم إرسال واتساب إلى ${waData.recipientCount} زبون`
                   : `WhatsApp sent to ${waData.recipientCount} customer(s)`,
             });
           }
@@ -5616,7 +5616,7 @@ export default function Products() {
                 <Mail className="w-4 h-4 text-amber-600" />
                 <span className="text-sm font-medium">
                   {language === "ar"
-                    ? "إرسال بريد للعملاء"
+                    ? "إرسال بريد للزبائن"
                     : "Notify customers by email"}
                 </span>
               </label>
@@ -5637,7 +5637,7 @@ export default function Products() {
                 </svg>
                 <span className="text-sm font-medium">
                   {language === "ar"
-                    ? "إرسال واتساب للعملاء"
+                    ? "إرسال واتساب للزبائن"
                     : "Notify customers by WhatsApp"}
                 </span>
               </label>

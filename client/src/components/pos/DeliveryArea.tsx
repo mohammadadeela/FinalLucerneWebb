@@ -101,7 +101,7 @@ export function DeliveryAreaPicker({
           type="text"
           value={customer}
           onChange={(e) => onCustomer(e.target.value.slice(0, 80))}
-          placeholder={ar ? "اسم العميل (اختياري)" : "Customer name (optional)"}
+          placeholder={ar ? "اسم الزبون (اختياري)" : "Customer name (optional)"}
           className="h-9 w-full rounded-xl border border-border bg-background ps-9 pe-3 text-sm outline-none transition-colors focus:border-foreground"
           data-testid="input-delivery-customer"
         />

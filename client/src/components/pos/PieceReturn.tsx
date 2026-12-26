@@ -176,7 +176,7 @@ export function PieceReturnDialog({ order, products, ar, onClose, onDone }: {
         </div>
 
         <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain p-4 sm:p-5">
-          {all > 1 && <p className="pb-0.5 text-sm leading-relaxed text-muted-foreground">{delivery ? t("أزل التحديد عن القطعة التي بقيت مع العميل.", "Untick any piece the customer kept.") : t("حدد القطع التي أعادها العميل.", "Mark what the customer brought back.")}</p>}
+          {all > 1 && <p className="pb-0.5 text-sm leading-relaxed text-muted-foreground">{delivery ? t("أزل التحديد عن القطعة التي بقيت مع الزبون.", "Untick any piece the customer kept.") : t("حدد القطع التي أعادها الزبون.", "Mark what the customer brought back.")}</p>}
           {all === 0 && <p className="py-3 text-center text-sm leading-relaxed text-muted-foreground">{t("أُعيدت قطعها إلى المخزون سابقاً، وبقي استبعادها من المبيعات.", "Its pieces are back in stock already. It only has to leave the sales.")}</p>}
           {lines.map((l) => {
             const n = back[l.index] ?? 0;
@@ -221,7 +221,7 @@ export function PieceReturnDialog({ order, products, ar, onClose, onDone }: {
               <dd className="mt-1 text-base font-bold leading-tight" data-testid="delivery-return-pieces">{plan && plan.pieces > 0 ? pieceCount(plan.pieces, ar) : t("ولا قطعة", "None")}</dd>
             </div>
             <div className="rounded-2xl bg-background px-2 py-2.5 ring-1 ring-border">
-              <dt className="text-xs text-muted-foreground">{!delivery ? t("يُعاد للعميل", "Goes back to the customer") : !plan || plan.whole ? t("تُستبعد من المبيعات", "Leaves the sales") : t("يبقى على الفاتورة", "Stays on the invoice")}</dt>
+              <dt className="text-xs text-muted-foreground">{!delivery ? t("يُعاد للزبون", "Goes back to the customer") : !plan || plan.whole ? t("تُستبعد من المبيعات", "Leaves the sales") : t("يبقى على الفاتورة", "Stays on the invoice")}</dt>
               <dd className="mt-1 text-base font-bold leading-tight" data-testid="delivery-return-money"><span className="ltr-num">{money(!plan ? 0 : !delivery || plan.whole ? plan.amount : plan.remaining)}</span></dd>
             </div>
           </dl>
@@ -305,7 +305,7 @@ export function PieceReturnNote({ order, products, ar, onDone }: { order: any; p
         <div className="rounded-2xl border border-red-200 bg-red-50 p-3.5 dark:border-red-900 dark:bg-red-950/25" data-testid="delivery-cancelled-note">
           <p className="flex items-center gap-2 text-[15px] font-bold text-red-700 dark:text-red-300"><Undo2 className="h-4 w-4 shrink-0" />{delivery ? t("أُعيد الطلب وأُلغي", "It came back and was cancelled") : t("أُعيدت الفاتورة بالكامل", "Everything on it was returned")}</p>
           <p className="mt-1 text-[13px] leading-relaxed text-foreground/75">
-            {delivery ? t("غير محتسب ضمن المبيعات والأرباح.", "It counts in no sales or profit.") : <>{t("غير محتسبة ضمن المبيعات والأرباح. المُعاد للعميل:", "It counts in no sales or profit. Given back:")} <span className="ltr-num font-semibold">{money(last.amount)}</span></>}
+            {delivery ? t("غير محتسب ضمن المبيعات والأرباح.", "It counts in no sales or profit.") : <>{t("غير محتسبة ضمن المبيعات والأرباح. المُعاد للزبون:", "It counts in no sales or profit. Given back:")} <span className="ltr-num font-semibold">{money(last.amount)}</span></>}
           </p>
           <p className="mt-1 text-xs text-muted-foreground"><span className="ltr-num">{when(last.at)}</span>{last.byName && <> · <bdi>{last.byName}</bdi></>}</p>
           {undoing}
@@ -323,7 +323,7 @@ export function PieceReturnNote({ order, products, ar, onDone }: { order: any; p
                   <span className="shrink-0 rounded-full bg-orange-100 px-2 py-0.5 text-xs font-bold text-orange-800 ltr-num dark:bg-orange-900 dark:text-orange-100">× {it.quantity}</span>
                 </div>
               ))}
-              <p className="text-xs text-muted-foreground"><span className="ltr-num">{when(event.at)}</span>{event.byName && <> · <bdi>{event.byName}</bdi></>} · {delivery ? t("خُصم من الفاتورة", "off the invoice") : t("المُعاد للعميل", "given back")} <span className="ltr-num">{money(event.amount)}</span></p>
+              <p className="text-xs text-muted-foreground"><span className="ltr-num">{when(event.at)}</span>{event.byName && <> · <bdi>{event.byName}</bdi></>} · {delivery ? t("خُصم من الفاتورة", "off the invoice") : t("المُعاد للزبون", "given back")} <span className="ltr-num">{money(event.amount)}</span></p>
             </div>
           ))}
           {before.map((l) => (

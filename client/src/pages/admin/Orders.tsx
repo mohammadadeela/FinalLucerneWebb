@@ -1859,7 +1859,7 @@ export default function Orders() {
                       <div className="text-emerald-700 dark:text-emerald-400 text-xs pt-1">
                         <div className="flex justify-between">
                           <span className="font-semibold">
-                            {isAr ? "إجمالي ما وفّره العميل" : "Total customer saved"}
+                            {isAr ? "إجمالي ما وفّره الزبون" : "Total customer saved"}
                           </span>
                           <span className="font-bold ltr-num">
                             ₪{d.totalSaved.toFixed(2)}

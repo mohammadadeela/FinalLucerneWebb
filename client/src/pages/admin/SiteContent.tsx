@@ -151,7 +151,7 @@ function SlotPreviews({ src, position, shape }: { src: string; position?: string
   if (!src) return null;
   return (
     <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3" data-testid="slot-previews">
-      <p className="text-[11px] font-semibold text-muted-foreground text-start">{tx("كيف تظهر للعميلة", "How customers see it")}</p>
+      <p className="text-[11px] font-semibold text-muted-foreground text-start">{tx("كيف تظهر للزبونة", "How customers see it")}</p>
       <div className="flex flex-wrap items-end justify-end gap-3">
         {shape.views.map((v) => (
           <div key={v.label} style={{ width: v.width }} className="min-w-[64px]">
@@ -1215,7 +1215,7 @@ function SectionHeadingsCard({ values, onChange }: { values: Record<string, stri
   const sections = [
     { id: "new_arrivals", labelAr: "وصل حديثاً", labelEn: "New Arrivals", defaultTitleAr: "وصل حديثاً", defaultSubtitleAr: "أحدث الإضافات إلى مجموعتنا." },
     { id: "featured", labelAr: "المميزة", labelEn: "Featured", defaultTitleAr: "المميزة", defaultSubtitleAr: "قطعنا الأكثر حباً، منتقاة خصيصاً لكِ." },
-    { id: "best_sellers", labelAr: "الأكثر مبيعاً", labelEn: "Best Sellers", defaultTitleAr: "الأكثر مبيعاً", defaultSubtitleAr: "القطع التي تحبها عميلاتنا أكثر." },
+    { id: "best_sellers", labelAr: "الأكثر مبيعاً", labelEn: "Best Sellers", defaultTitleAr: "الأكثر مبيعاً", defaultSubtitleAr: "القطع التي تحبها زبوناتنا أكثر." },
     { id: "on_sale", labelAr: "تخفيضات", labelEn: "On Sale", defaultTitleAr: "تخفيضات", defaultSubtitleAr: "وفري أكثر مع عروضنا الحصرية." },
   ];
 
@@ -1809,7 +1809,7 @@ function RowPhotoUpload({ value, bg, ar, onChange, products, builtIn }: {
       {shown ? (
         <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3" data-testid="row-previews">
           <p className="text-[11px] font-semibold text-muted-foreground text-start">
-            {tx("كيف تظهر للعميلة", "How customers see it")}{!value && builtIn ? tx(" — هذا هو الصف الجاهز المعروض حالياً", " — this is the ready-made row shown right now") : ""}
+            {tx("كيف تظهر للزبونة", "How customers see it")}{!value && builtIn ? tx(" — هذا هو الصف الجاهز المعروض حالياً", " — this is the ready-made row shown right now") : ""}
           </p>
           {(() => {
             const tall = shown.ar < 4;
@@ -2704,7 +2704,7 @@ const TOGGLE_GROUPS: { id: QuickToggle["group"]; labelAr: string; labelEn: strin
   { id: "orders", labelAr: "الطلب والدفع", labelEn: "Ordering & payment" },
   { id: "auth", labelAr: "تسجيل الدخول والتسجيل", labelEn: "Sign-in & sign-up" },
   { id: "messages", labelAr: "الرسائل", labelEn: "Messages" },
-  { id: "account", labelAr: "حساب العميلة", labelEn: "Customer account" },
+  { id: "account", labelAr: "حساب الزبونة", labelEn: "Customer account" },
   { id: "look", labelAr: "واجهة الموقع", labelEn: "Storefront" },
 ];
 
@@ -2717,7 +2717,7 @@ const QUICK_TOGGLES: QuickToggle[] = [
     titleEn: "Guest Checkout",
     descAr: "السماح بإتمام الطلب دون حساب (بدون نقاط أو أكواد خصم)، مع التحقق برمز",
     descEn: "Lets customers order without an account (no points or discount codes), verified with a code",
-    hiddenNoteAr: "سيُطلب من العميلات تسجيل الدخول لإتمام الطلب",
+    hiddenNoteAr: "سيُطلب من الزبونات تسجيل الدخول لإتمام الطلب",
     hiddenNoteEn: "Customers will be asked to sign in to place an order",
   },
   {
@@ -2781,9 +2781,9 @@ const QUICK_TOGGLES: QuickToggle[] = [
     icon: Sparkles,
     titleAr: "اقتراحات السلة الذكية",
     titleEn: "Smart Cart Suggestions",
-    descAr: "يختار \"يليق مع سلتك\" لكل عميلة حسب سلتها ومفضلتها ومقاسها ومشترياتها وما يُشترى معاً، بدلاً من القطع نفسها للجميع",
+    descAr: "يختار \"يليق مع سلتك\" لكل زبونة حسب سلتها ومفضلتها ومقاسها ومشترياتها وما يُشترى معاً، بدلاً من القطع نفسها للجميع",
     descEn: "Picks “Goes with your cart” for each customer from her cart, wishlist, size, purchases and what is bought together, instead of the same items for everyone",
-    hiddenNoteAr: "سيعود \"يليق مع سلتك\" لعرض الأكثر مبيعاً لجميع العميلات",
+    hiddenNoteAr: "سيعود \"يليق مع سلتك\" لعرض الأكثر مبيعاً لجميع الزبونات",
     hiddenNoteEn: "“Goes with your cart” will go back to showing best sellers to every customer",
   },
   {
@@ -2805,7 +2805,7 @@ const QUICK_TOGGLES: QuickToggle[] = [
     titleEn: "Phone Sign-up / Login (SMS via Firebase)",
     descAr: "إظهار زر \"عبر SMS\" للتسجيل وتسجيل الدخول برقم الهاتف، برمز يُرسل كرسالة SMS حقيقية عبر Firebase",
     descEn: "Shows the “via SMS” button for signing up and signing in with a phone number, with a code sent as a real SMS through Firebase",
-    hiddenNoteAr: "سيُخفى زر \"عبر SMS\" من صفحة تسجيل الدخول والتسجيل. يمكن تفعيل الزرّين معاً — كل عميلة تختار الطريقة التي تناسبها",
+    hiddenNoteAr: "سيُخفى زر \"عبر SMS\" من صفحة تسجيل الدخول والتسجيل. يمكن تفعيل الزرّين معاً — كل زبونة تختار الطريقة التي تناسبها",
     hiddenNoteEn: "The “via SMS” button will be hidden from the sign-in and sign-up page. Both buttons can be on together — each customer picks the way that suits her",
     defaultOff: true,
   },
@@ -2838,7 +2838,7 @@ const QUICK_TOGGLES: QuickToggle[] = [
     icon: Repeat,
     titleAr: "طلبات الاستبدال",
     titleEn: "Exchange Requests on Profile Page",
-    descAr: "السماح للعميلات بطلب استبدال المنتجات (باستثناء الفساتين)",
+    descAr: "السماح للزبونات بطلب استبدال المنتجات (باستثناء الفساتين)",
     descEn: "Lets customers request product exchanges (except dresses)",
     hiddenNoteAr: "سيُخفى زر \"طلب استبدال\" من صفحة الحساب",
     hiddenNoteEn: "The “Request exchange” button will be hidden from the account page",
@@ -2958,7 +2958,7 @@ function QuickTogglesCard({
                       </p>
                       {blocked ? (
                         <p className="text-[11px] text-amber-800 leading-relaxed" data-testid={`blocked-${toggle.key}`}>
-                          {tx(`مفعّل، لكنه لا يظهر للعملاء لأنه يعمل فقط عند تفعيل «${toggle.dependsOnLabelAr}».`, `On, but customers don't see it because it only works while “${toggle.dependsOnLabelEn}” is on.`)}{" "}
+                          {tx(`مفعّل، لكنه لا يظهر للزبائن لأنه يعمل فقط عند تفعيل «${toggle.dependsOnLabelAr}».`, `On, but customers don't see it because it only works while “${toggle.dependsOnLabelEn}” is on.`)}{" "}
                           <button
                             type="button"
                             onClick={() => onChange(toggle.dependsOn!, "true")}

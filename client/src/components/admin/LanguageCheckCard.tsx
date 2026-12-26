@@ -187,7 +187,7 @@ export default function LanguageCheckCard() {
       {open && (
         <div className="p-4 sm:p-5 space-y-4">
           <p className="text-xs leading-relaxed text-muted-foreground">
-            {tx("يرى العميل الموقع بالإنجليزية افتراضياً ويمكنه تحويله إلى العربية. هنا يظهر كل اسم بالعربية ومقابله الإنجليزي الحالي. الأصفر يعني أنه ناقص. اضغط «اكتب الناقص» ليكتبه الذكاء الاصطناعي، أو عدّل أي خانة يدوياً (تُحفظ عند مغادرتها). ولا يغيّر الذكاء الاصطناعي أي اسم عربي موجود.", "Customers see the site in English by default and can switch it to Arabic. Here you see every Arabic name next to its current English one. Yellow = missing. Press “Write the missing” to have AI write it, or edit any field by hand (it saves when you leave the field). AI never changes an existing Arabic name.")}
+            {tx("يرى الزبون الموقع بالإنجليزية افتراضياً ويمكنه تحويله إلى العربية. هنا يظهر كل اسم بالعربية ومقابله الإنجليزي الحالي. الأصفر يعني أنه ناقص. اضغط «اكتب الناقص» ليكتبه الذكاء الاصطناعي، أو عدّل أي خانة يدوياً (تُحفظ عند مغادرتها). ولا يغيّر الذكاء الاصطناعي أي اسم عربي موجود.", "Customers see the site in English by default and can switch it to Arabic. Here you see every Arabic name next to its current English one. Yellow = missing. Press “Write the missing” to have AI write it, or edit any field by hand (it saves when you leave the field). AI never changes an existing Arabic name.")}
           </p>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -324,7 +324,7 @@ export default function LanguageCheckCard() {
               <div className="hidden sm:grid grid-cols-[28px_1fr_1fr] gap-3 px-2 text-[11px] font-bold text-muted-foreground">
                 <span />
                 <span>{tx("العربي", "Arabic")}</span>
-                <span>{tx("الإنجليزية (ما يراه العميل في الموقع الإنجليزي)", "English (what customers see on the English site)")}</span>
+                <span>{tx("الإنجليزية (ما يراه الزبون في الموقع الإنجليزي)", "English (what customers see on the English site)")}</span>
               </div>
               {visible.slice(0, shown).map((r) => {
                 const long = r.field !== "name";

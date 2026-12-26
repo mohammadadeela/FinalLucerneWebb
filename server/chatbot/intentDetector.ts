@@ -59,7 +59,7 @@ const SIGNALS: [Intent, string[]][] = [
 
   /* 3 ── human agent */
   ["human_support", [
-    "تحدث مع","اتكلم مع","اريد موظف","محتاجه مساعده بشريه","واتساب","موظف","مسؤول","خدمة العملاء",
+    "تحدث مع","اتكلم مع","اريد موظف","محتاجه مساعده بشريه","واتساب","موظف","مسؤول","خدمة العملاء","خدمة الزبائن",
     "speak to human","talk to agent","human agent","customer service","whatsapp support","real person",
   ]],
 

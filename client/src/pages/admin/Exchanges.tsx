@@ -216,7 +216,7 @@ export default function AdminExchanges() {
             <p className="font-semibold">{ar ? "تفعيل طلبات الاستبدال" : "Enable Exchange Requests"}</p>
             <p className="text-sm text-muted-foreground">
               {ar
-                ? "يمكنك تشغيل أو إيقاف طلبات الاستبدال للعملاء من هنا."
+                ? "يمكنك تشغيل أو إيقاف طلبات الاستبدال للزبائن من هنا."
                 : "Turn customer exchange requests on or off from here."}
             </p>
           </div>
@@ -243,7 +243,7 @@ export default function AdminExchanges() {
               <p className="font-semibold">{ar ? "مهلة الاستبدال (بالأيام)" : "Exchange Window (Days)"}</p>
               <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
                 {ar
-                  ? "عدد الأيام بعد استلام الطلب التي يمكن للعميلة خلالها طلب استبدال. الافتراضي 3 أيام."
+                  ? "عدد الأيام بعد استلام الطلب التي يمكن للزبونة خلالها طلب استبدال. الافتراضي 3 أيام."
                   : "How many days after delivery a customer can request an exchange. Default is 3 days."}
               </p>
             </div>
@@ -290,7 +290,7 @@ export default function AdminExchanges() {
               <p className="font-semibold">{ar ? "ملاحظة الاستبدال" : "Exchange Notice"}</p>
               <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
                 {ar
-                  ? "يظهر هذا النص للعميلة في صفحة الاستبدال. اترك الحقل فارغاً لإخفائه."
+                  ? "يظهر هذا النص للزبونة في صفحة الاستبدال. اترك الحقل فارغاً لإخفائه."
                   : "This text appears to customers on the exchange page. Leave empty to hide it."}
               </p>
             </div>
@@ -328,7 +328,7 @@ export default function AdminExchanges() {
               <p className="font-semibold">{ar ? "التصنيفات المستثناة من الاستبدال" : "Categories Excluded from Exchange"}</p>
               <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
                 {ar
-                  ? "اختر التصنيفات والتصنيفات الفرعية التي لا يمكن للعميلة استبدالها."
+                  ? "اختر التصنيفات والتصنيفات الفرعية التي لا يمكن للزبونة استبدالها."
                   : "Pick which categories and subcategories customers cannot exchange."}
               </p>
               <p className="text-xs text-muted-foreground mt-1">
@@ -560,7 +560,7 @@ export default function AdminExchanges() {
                 : (ar ? "رفض طلب الاستبدال" : "Deny Exchange Request")}
             </DialogTitle>
             <DialogDescription>
-              {ar ? "يمكنك إضافة ملاحظة ستظهر للعميلة" : "Optionally add a note that will be shown to the customer"}
+              {ar ? "يمكنك إضافة ملاحظة ستظهر للزبونة" : "Optionally add a note that will be shown to the customer"}
             </DialogDescription>
           </DialogHeader>
           <Textarea

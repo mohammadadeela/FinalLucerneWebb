@@ -5306,7 +5306,7 @@ export async function registerRoutes(
 
       for (const u of phoneUsers) {
         sendDiscountCodeWA((u as any).phone, {
-          customerName: (u as any).fullName || "عزيزي العميل",
+          customerName: (u as any).fullName || "عزيزتي الزبونة",
           code: codeRow.code,
           discountPercent: Number(codeRow.discount_percent),
           restrictionLabel,
@@ -5335,7 +5335,7 @@ export async function registerRoutes(
       const phoneUsers = allUsers.filter((u: any) => u.phone && u.role !== "admin" && !u.isBlocked);
 
       for (const u of phoneUsers) {
-        const name = (u as any).fullName || "عزيزي العميل";
+        const name = (u as any).fullName || "عزيزتي الزبونة";
         const cat = categoryMention ? ` على ${categoryMention}` : "";
         const msg =
           `مرحباً ${name} 👋\n\n` +
@@ -5407,7 +5407,7 @@ export async function registerRoutes(
     if (!phone) return res.status(400).json({ message: "Phone is required" });
     try {
       let msgBody = "";
-      const name = customerName || "عميل";
+      const name = customerName || "زبون";
       const oRef = `#${String(Number(orderId) || 1).padStart(6, "0")}`;
 
       if (type === "order_confirmation") {
@@ -5741,13 +5741,13 @@ export async function registerRoutes(
 - من 2 إلى 3 كلمات كحد أقصى
 - واضح ومباشر (مثال: "كندرة بيضاء"، "بليرينا أسود"، "كعب رفيع أحمر")
 - ممنوع استخدام كلمة "حذاء" في الاسم — استخدم اسم النوع المحدد بدلاً منه (مثل: كندرة، بليرينا، بوت، صندل، كعب رفيع، كعب عريض، إلخ)
-- ممنوع استخدام كلمات غريبة أو غير مفهومة للعميل العادي (مثل: "ميدي"، "أنيق"، "كلاسيك")، استخدم فقط كلمات يستخدمها الناس في حياتهم اليومية
+- ممنوع استخدام كلمات غريبة أو غير مفهومة للزبون العادي (مثل: "ميدي"، "أنيق"، "كلاسيك")، استخدم فقط كلمات يستخدمها الناس في حياتهم اليومية
 
 2. الوصف:
 - بالعربية فقط
 - 12 كلمة كحد أقصى
-- لغة بسيطة وواضحة يفهمها أي عميل عادي
-- ممنوع تماماً استخدام كلمة "مدببة" أو "مقدمة" أو أي وصف لشكل الحذاء من الأمام (مثل: "مقدمة مدببة"، "بمقدمة دائرية") — العميل العادي لا يفهم هذه المصطلحات
+- لغة بسيطة وواضحة يفهمها أي زبون عادي
+- ممنوع تماماً استخدام كلمة "مدببة" أو "مقدمة" أو أي وصف لشكل الحذاء من الأمام (مثل: "مقدمة مدببة"، "بمقدمة دائرية") — الزبون العادي لا يفهم هذه المصطلحات
 - بدلاً من ذلك، صف الحذاء بالعناصر الواضحة فقط: نوع الحذاء (من القائمة في القسم 3)، الكعب وارتفاعه (إن وجد)، الألوان، التفاصيل الإضافية الواضحة (فيونكة، حزام، سحاب، إلخ)
 
 3. تفاصيل خاصة بالأحذية:
@@ -5785,7 +5785,7 @@ export async function registerRoutes(
 - لا تجعل الوصف طويلاً جداً ولا قصيراً جداً — يجب أن يغطي: النوع، الخامة، الاستخدام المناسب
 
 قواعد عامة:
-- كل الأوصاف يجب أن تكون مفهومة وبسيطة، وكأنك تشرح للعميل في محادثة عادية
+- كل الأوصاف يجب أن تكون مفهومة وبسيطة، وكأنك تشرح للزبون في محادثة عادية
 - التزم بالحد الأقصى لعدد الكلمات (12 كلمة للوصف، 2-3 كلمات للاسم)
 - الدقة أهم من التفصيل — لا تخمن معلومات غير واضحة من الصورة
 

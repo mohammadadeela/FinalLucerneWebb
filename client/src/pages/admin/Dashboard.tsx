@@ -500,7 +500,7 @@ function Kpi({ label, value, sub, icon: Icon, tone, onClick }: { label: string; 
 /** What the log keeps as a code, in words. */
 const IN_WORDS: Record<string, [string, string]> = {
   pending: ["بالانتظار", "Pending"], readyforpickup: ["جاهز للاستلام", "Ready for pickup"], ontheway: ["بالطريق", "On the way"], delivered: ["تم التسليم", "Delivered"], cancelled: ["ملغي", "Cancelled"],
-  admin: ["مدير", "Admin"], employee: ["موظف", "Employee"], customer: ["عميل", "Customer"],
+  admin: ["مدير", "Admin"], employee: ["موظف", "Employee"], customer: ["زبون", "Customer"],
   too_many_attempts: ["محاولات كثيرة", "Too many tries"], locked: ["الدخول متوقف مؤقتاً", "Locked for a while"], account_blocked: ["الحساب محظور", "Account blocked"], google_account: ["حساب Google", "Google account"],
   wrong_credentials: ["كلمة مرور غير صحيحة", "Wrong password"], invalid_password: ["كلمة مرور غير صحيحة", "Wrong password"], invalid_credentials: ["كلمة مرور غير صحيحة", "Wrong password"], email_not_found: ["بريد إلكتروني غير مسجل", "Unknown email"], "not found": ["غير موجود", "Not found"],
 };

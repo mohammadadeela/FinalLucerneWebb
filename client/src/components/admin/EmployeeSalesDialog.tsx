@@ -435,7 +435,7 @@ export function EmployeeSalesDialog({ user, onClose }: Props) {
                           </table>
                           <div className="flex flex-wrap justify-end gap-x-4 gap-y-1 mt-2 text-[11px] text-muted-foreground">
                             {r.discount > 0.004 && <span>{ar ? "خصم" : "Discount"}: <b className="text-amber-700 ltr-num">-{money(r.discount)}</b></span>}
-                            {r.returned > 0 && <span>{ar ? "المُعاد للعميل" : "Given back"}: <b className="text-red-600 ltr-num">{money(r.returned)}</b></span>}
+                            {r.returned > 0 && <span>{ar ? "المُعاد للزبون" : "Given back"}: <b className="text-red-600 ltr-num">{money(r.returned)}</b></span>}
                             {!r.gone && <span>{ar ? "نقدي" : "Cash"}: <b className="ltr-num">{money(r.cash)}</b></span>}
                             {!r.gone && <span>{ar ? "بطاقة" : "Card"}: <b className="ltr-num">{money(r.card)}</b></span>}
                             <span>{ar ? "الإجمالي" : "Total"}: <b className="text-foreground ltr-num">{money(r.amount)}</b></span>

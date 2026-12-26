@@ -243,7 +243,7 @@ export default function Analytics() {
     { label: isAr ? "الدفع الإلكتروني" : "Online Payment (Card)", value: fmt(totalCard), icon: CreditCard, color: "text-amber-600", bg: "bg-amber-50 dark:bg-amber-950/30", sub: isAr ? `موقع: ${fmt(websiteCard)} · نقطة بيع: ${fmt(posCard)}` : `Website: ${fmt(websiteCard)} · POS: ${fmt(posCard)}` },
   ];
   if ((data?.storeCredit ?? 0) > 0.004) {
-    paymentCards.push({ label: isAr ? "رصيد المتجر" : "Store Credit", value: fmt(data?.storeCredit ?? 0), icon: Wallet, color: "text-slate-600", bg: "bg-slate-50 dark:bg-slate-900/30", sub: isAr ? "طلبات الموقع المدفوعة من رصيد العميل" : "Website orders paid from customer credit" });
+    paymentCards.push({ label: isAr ? "رصيد المتجر" : "Store Credit", value: fmt(data?.storeCredit ?? 0), icon: Wallet, color: "text-slate-600", bg: "bg-slate-50 dark:bg-slate-900/30", sub: isAr ? "طلبات الموقع المدفوعة من رصيد الزبون" : "Website orders paid from customer credit" });
   }
 
   if (!reportsPageEnabled) {
