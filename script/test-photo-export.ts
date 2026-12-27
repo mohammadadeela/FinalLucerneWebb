@@ -46,7 +46,7 @@ assert.ok(zip.includes(Buffer.from("shoe-002.jpg")));
 console.log("Photo export: bound SQL lookup, edge cases, and ZIP checks passed.");
 
 const { photosForProduct } = await import("../server/productPhotoSelection");
-const { prepareProductPhotoDownload } = await import("../client/src/lib/productPhotoDownload");
+const { askForFile, prepareProductPhotoDownload } = await import("../client/src/lib/productPhotoDownload");
 const JSZip = (await import("jszip")).default;
 const products = Array.from({ length: 44 }, (_, i) => ({
   id: i + 1, name: "بوت شتوي",
@@ -78,7 +78,7 @@ const answers = (gone: number[] = []): typeof fetch => async (_url, init) => {
 };
 const ids = products.map((p) => p.id);
 const result = await prepareProductPhotoDownload(ids, "ai", () => {}, answers());
-const complete = await JSZip.loadAsync(await result.blob.arrayBuffer(), { checkCRC32: true });
+const complete = await JSZip.loadAsync(await result.archive.blob().arrayBuffer(), { checkCRC32: true });
 assert.equal(result.included, 176);
 assert.deepEqual(result.missing, []);
 assert.equal(Object.keys(complete.files).length, 176);
@@ -91,10 +91,12 @@ const partly = await prepareProductPhotoDownload(ids, "ai", (done) => seen.push(
 assert.equal(partly.included, 171);
 assert.deepEqual(partly.missing, [2, 3]);
 assert.equal(seen.at(-1), 176, "The progress reaches its end");
-assert.equal(Object.keys((await JSZip.loadAsync(await partly.blob.arrayBuffer(), { checkCRC32: true })).files).length, 171);
+assert.equal(Object.keys((await JSZip.loadAsync(await partly.archive.blob().arrayBuffer(), { checkCRC32: true })).files).length, 171);
 
 // A server that is restarting is asked again; every other trouble says what it is.
 let tries = 0;
+const waits: number[] = [], realTimeout = globalThis.setTimeout;
+globalThis.setTimeout = ((done: () => void, ms: number) => (waits.push(ms), realTimeout(done, 0))) as typeof setTimeout;
 await prepareProductPhotoDownload(ids, "ai", () => {}, async (...args) => (tries++ === 0 ? new Response("", { status: 502 }) : answers()(...args)));
 const reason = (mode: "main" | "ai", answer: () => Response | Promise<Response>) =>
   prepareProductPhotoDownload([1], mode, () => {}, async () => answer()).then(() => "downloaded", (err) => err.reason);
@@ -107,6 +109,41 @@ assert.equal(await reason("ai", () => { throw new TypeError("no connection"); })
 assert.equal(await reason("ai", () => part({ "X-Photos-Total": "1", "X-Photos-Included": "0", "X-Photos-Missing": "1", "X-Photos-Next-Offset": "0" })), "unreadable");
 // A photo that is neither in the ZIP nor named as missing is never passed over in silence.
 assert.equal(await reason("ai", () => part({ "X-Photos-Total": "2", "X-Photos-Included": "1", "X-Photos-Missing": "", "X-Photos-Next-Offset": "0" })), "failed");
+
+// A long video: the server says it is still at it, and is asked again as long as it takes. A file that is cut in the
+// middle, or an answer the site's network gave up on, is asked for again too.
+const video202 = () => new Response("{}", { status: 202 }), cut = () => new Response(new ReadableStream({ pull: (c) => c.error(new TypeError("cut")) }));
+const script = [video202, video202, video202, cut, () => new Response("", { status: 524 }), video202, () => new Response("the video")];
+waits.length = 0;
+const long = await askForFile(async () => script.shift()!(), "/video", {});
+assert.equal(await long.file.text(), "the video");
+assert.deepEqual(waits, [0, 0, 0, 1500, 3000, 0]);
+assert.equal((await askForFile(async () => new Response("{}", { status: 410 }), "/video", {})).response.status, 410);
+globalThis.setTimeout = realTimeout;
+
+// Its preparation is done once, however often it is asked for; after a failure it starts again.
+const { finishedOrNull } = await import("../server/longWork");
+let started = 0, finish: (v: string) => void, fail: (e: Error) => void;
+const work = () => (started++, new Promise<string>((yes, no) => { finish = yes; fail = no; }));
+assert.equal(await finishedOrNull("a", work, 5), null);
+const two = [finishedOrNull("a", work, 1000), finishedOrNull("a", work, 1000)];
+finish!("ready");
+assert.deepEqual(await Promise.all(two), [{ made: "ready" }, { made: "ready" }]);
+assert.equal(started, 1);
+const failing = finishedOrNull("a", work, 1000);
+fail!(new Error("no"));
+await assert.rejects(failing, /no/);
+assert.equal(await finishedOrNull("a", work, 5), null);
+assert.equal(started, 3);
+
+// The ZIP of photos and videos: every name once, in Arabic too, each file as it was.
+const { ZipOfFiles } = await import("../client/src/lib/zip");
+const pack = new ZipOfFiles(), clip = new Uint8Array(200_000).map((_, i) => (i * 7) ^ (i >> 5));
+for (const name of ["صندل.jpg", "صندل.jpg", "videos/صندل.7.mp4", "videos/صندل.7.mp4", "videos/no-dot"]) await pack.add(name, new Blob([name, clip]));
+const packed = await JSZip.loadAsync(await pack.blob().arrayBuffer(), { checkCRC32: true });
+assert.deepEqual(Object.values(packed.files).filter((f) => !f.dir).map((f) => f.name), ["صندل.jpg", "صندل-2.jpg", "videos/صندل.7.mp4", "videos/صندل.7-2.mp4", "videos/no-dot"]);
+assert.deepEqual(await packed.file("videos/صندل.7-2.mp4")!.async("nodebuffer"), Buffer.concat([Buffer.from("videos/صندل.7.mp4"), clip]));
+assert.equal(Object.keys((await JSZip.loadAsync(await new ZipOfFiles().blob().arrayBuffer())).files).length, 0);
 
 // Photos kept on this server (no photo host) are downloaded like the others; an address of the browser's own is not.
 const kept = { id: 7, name: "كعب", mainImage: "/uploads/a.webp", images: ["/uploads/a.webp", "/uploads/b.webp", "blob:x"], colorVariants: [] };
@@ -122,7 +159,7 @@ const withVideos = [
   { id: 3, videoUrl: null, colorVariants: [{ media: [photo] }, {}] },
 ];
 assert.deepEqual(productVideoRefs(withVideos, [2, 1, 3, 9]).map((v) => `${v.productId} ${v.url}`), ["2 d.mp4", "1 a.mp4", "1 b.mp4", "1 c.mp4"]);
-console.log("44 products / 176 color photos merged into one valid ZIP; files that are gone, retries, local photos and videos checked.");
+console.log("44 products / 176 color photos merged into one valid ZIP; files that are gone, retries, long videos, local photos and videos checked.");
 
 const { selectAiPhotoHistory, aiPhotoSeeds } = await import("../server/productPhotoSelection");
 const { buildAiPhotoHistoryQuery } = await import("../server/photoExportQuery");

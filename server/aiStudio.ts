@@ -893,9 +893,11 @@ async function withTempDir<T>(work: (dir: string) => Promise<T>): Promise<T> {
   }
 }
 
-async function ffmpeg(args: string[]): Promise<void> {
+/** `gently`: after everything else the server does, so the shop and the till never wait for it. */
+async function ffmpeg(args: string[], gently = false): Promise<void> {
+  const [program, ...before] = gently ? ["nice", "-n", "10", "ffmpeg"] : ["ffmpeg"];
   try {
-    await execFileAsync("ffmpeg", ["-hide_banner", "-loglevel", "error", ...args], { maxBuffer: 8 * 1024 * 1024 });
+    await execFileAsync(program, [...before, "-hide_banner", "-loglevel", "error", ...args], { maxBuffer: 8 * 1024 * 1024 });
   } catch (err: any) {
     if (err?.code === "ENOENT") throw new Error("ffmpeg is not installed on the server.");
     throw new Error(`Video processing failed: ${String(err?.stderr || err?.message || err).slice(-400)}`);
@@ -989,12 +991,12 @@ export async function watermarkVideo(input: Buffer): Promise<Buffer> {
       "-map", "0:a?",
       "-c:a", "copy",
       "-c:v", "libx264",
-      "-preset", "medium",
-      "-crf", "18",
+      "-preset", "veryfast",
+      "-crf", "17",
       "-pix_fmt", "yuv420p",
       "-movflags", "+faststart",
       "-y", outFile,
-    ]);
+    ], true);
     return fs.promises.readFile(outFile);
   });
 }

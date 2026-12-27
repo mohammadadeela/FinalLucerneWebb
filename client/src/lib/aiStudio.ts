@@ -1,5 +1,7 @@
 // Client side of the AI Studio: starting jobs, following them, the library, and downloads.
 import { useCallback, useEffect, useRef, useState } from "react";
+import { askForFile, DownloadError } from "@/lib/productPhotoDownload";
+import { ZipOfFiles } from "@/lib/zip";
 
 export type StudioMediaKind = "product_video" | "ig_image" | "ig_video";
 
@@ -187,31 +189,19 @@ export async function downloadStudioFiles(
 ): Promise<number> {
   if (!requests.length) return 0;
   const files: { name: string; blob: Blob }[] = [];
-  const used = new Set<string>();
   for (let i = 0; i < requests.length; i++) {
     onProgress?.(i, requests.length);
-    const res = await fetch("/api/admin/ai-studio/download", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      credentials: "include",
-      body: JSON.stringify({ ...requests[i], watermark }),
-    });
-    if (!res.ok) throw new Error((await readJson(res))?.message || `Download failed (${res.status})`);
-    const blob = await res.blob();
-    let name = decodeURIComponent(res.headers.get("X-File-Name") || "") || `lucerne-${i + 1}.${blob.type.includes("image") ? "jpg" : "mp4"}`;
-    if (used.has(name)) name = name.replace(/(\.[^.]+)$/, `-${i + 1}$1`);
-    used.add(name);
-    files.push({ name, blob });
+    const { response, file } = await askForFile(fetch, "/api/admin/ai-studio/download", { ...requests[i], watermark });
+    if (!response.ok) throw new DownloadError(response.status === 410 ? "unreadable" : "failed");
+    files.push({ name: decodeURIComponent(response.headers.get("X-File-Name") || "") || `lucerne-${i + 1}.${file.type.includes("image") ? "jpg" : "mp4"}`, blob: file });
   }
   onProgress?.(requests.length, requests.length);
   if (files.length === 1) {
     saveBlob(files[0].blob, files[0].name);
     return 1;
   }
-  const JSZip = (await import("jszip")).default;
-  const archive = new JSZip();
-  for (const file of files) archive.file(file.name, file.blob);
-  // Photos and videos are already compressed: storing them is faster and loses nothing.
-  saveBlob(await archive.generateAsync({ type: "blob", compression: "STORE" }), `lucerne-${files.length}-files${watermark ? "-watermark" : ""}.zip`);
+  const archive = new ZipOfFiles();
+  for (const file of files) await archive.add(file.name, file.blob);
+  saveBlob(archive.blob(), `lucerne-${files.length}-files${watermark ? "-watermark" : ""}.zip`);
   return files.length;
 }

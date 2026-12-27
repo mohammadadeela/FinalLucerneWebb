@@ -16,6 +16,7 @@ import { resolveOriginalAiSource } from "./photoExport";
 import { buildWatermarkSvg, watermarkImage } from "./watermark";
 import type { OptimizeVideoOptions } from "./mediaOptimizer";
 import { ensureSocialSoundCopy } from "./r2";
+import { finishedOrNull } from "./longWork";
 import sharp from "sharp";
 import {
   buildInstagramImagePrompt,
@@ -1031,24 +1032,22 @@ export function registerAiStudioRoutes(app: Express, deps: AiStudioDeps) {
         name = [product.id, safeFileName(product.name), safeFileName(colour || "video")].join("-");
       }
 
-      // (Read again once: the photo host may not answer for a moment.) A file that is gone is no server error: the
-      // others of the same download go on without it.
-      const buffer = await loadBest(url as string, type).catch(() => loadBest(url as string, type)).catch(() => null);
-      if (!buffer) return res.status(410).json({ message: "The stored file could not be read." });
-      let out: Buffer;
-      let contentType: string;
-      let ext: string;
-      if (type === "image") {
-        out = watermark
-          ? await watermarkImage(buffer)
-          : await sharp(buffer, { failOn: "none" }).rotate().flatten({ background: "#ffffff" }).jpeg({ quality: 95, mozjpeg: true }).toBuffer();
-        contentType = "image/jpeg";
-        ext = "jpg";
-      } else {
-        out = watermark ? await watermarkVideo(buffer) : buffer;
-        contentType = "video/mp4";
-        ext = "mp4";
-      }
+      // A long video takes minutes to prepare: the page is told to ask again until it is ready.
+      const prepared = await finishedOrNull(`${type} ${watermark} ${url}`, async () => {
+        // (Read again once: the photo host may not answer for a moment.) A file that is gone is no server error: the
+        // others of the same download go on without it.
+        const buffer = await loadBest(url as string, type).catch(() => loadBest(url as string, type)).catch(() => null);
+        if (!buffer) return null;
+        if (type === "video") return watermark ? watermarkVideo(buffer) : buffer;
+        return watermark
+          ? watermarkImage(buffer)
+          : sharp(buffer, { failOn: "none" }).rotate().flatten({ background: "#ffffff" }).jpeg({ quality: 95, mozjpeg: true }).toBuffer();
+      });
+      if (!prepared) return res.status(202).json({ preparing: true });
+      const out = prepared.made;
+      if (!out) return res.status(410).json({ message: "The stored file could not be read." });
+      const contentType = type === "image" ? "image/jpeg" : "video/mp4";
+      const ext = type === "image" ? "jpg" : "mp4";
       res.setHeader("Content-Type", contentType);
       res.setHeader("Cache-Control", "no-store");
       res.setHeader("X-File-Name", encodeURIComponent(`${name}${watermark ? "-wm" : ""}.${ext}`));

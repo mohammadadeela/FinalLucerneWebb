@@ -1,9 +1,9 @@
-import type JSZip from "jszip";
+import { ZipOfFiles } from "@/lib/zip";
 
 export type PhotoExportMode = "main" | "all" | "ai";
 
 export interface PhotoDownload {
-  blob: Blob;
+  archive: ZipOfFiles;
   included: number;
   /** The products with a photo that could not be read (its file is gone): it is left out, and they are named. */
   missing: number[];
@@ -28,20 +28,31 @@ export function downloadProblem(err: unknown, ar: boolean): string {
   }
 }
 
-/** Asks the server for files. What passes by itself (no connection for a moment, a server that is restarting) is tried again. */
-export async function askForFiles(request: typeof fetch, path: string, body: unknown): Promise<Response> {
-  for (let attempt = 1; ; attempt++) {
+/** The site's network could not get an answer from the server: it is restarting, or busy for a moment. */
+const PASSING = [502, 503, 504, 520, 521, 522, 523, 524];
+const LONGEST_WAIT = 20 * 60 * 1000;
+
+/**
+ * Asks the server for a file, and reads it whole. What passes by itself (a connection that is cut, also in the middle
+ * of the file; a server that is restarting) is tried again. A long video takes the server minutes to prepare: it
+ * answers 202 until the file is ready, and is asked again.
+ */
+export async function askForFile(request: typeof fetch, path: string, body: unknown): Promise<{ response: Response; file: Blob }> {
+  const started = Date.now();
+  for (let attempt = 1; ; ) {
     let response: Response | undefined;
     try {
       response = await request(path, { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "include", body: JSON.stringify(body) });
+      if (response.ok && response.status !== 202) return { response, file: await response.blob() };
     } catch {
-      /* no connection */
+      response = undefined;
     }
-    if (response?.ok) return response;
     if (response?.status === 401) throw new DownloadError("signed_out");
-    if (response && response.status !== 502 && response.status !== 503) return response;
-    if (attempt === 3) throw new DownloadError("failed");
-    await new Promise((again) => setTimeout(again, attempt * 1500));
+    const preparing = response?.status === 202;
+    if (response && !preparing && !PASSING.includes(response.status)) return { response, file: new Blob() };
+    if (preparing ? Date.now() - started > LONGEST_WAIT : attempt === 5) throw new DownloadError("failed");
+    attempt = preparing ? 1 : attempt + 1;
+    await new Promise((again) => setTimeout(again, (attempt - 1) * 1500));
   }
 }
 
@@ -50,13 +61,6 @@ const count = (response: Response, header: string) => {
   const value = Number(response.headers.get(header) ?? -1);
   return Number.isSafeInteger(value) ? value : -1;
 };
-
-/** The name for a file in the ZIP: with a number after it when another file has it already. */
-export function freeName(archive: JSZip, name: string): string {
-  let free = name;
-  for (let n = 2; archive.file(free); n++) free = name.replace(/(\.[^.]*)?$/, `-${n}$1`);
-  return free;
-}
 
 // Fetch small server batches, but save only ONE complete archive. This avoids
 // long proxy requests and browsers blocking automatic multi-file downloads.
@@ -68,20 +72,20 @@ export async function prepareProductPhotoDownload(
   watermark = false,
 ): Promise<PhotoDownload> {
   const JSZip = (await import("jszip")).default;
-  const archive = new JSZip();
+  const archive = new ZipOfFiles();
   const missing: number[] = [];
   let included = 0;
   for (let offset = 0; ; ) {
-    const response = await askForFiles(request, "/api/admin/products/photo-export", { ids, mode, offset, ...(watermark ? { watermark } : {}) });
+    const { response, file: part } = await askForFile(request, "/api/admin/products/photo-export", { ids, mode, offset, ...(watermark ? { watermark } : {}) });
     if (response.status === 404) throw new DownloadError(mode === "ai" ? "no_ai_photos" : "no_photos");
     if (!response.ok) throw new DownloadError("failed");
     const total = count(response, "X-Photos-Total"), here = count(response, "X-Photos-Included"), next = count(response, "X-Photos-Next-Offset");
     const gone = (response.headers.get("X-Photos-Missing") || "").split(",").filter(Boolean).map(Number);
-    const files = here > 0 ? Object.values((await JSZip.loadAsync(await response.arrayBuffer(), { checkCRC32: true })).files) : [];
+    const files = here > 0 ? Object.values((await JSZip.loadAsync(await part.arrayBuffer(), { checkCRC32: true })).files) : [];
     // Every photo is either in the ZIP or named as missing: nothing is left out in silence.
     if (files.length !== here || here + gone.length < 1 || (next === 0 ? offset + here + gone.length !== total : next !== offset + here + gone.length))
       throw new DownloadError("failed");
-    for (const file of files) archive.file(freeName(archive, file.name), await file.async("uint8array"));
+    for (const file of files) await archive.add(file.name, await file.async("blob"));
     included += here;
     missing.push(...gone);
     onProgress(included + missing.length, total);
@@ -89,5 +93,5 @@ export async function prepareProductPhotoDownload(
     offset = next;
   }
   if (!included) throw new DownloadError("unreadable");
-  return { blob: await archive.generateAsync({ type: "blob", compression: "STORE" }), included, missing: [...new Set(missing)] };
+  return { archive, included, missing: [...new Set(missing)] };
 }

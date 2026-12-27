@@ -18,6 +18,7 @@ import {
   type DownloadRequest,
   type StudioMedia,
 } from "@/lib/aiStudio";
+import { downloadProblem } from "@/lib/productPhotoDownload";
 import { Choice, Field, JobList, productVariants, selectionCount, selectionItems, type Selection } from "@/components/admin/studio/StudioParts";
 
 const LIBRARY_KEY = ["/api/admin/ai-studio/media", "product"];
@@ -198,7 +199,7 @@ export function ProductVideoDialog({
       );
       toast({ title: tr(`تم تنزيل ${saved} فيديو`, `${saved} video(s) downloaded`) });
     } catch (err: any) {
-      toast({ title: tr("تعذر التنزيل", "Download failed"), description: err?.message, variant: "destructive" });
+      toast({ title: tr("تعذر التنزيل", "Download failed"), description: downloadProblem(err, isAr), variant: "destructive" });
     } finally {
       setDownloading("");
     }

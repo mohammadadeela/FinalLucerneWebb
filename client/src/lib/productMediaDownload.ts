@@ -1,5 +1,6 @@
 // Downloading what is on the products: their videos alone, or photos and videos together.
-import { askForFiles, DownloadError, freeName, prepareProductPhotoDownload, type PhotoDownload, type PhotoExportMode } from "@/lib/productPhotoDownload";
+import { askForFile, DownloadError, prepareProductPhotoDownload, type PhotoDownload, type PhotoExportMode } from "@/lib/productPhotoDownload";
+import { ZipOfFiles } from "@/lib/zip";
 
 export interface ProductVideoRef { productId: number; url: string }
 
@@ -35,7 +36,7 @@ export async function downloadProductPhotos(
   onProgress: (done: number, total: number) => void,
 ): Promise<PhotoDownload> {
   const photos = await prepareProductPhotoDownload(ids, mode, onProgress, fetch, watermark);
-  saveBlob(photos.blob, `lucerne-${ids.length === 1 ? `product-${ids[0]}` : `${ids.length}-products`}-${mode}-photos${watermark ? "-wm" : ""}.zip`);
+  saveBlob(photos.archive.blob(), `lucerne-${ids.length === 1 ? `product-${ids[0]}` : `${ids.length}-products`}-${mode}-photos${watermark ? "-wm" : ""}.zip`);
   return photos;
 }
 
@@ -79,8 +80,8 @@ export async function downloadProductMedia(opts: {
   const videos: { name: string; blob: Blob }[] = [];
   for (let i = 0; i < refs.length; i++) {
     onProgress?.({ done: i, total: refs.length, stage: "videos" });
-    const response = await askForFiles(fetch, "/api/admin/ai-studio/download", { ...refs[i], watermark });
-    if (response.ok) videos.push({ name: decodeURIComponent(response.headers.get("X-File-Name") || "") || `lucerne-video-${i + 1}.mp4`, blob: await response.blob() });
+    const { response, file } = await askForFile(fetch, "/api/admin/ai-studio/download", { ...refs[i], watermark });
+    if (response.ok) videos.push({ name: decodeURIComponent(response.headers.get("X-File-Name") || "") || `lucerne-video-${i + 1}.mp4`, blob: file });
     else missing.push(refs[i].productId);
   }
   onProgress?.({ done: refs.length, total: refs.length, stage: "videos" });
@@ -89,13 +90,11 @@ export async function downloadProductMedia(opts: {
   const label = ids.length === 1 ? `product-${ids[0]}` : `${ids.length}-products`;
   if (!photos && !videos.length) throw new DownloadError("unreadable");
   if (!photos && videos.length === 1) saveBlob(videos[0].blob, videos[0].name);
-  else if (photos && !videos.length) saveBlob(photos.blob, `lucerne-${label}-photos.zip`);
+  else if (photos && !videos.length) saveBlob(photos.archive.blob(), `lucerne-${label}-photos.zip`);
   else {
-    const JSZip = (await import("jszip")).default;
-    const archive = photos ? await JSZip.loadAsync(photos.blob) : new JSZip();
-    for (const file of videos) archive.file(freeName(archive, photos ? `videos/${file.name}` : file.name), file.blob);
-    // Photos and videos are already compressed: storing them is faster and loses nothing.
-    saveBlob(await archive.generateAsync({ type: "blob", compression: "STORE" }), `lucerne-${label}-${photos ? "photos-videos" : "videos"}${watermark ? "-watermark" : ""}.zip`);
+    const archive = photos?.archive ?? new ZipOfFiles();
+    for (const file of videos) await archive.add(photos ? `videos/${file.name}` : file.name, file.blob);
+    saveBlob(archive.blob(), `lucerne-${label}-${photos ? "photos-videos" : "videos"}${watermark ? "-watermark" : ""}.zip`);
   }
   return result;
 }
