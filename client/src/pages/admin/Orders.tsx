@@ -78,6 +78,7 @@ import { escapeHtml } from "@/lib/escapeHtml";
 import { apiRequest } from "@/lib/queryClient";
 import { describePrintFailure } from "@/lib/print-errors";
 import { printPage } from "@/lib/printPage";
+import { useScanned } from "@/lib/scanner";
 import { isTillApp } from "@/lib/till";
 import { printedByHand } from "@/lib/tillOrders";
 
@@ -293,15 +294,16 @@ function Lightbox({
   );
 }
 
-export default function Orders() {
-  const { data: orders, isLoading } = useOrders();
+/** The orders page; with `only`, just that order's window (OrderWindow below). */
+function OrdersPage({ only, onClose }: { only?: number; onClose?: () => void }) {
+  const { data: orders, isLoading } = useOrders(!only);
   const updateStatus = useUpdateOrderStatus();
-  const [selectedOrderId, setSelectedOrderId] = useState<number | null>(null);
+  const [selectedOrderId, setSelectedOrderId] = useState<number | null>(only ?? null);
   const { data: orderDetails } = useOrder(selectedOrderId || 0);
   // Every discount the customer got on the open order (delivery offer, code, points, sale prices…).
   const detailDiscounts = orderDetails ? orderDiscounts(orderDetails.order, orderDetails.items) : null;
   const { toast } = useToast();
-  const [showDetails, setShowDetails] = useState(false);
+  const [showDetails, setShowDetails] = useState(!!only);
   const { t, language } = useLanguage();
 
   // ── Admin order item editing (add / replace / remove) ──────────────────
@@ -623,12 +625,11 @@ export default function Orders() {
   };
 
   // A link from elsewhere in the admin opens one order: /admin/orders?open=123
-  // (e.g. a website order in a product's sales window on the POS, or the card of a new order).
   const address = useSearch();
   useEffect(() => {
     const id = Number(new URLSearchParams(address).get("open"));
-    if (Number.isInteger(id) && id > 0) handleViewDetails(id);
-  }, [address]);
+    if (!only && Number.isInteger(id) && id > 0) handleViewDetails(id);
+  }, [address, only]);
 
   const handleStatusChange = async (id: number, status: string) => {
     try {
@@ -910,6 +911,484 @@ export default function Orders() {
       setItemPendingDelete(null);
     }
   };
+
+  const windows = (
+    <>
+      {/* Order detail dialog */}
+      <Dialog open={showDetails} onOpenChange={(open) => { setShowDetails(open); if (!open) { setLightbox(null); onClose?.(); } }}>
+        <DialogContent className="w-[calc(100%-1rem)] sm:max-w-2xl rounded-none max-h-[85svh] sm:max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="font-display text-xl sm:text-2xl font-mono">
+              {t.profile.orderNumber} <span className="ltr-num">#{selectedOrderId?.toString().padStart(6, "0")}</span>
+            </DialogTitle>
+          </DialogHeader>
+          {orderDetails && (
+            <div className="space-y-6 mt-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <p className="text-xs text-muted-foreground">
+                    {t.admin.customerName}
+                  </p>
+                  <p className="font-medium">{orderDetails.order.fullName}</p>
+                  <OrderTags order={orderDetails.order as any} />
+                  {orderDetails.order.userId == null && (orderDetails.order as any).guestEmail && (
+                  <p className="mt-1 text-xs text-muted-foreground ltr-num">{(orderDetails.order as any).guestEmail}</p>
+                  )}
+                  {orderDetails.linkedUserId && orderDetails.customerEmail && (
+                      <Link
+                        href={`/admin/users?user=${orderDetails.linkedUserId}`}
+                      >
+                        <button
+                          type="button"
+                          className="inline-flex items-center gap-1.5 mt-2 px-2.5 py-1 rounded-md border border-primary/30 bg-primary/5 text-xs font-medium text-primary hover:bg-primary/10 transition-colors"
+                          data-testid="button-order-customer-profile"
+                        >
+                          <UserCircle className="w-3.5 h-3.5 shrink-0" />
+                          <span className="ltr-num truncate max-w-[220px]">
+                            {orderDetails.customerEmail}
+                          </span>
+                        </button>
+                      </Link>
+                    )}
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">
+                    {t.admin.phoneLabel}
+                  </p>
+                  <p className="font-medium"><span className="ltr-num">{orderDetails.order.phone?.startsWith("+") ? orderDetails.order.phone : `+${orderDetails.order.phone}`}</span></p>
+                  {orderDetails.order.phone2 && (
+                    <p className="font-medium text-muted-foreground"><span className="ltr-num">{orderDetails.order.phone2.startsWith("+") ? orderDetails.order.phone2 : `+${orderDetails.order.phone2}`}</span></p>
+                  )}
+                </div>
+                <div className="sm:col-span-2">
+                  <p className="text-xs text-muted-foreground">
+                    {t.admin.deliveryAddress}
+                  </p>
+                  <p className="font-medium">
+                  {(orderDetails.order as any).deliveryMethod === "pickup"
+                  ? tx(`🛍️ استلام من المتجر${(orderDetails.order as any).pickupCode ? ` — رمز الاستلام: ${(orderDetails.order as any).pickupCode}` : ""}`, `🛍️ Store pickup${(orderDetails.order as any).pickupCode ? ` — pickup code: ${(orderDetails.order as any).pickupCode}` : ""}`)
+                  : `${orderDetails.order.address}, ${orderDetails.order.city}`}
+                  </p>
+                </div>
+                {orderDetails.order.shippingRegion && (
+                  <div className="sm:col-span-2">
+                    <p className="text-xs text-muted-foreground">
+                      {isAr ? "منطقة التوصيل" : "Delivery zone"}
+                    </p>
+                    <p className="font-medium">
+                      {zoneNameMap[orderDetails.order.shippingRegion] || orderDetails.order.shippingRegion}
+                    </p>
+                  </div>
+                )}
+                <div>
+                  <p className="text-xs text-muted-foreground flex items-center gap-1">
+                    <CreditCard className="w-3 h-3" />{" "}
+                    {isAr ? "طريقة الدفع" : "Payment"}
+                  </p>
+                  <p className="font-medium">
+                    {orderDetails.order.paymentMethod === "Exchange" ? (
+                      <span className="inline-flex items-center gap-1 bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300 text-xs font-semibold px-2 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-700">
+                        🔄 {isAr ? "استبدال" : "Exchange"}
+                      </span>
+                    ) : (
+                      paymentText(orderDetails.order.paymentMethod, isAr ? "ar" : "en")
+                    )}
+                  </p>
+                  <OrderDiscountTags order={orderDetails.order} items={orderDetails.items} />
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">
+                    {isAr ? "تاريخ الطلب" : "Order date"}
+                  </p>
+                  <p className="font-medium">
+                    <span className="ltr-num">{orderDetails.order.createdAt
+                      ? format(
+                          new Date(orderDetails.order.createdAt),
+                          "yyyy-MM-dd · h:mm aa",
+                        )
+                      : "—"}</span>
+                  </p>
+                </div>
+                {detailDiscounts?.notes && (
+                  <div className="sm:col-span-2">
+                    <p className="text-xs text-muted-foreground">
+                      {t.admin.notesLabel}
+                    </p>
+                    <p className="font-medium">{detailDiscounts.notes}</p>
+                  </div>
+                )}
+              </div>
+
+              <div className="border-t pt-4">
+                <div className="flex items-center justify-between mb-3">
+                  <h3 className="font-semibold">{t.admin.items}</h3>
+                  <button
+                    type="button"
+                    onClick={openAddItem}
+                    className="flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
+                    data-testid="button-add-order-item"
+                  >
+                    <PlusCircle className="w-3.5 h-3.5" />
+                    {isAr ? "إضافة منتج" : "Add product"}
+                  </button>
+                </div>
+                <div className="space-y-3">
+                  {orderDetails.items.map((item, itemIdx) => {
+                    const itemImage = getOrderItemImage(item.product, item.color);
+                    // Regular price when the piece was sold at its sale price (0 when it was not).
+                    const regularPrice = Number(item.originalPrice) > parseFloat(item.price) ? Number(item.originalPrice) : 0;
+                    return (
+                    <div
+                      key={item.id}
+                      className="flex gap-3 border border-border rounded-lg p-3 bg-muted/20"
+                    >
+                      {/* Clickable product image — clean lightbox, no dark overlay on thumbnail */}
+                      <div className="flex-shrink-0">
+                        {itemImage ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setLightbox({
+                                images: orderImages,
+                                idx: orderImages.indexOf(itemImage),
+                              })
+                            }
+                            className="block w-20 h-24 overflow-hidden rounded-md border border-border focus:outline-none focus:ring-2 focus:ring-primary group relative"
+                            title={isAr ? "عرض الصورة" : "View photo"}
+                          >
+                            <img
+                              src={itemImage}
+                              alt=""
+                              className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105"
+                            />
+                            {/* Subtle zoom icon — light overlay only, no full black */}
+                            <div className="absolute inset-0 bg-black/0 group-hover:bg-black/25 transition-colors duration-200 rounded-md flex items-end justify-end p-1.5">
+                              <div className="bg-white/90 rounded-full p-0.5 opacity-0 group-hover:opacity-100 transition-opacity duration-200">
+                                <ZoomIn className="w-3 h-3 text-gray-800" />
+                              </div>
+                            </div>
+                          </button>
+                        ) : (
+                          <div className="w-20 h-24 rounded-md border border-border bg-muted flex items-center justify-center">
+                            <ShoppingCart className="w-6 h-6 text-muted-foreground" />
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Product details */}
+                      <div className="flex-1 min-w-0 flex flex-col justify-between">
+                        <div>
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="font-semibold text-sm leading-snug">
+                                {productLabel(item.product) || "—"}
+                              </p>
+                              <div className="flex flex-wrap items-center gap-x-2 mt-1">
+                                {item.product?.id && (
+                                  <span className="font-mono text-[10px] text-muted-foreground">
+                                    <span className="ltr-num">#{String(item.product.id).padStart(4, "0")}</span>
+                                  </span>
+                                )}
+                                {(item.product as any)?.barcode && (
+                                  <span className="inline-flex items-center gap-1 font-mono text-[10px] text-muted-foreground bg-muted/60 px-1.5 py-0.5 rounded">
+                                    <Barcode className="w-2.5 h-2.5 shrink-0" />
+                                    <span className="ltr-num">{(item.product as any).barcode}</span>
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            {item.product?.id && (
+                              <a
+                                href={`/product/${item.product.id}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="flex-shrink-0 p-1.5 rounded-md hover:bg-muted transition-colors text-muted-foreground hover:text-foreground"
+                                title={
+                                  isAr ? "فتح صفحة المنتج" : "Open product page"
+                                }
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" />
+                              </a>
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap gap-1.5 mt-2">
+                            <span className="inline-flex items-center text-xs bg-secondary rounded px-2 py-0.5 font-medium">
+                              {t.admin.qty}: <span className="ltr-num">{item.quantity}</span>
+                            </span>
+                            {item.size && (
+                              <span className="inline-flex items-center text-xs bg-secondary rounded px-2 py-0.5 font-medium">
+                                {t.product.size}: {item.size}
+                              </span>
+                            )}
+                            {item.color && (
+                              <span className="inline-flex items-center text-xs bg-secondary rounded px-2 py-0.5 font-medium">
+                                {t.product.color}: {item.color}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="mt-2 text-sm">
+                          {item.quantity > 1 && (
+                            <p className="text-xs text-muted-foreground">
+                              {isAr ? "سعر الوحدة" : "Unit price"}:{" "}
+                              {regularPrice > 0 && (
+                                <><span className="ltr-num line-through">₪{regularPrice.toFixed(2)}</span>{" "}</>
+                              )}
+                              <span className="ltr-num">₪{parseFloat(item.price).toFixed(2)}</span>
+                            </p>
+                          )}
+                          {regularPrice > 0 && orderDetails.order.paymentMethod !== "Exchange" ? (
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                              {/* line-through on the number itself: it does not reach into an inline-block child */}
+                              <span className="ltr-num text-xs line-through text-muted-foreground">₪{(regularPrice * item.quantity).toFixed(2)}</span>
+                              <span className="font-semibold">
+                                <span className="ltr-num">₪{(parseFloat(item.price) * item.quantity).toFixed(2)}</span>
+                              </span>
+                              <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800/60" data-testid={`tag-sale-${item.id}`}>
+                                {isAr ? "تخفيض" : "Sale"} <span className="ltr-num">−₪{((regularPrice - parseFloat(item.price)) * item.quantity).toFixed(2)}</span>
+                              </span>
+                            </div>
+                          ) : orderDetails.order.paymentMethod === "Exchange" ? (
+                            <div className="flex items-center gap-2">
+                              <span className="ltr-num text-xs line-through text-muted-foreground">₪{(parseFloat(item.price) * item.quantity).toFixed(2)}</span>
+                              <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                                <span className="ltr-num">₪0.00</span>
+                              </span>
+                            </div>
+                          ) : (
+                            <p className="font-semibold">
+                              <span className="ltr-num">₪{(parseFloat(item.price) * item.quantity).toFixed(2)}</span>
+                            </p>
+                          )}
+                        </div>
+
+                        {/* Admin-only: replace this item's product/color/size/qty, or remove it entirely */}
+                        <div className="flex items-center gap-3 mt-2 pt-2 border-t border-border/50">
+                          <button
+                            type="button"
+                            onClick={() => openReplaceItem(item.id)}
+                            className="flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
+                            data-testid={`button-replace-item-${item.id}`}
+                          >
+                            <Repeat className="w-3 h-3" />
+                            {isAr ? "استبدال" : "Replace"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setItemPendingDelete({ id: item.id, name: productLabel(item.product) })}
+                            className="flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-destructive transition-colors"
+                            data-testid={`button-delete-item-${item.id}`}
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            {isAr ? "حذف" : "Delete"}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {detailDiscounts && (() => {
+                const d = detailDiscounts;
+                const total = parseFloat(orderDetails.order.totalAmount);
+                return (
+                  <div className="border-t pt-4 space-y-1.5 text-sm">
+                    <div className="flex justify-between text-muted-foreground">
+                      <span>{isAr ? "المجموع الفرعي" : "Subtotal"}</span>
+                      <span className="ltr-num">₪{d.subtotal.toFixed(2)}</span>
+                    </div>
+                    {d.codeDiscount > 0 && (
+                      <div className="flex justify-between text-rose-600 dark:text-rose-400">
+                        <span className="flex items-center gap-1.5">
+                          {isAr ? "خصم" : "Discount"}
+                          {d.code && (
+                            <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 font-semibold">
+                              {d.code}
+                            </span>
+                          )}
+                        </span>
+                        <span className="ltr-num">−₪{d.codeDiscount.toFixed(2)}</span>
+                      </div>
+                    )}
+                    {d.exchangeDiscount > 0 && (
+                      <div className="flex justify-between text-rose-600 dark:text-rose-400">
+                        <span>{isAr ? "خصم الاستبدال" : "Exchange discount"}</span>
+                        <span className="ltr-num">−₪{d.exchangeDiscount.toFixed(2)}</span>
+                      </div>
+                    )}
+                    {d.bundleDiscount > 0 && (
+                      <div className="flex justify-between text-rose-600 dark:text-rose-400" data-testid="row-bundle-discount">
+                        <span>{isAr ? "خصم الكمية (عرض السلة)" : "Bundle discount (cart offer)"}</span>
+                        <span className="ltr-num">−₪{d.bundleDiscount.toFixed(2)}</span>
+                      </div>
+                    )}
+                    {d.otherDiscount > 0 && (
+                      <div className="flex justify-between text-rose-600 dark:text-rose-400">
+                        <span>{isAr ? "خصم آخر" : "Other discount"}</span>
+                        <span className="ltr-num">−₪{d.otherDiscount.toFixed(2)}</span>
+                      </div>
+                    )}
+                    {d.credit > 0 && (
+                      <div className="flex justify-between text-amber-700 dark:text-amber-400">
+                        <span>{isAr ? "رصيد نقاط مستخدم" : "Points credit used"}</span>
+                        <span className="ltr-num">−₪{d.credit.toFixed(2)}</span>
+                      </div>
+                    )}
+                    {/* Delivery at its normal price, then what the delivery offer took off it. */}
+                    {d.shippingFull > 0 && (
+                      <div className="flex justify-between text-muted-foreground">
+                        <span>{isAr ? "الشحن" : "Shipping"}</span>
+                        <span className="ltr-num">₪{d.shippingFull.toFixed(2)}</span>
+                      </div>
+                    )}
+                    {d.shippingDiscount > 0 && (
+                      <div className="flex justify-between text-rose-600 dark:text-rose-400" data-testid="row-delivery-discount">
+                        <span className="flex items-center gap-1.5">
+                          <Truck className="w-3.5 h-3.5 shrink-0" />
+                          {d.freeDelivery
+                            ? isAr ? "توصيل مجاني (عرض السلة)" : "Free delivery (cart offer)"
+                            : isAr ? "خصم التوصيل (عرض السلة)" : "Delivery discount (cart offer)"}
+                        </span>
+                        <span className="ltr-num">−₪{d.shippingDiscount.toFixed(2)}</span>
+                      </div>
+                    )}
+                    {d.gift && (
+                      <div className="flex justify-between" data-testid="row-offer-gift">
+                        <span className="flex items-center gap-1.5">
+                          <Gift className="w-3.5 h-3.5 shrink-0" />
+                          {isAr ? `${d.gift} (عرض السلة)` : "Free gift (cart offer)"}
+                        </span>
+                        <span>{isAr ? "مجاناً" : "Free"}</span>
+                      </div>
+                    )}
+                    {d.totalSaved > 0 && (
+                      <div className="text-emerald-700 dark:text-emerald-400 text-xs pt-1">
+                        <div className="flex justify-between">
+                          <span className="font-semibold">
+                            {isAr ? "إجمالي ما وفّره الزبون" : "Total customer saved"}
+                          </span>
+                          <span className="font-bold ltr-num">
+                            ₪{d.totalSaved.toFixed(2)}
+                          </span>
+                        </div>
+                        {d.saleSavings > 0 && (
+                          <p className="text-[11px] mt-0.5 opacity-80">
+                            {isAr
+                              ? <>يشمل <span className="ltr-num">₪{d.saleSavings.toFixed(2)}</span> من تخفيضات أسعار المنتجات</>
+                              : <>Includes <span className="ltr-num">₪{d.saleSavings.toFixed(2)}</span> from sale prices</>}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                    {/* Admin-only: what the customer saved. This view is only
+                        reachable from the admin panel, so it's never
+                        shown to the customer. */}
+                    {(d.totalSaved - d.exchangeDiscount > 0 || d.gift) && (
+                      <p className="text-[10px] text-muted-foreground flex items-center gap-1 pt-0.5">
+                        <Lock className="w-2.5 h-2.5" />
+                        {isAr ? "مرئي للمشرف فقط" : "Visible to admin only"}
+                      </p>
+                    )}
+                    <div className="flex justify-between items-center font-bold text-base pt-2 border-t">
+                      <span>{t.admin.totalLabel}</span>
+                      <span
+                        className={
+                          orderDetails.order.paymentMethod === "Exchange"
+                            ? "text-emerald-600 dark:text-emerald-400"
+                            : ""
+                        }
+                      >
+                        <span className="ltr-num">₪{total.toFixed(2)}</span>
+                      </span>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              <div className="border-t pt-4">
+                <label className="text-sm font-medium">
+                  {t.admin.changeStatus}
+                </label>
+                <Select
+                  value={orderDetails.order.status}
+                  onValueChange={(v) =>
+                    handleStatusChange(orderDetails.order.id, v)
+                  }
+                >
+                  <SelectTrigger
+                    className="w-full mt-2"
+                    data-testid="select-order-status-detail"
+                    >
+                    <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                    {statusOptionsFor(orderDetails?.order).map((s) => (
+                      <SelectItem key={s} value={s}>
+                        {(t.orderStatus as any)?.[s] || s}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          )}
+
+          {/* Lightbox lives inside DialogContent so Radix doesn't block its events */}
+          {lightbox && (
+            <Lightbox
+              images={lightbox.images}
+              startIndex={Math.max(0, lightbox.idx)}
+              onClose={() => setLightbox(null)}
+              isAr={isAr}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <OrderItemEditor
+        open={itemEditorOpen}
+        onOpenChange={setItemEditorOpen}
+        mode={itemEditorMode}
+        language={language as "ar" | "en"}
+        initial={
+          itemEditorMode === "replace" && editingItem
+            ? {
+                productId: editingItem.productId,
+                color: editingItem.color,
+                size: editingItem.size,
+                quantity: editingItem.quantity,
+              }
+            : undefined
+        }
+        isSubmitting={addOrderItem.isPending || updateOrderItem.isPending}
+        onConfirm={handleConfirmItemEdit}
+      />
+
+      <AlertDialog open={!!itemPendingDelete} onOpenChange={(open) => !open && setItemPendingDelete(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{isAr ? "حذف المنتج من الطلب؟" : "Remove this product from the order?"}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {isAr
+                ? `سيتم حذف "${itemPendingDelete?.name || ""}" من الطلب وإعادة الكمية إلى المخزون.`
+                : `"${itemPendingDelete?.name || ""}" will be removed from the order and its quantity returned to stock.`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{isAr ? "إلغاء" : "Cancel"}</AlertDialogCancel>
+            <AlertDialogAction onClick={handleDeleteItem} className="bg-destructive hover:bg-destructive/90">
+              {isAr ? "حذف" : "Remove"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
+  if (only) return windows;
 
   if (!reportsPageEnabled) {
     return (
@@ -1551,478 +2030,23 @@ export default function Orders() {
         )}
       </div>
 
-      {/* Order detail dialog */}
-      <Dialog open={showDetails} onOpenChange={(open) => { setShowDetails(open); if (!open) setLightbox(null); }}>
-        <DialogContent className="w-[calc(100%-1rem)] sm:max-w-2xl rounded-none max-h-[85svh] sm:max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle className="font-display text-xl sm:text-2xl font-mono">
-              {t.profile.orderNumber} <span className="ltr-num">#{selectedOrderId?.toString().padStart(6, "0")}</span>
-            </DialogTitle>
-          </DialogHeader>
-          {orderDetails && (
-            <div className="space-y-6 mt-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <p className="text-xs text-muted-foreground">
-                    {t.admin.customerName}
-                  </p>
-                  <p className="font-medium">{orderDetails.order.fullName}</p>
-                  <OrderTags order={orderDetails.order as any} />
-                  {orderDetails.order.userId == null && (orderDetails.order as any).guestEmail && (
-                  <p className="mt-1 text-xs text-muted-foreground ltr-num">{(orderDetails.order as any).guestEmail}</p>
-                  )}
-                  {orderDetails.linkedUserId && orderDetails.customerEmail && (
-                      <Link
-                        href={`/admin/users?user=${orderDetails.linkedUserId}`}
-                      >
-                        <button
-                          type="button"
-                          className="inline-flex items-center gap-1.5 mt-2 px-2.5 py-1 rounded-md border border-primary/30 bg-primary/5 text-xs font-medium text-primary hover:bg-primary/10 transition-colors"
-                          data-testid="button-order-customer-profile"
-                        >
-                          <UserCircle className="w-3.5 h-3.5 shrink-0" />
-                          <span className="ltr-num truncate max-w-[220px]">
-                            {orderDetails.customerEmail}
-                          </span>
-                        </button>
-                      </Link>
-                    )}
-                </div>
-                <div>
-                  <p className="text-xs text-muted-foreground">
-                    {t.admin.phoneLabel}
-                  </p>
-                  <p className="font-medium"><span className="ltr-num">{orderDetails.order.phone?.startsWith("+") ? orderDetails.order.phone : `+${orderDetails.order.phone}`}</span></p>
-                  {orderDetails.order.phone2 && (
-                    <p className="font-medium text-muted-foreground"><span className="ltr-num">{orderDetails.order.phone2.startsWith("+") ? orderDetails.order.phone2 : `+${orderDetails.order.phone2}`}</span></p>
-                  )}
-                </div>
-                <div className="sm:col-span-2">
-                  <p className="text-xs text-muted-foreground">
-                    {t.admin.deliveryAddress}
-                  </p>
-                  <p className="font-medium">
-                  {(orderDetails.order as any).deliveryMethod === "pickup"
-                  ? tx(`🛍️ استلام من المتجر${(orderDetails.order as any).pickupCode ? ` — رمز الاستلام: ${(orderDetails.order as any).pickupCode}` : ""}`, `🛍️ Store pickup${(orderDetails.order as any).pickupCode ? ` — pickup code: ${(orderDetails.order as any).pickupCode}` : ""}`)
-                  : `${orderDetails.order.address}, ${orderDetails.order.city}`}
-                  </p>
-                </div>
-                {orderDetails.order.shippingRegion && (
-                  <div className="sm:col-span-2">
-                    <p className="text-xs text-muted-foreground">
-                      {isAr ? "منطقة التوصيل" : "Delivery zone"}
-                    </p>
-                    <p className="font-medium">
-                      {zoneNameMap[orderDetails.order.shippingRegion] || orderDetails.order.shippingRegion}
-                    </p>
-                  </div>
-                )}
-                <div>
-                  <p className="text-xs text-muted-foreground flex items-center gap-1">
-                    <CreditCard className="w-3 h-3" />{" "}
-                    {isAr ? "طريقة الدفع" : "Payment"}
-                  </p>
-                  <p className="font-medium">
-                    {orderDetails.order.paymentMethod === "Exchange" ? (
-                      <span className="inline-flex items-center gap-1 bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300 text-xs font-semibold px-2 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-700">
-                        🔄 {isAr ? "استبدال" : "Exchange"}
-                      </span>
-                    ) : (
-                      paymentText(orderDetails.order.paymentMethod, isAr ? "ar" : "en")
-                    )}
-                  </p>
-                  <OrderDiscountTags order={orderDetails.order} items={orderDetails.items} />
-                </div>
-                <div>
-                  <p className="text-xs text-muted-foreground">
-                    {isAr ? "تاريخ الطلب" : "Order date"}
-                  </p>
-                  <p className="font-medium">
-                    <span className="ltr-num">{orderDetails.order.createdAt
-                      ? format(
-                          new Date(orderDetails.order.createdAt),
-                          "yyyy-MM-dd · h:mm aa",
-                        )
-                      : "—"}</span>
-                  </p>
-                </div>
-                {detailDiscounts?.notes && (
-                  <div className="sm:col-span-2">
-                    <p className="text-xs text-muted-foreground">
-                      {t.admin.notesLabel}
-                    </p>
-                    <p className="font-medium">{detailDiscounts.notes}</p>
-                  </div>
-                )}
-              </div>
-
-              <div className="border-t pt-4">
-                <div className="flex items-center justify-between mb-3">
-                  <h3 className="font-semibold">{t.admin.items}</h3>
-                  <button
-                    type="button"
-                    onClick={openAddItem}
-                    className="flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
-                    data-testid="button-add-order-item"
-                  >
-                    <PlusCircle className="w-3.5 h-3.5" />
-                    {isAr ? "إضافة منتج" : "Add product"}
-                  </button>
-                </div>
-                <div className="space-y-3">
-                  {orderDetails.items.map((item, itemIdx) => {
-                    const itemImage = getOrderItemImage(item.product, item.color);
-                    // Regular price when the piece was sold at its sale price (0 when it was not).
-                    const regularPrice = Number(item.originalPrice) > parseFloat(item.price) ? Number(item.originalPrice) : 0;
-                    return (
-                    <div
-                      key={item.id}
-                      className="flex gap-3 border border-border rounded-lg p-3 bg-muted/20"
-                    >
-                      {/* Clickable product image — clean lightbox, no dark overlay on thumbnail */}
-                      <div className="flex-shrink-0">
-                        {itemImage ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setLightbox({
-                                images: orderImages,
-                                idx: orderImages.indexOf(itemImage),
-                              })
-                            }
-                            className="block w-20 h-24 overflow-hidden rounded-md border border-border focus:outline-none focus:ring-2 focus:ring-primary group relative"
-                            title={isAr ? "عرض الصورة" : "View photo"}
-                          >
-                            <img
-                              src={itemImage}
-                              alt=""
-                              className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105"
-                            />
-                            {/* Subtle zoom icon — light overlay only, no full black */}
-                            <div className="absolute inset-0 bg-black/0 group-hover:bg-black/25 transition-colors duration-200 rounded-md flex items-end justify-end p-1.5">
-                              <div className="bg-white/90 rounded-full p-0.5 opacity-0 group-hover:opacity-100 transition-opacity duration-200">
-                                <ZoomIn className="w-3 h-3 text-gray-800" />
-                              </div>
-                            </div>
-                          </button>
-                        ) : (
-                          <div className="w-20 h-24 rounded-md border border-border bg-muted flex items-center justify-center">
-                            <ShoppingCart className="w-6 h-6 text-muted-foreground" />
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Product details */}
-                      <div className="flex-1 min-w-0 flex flex-col justify-between">
-                        <div>
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <p className="font-semibold text-sm leading-snug">
-                                {productLabel(item.product) || "—"}
-                              </p>
-                              <div className="flex flex-wrap items-center gap-x-2 mt-1">
-                                {item.product?.id && (
-                                  <span className="font-mono text-[10px] text-muted-foreground">
-                                    <span className="ltr-num">#{String(item.product.id).padStart(4, "0")}</span>
-                                  </span>
-                                )}
-                                {(item.product as any)?.barcode && (
-                                  <span className="inline-flex items-center gap-1 font-mono text-[10px] text-muted-foreground bg-muted/60 px-1.5 py-0.5 rounded">
-                                    <Barcode className="w-2.5 h-2.5 shrink-0" />
-                                    <span className="ltr-num">{(item.product as any).barcode}</span>
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                            {item.product?.id && (
-                              <a
-                                href={`/product/${item.product.id}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="flex-shrink-0 p-1.5 rounded-md hover:bg-muted transition-colors text-muted-foreground hover:text-foreground"
-                                title={
-                                  isAr ? "فتح صفحة المنتج" : "Open product page"
-                                }
-                              >
-                                <ExternalLink className="w-3.5 h-3.5" />
-                              </a>
-                            )}
-                          </div>
-
-                          <div className="flex flex-wrap gap-1.5 mt-2">
-                            <span className="inline-flex items-center text-xs bg-secondary rounded px-2 py-0.5 font-medium">
-                              {t.admin.qty}: <span className="ltr-num">{item.quantity}</span>
-                            </span>
-                            {item.size && (
-                              <span className="inline-flex items-center text-xs bg-secondary rounded px-2 py-0.5 font-medium">
-                                {t.product.size}: {item.size}
-                              </span>
-                            )}
-                            {item.color && (
-                              <span className="inline-flex items-center text-xs bg-secondary rounded px-2 py-0.5 font-medium">
-                                {t.product.color}: {item.color}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="mt-2 text-sm">
-                          {item.quantity > 1 && (
-                            <p className="text-xs text-muted-foreground">
-                              {isAr ? "سعر الوحدة" : "Unit price"}:{" "}
-                              {regularPrice > 0 && (
-                                <><span className="ltr-num line-through">₪{regularPrice.toFixed(2)}</span>{" "}</>
-                              )}
-                              <span className="ltr-num">₪{parseFloat(item.price).toFixed(2)}</span>
-                            </p>
-                          )}
-                          {regularPrice > 0 && orderDetails.order.paymentMethod !== "Exchange" ? (
-                            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                              {/* line-through on the number itself: it does not reach into an inline-block child */}
-                              <span className="ltr-num text-xs line-through text-muted-foreground">₪{(regularPrice * item.quantity).toFixed(2)}</span>
-                              <span className="font-semibold">
-                                <span className="ltr-num">₪{(parseFloat(item.price) * item.quantity).toFixed(2)}</span>
-                              </span>
-                              <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800/60" data-testid={`tag-sale-${item.id}`}>
-                                {isAr ? "تخفيض" : "Sale"} <span className="ltr-num">−₪{((regularPrice - parseFloat(item.price)) * item.quantity).toFixed(2)}</span>
-                              </span>
-                            </div>
-                          ) : orderDetails.order.paymentMethod === "Exchange" ? (
-                            <div className="flex items-center gap-2">
-                              <span className="ltr-num text-xs line-through text-muted-foreground">₪{(parseFloat(item.price) * item.quantity).toFixed(2)}</span>
-                              <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                                <span className="ltr-num">₪0.00</span>
-                              </span>
-                            </div>
-                          ) : (
-                            <p className="font-semibold">
-                              <span className="ltr-num">₪{(parseFloat(item.price) * item.quantity).toFixed(2)}</span>
-                            </p>
-                          )}
-                        </div>
-
-                        {/* Admin-only: replace this item's product/color/size/qty, or remove it entirely */}
-                        <div className="flex items-center gap-3 mt-2 pt-2 border-t border-border/50">
-                          <button
-                            type="button"
-                            onClick={() => openReplaceItem(item.id)}
-                            className="flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
-                            data-testid={`button-replace-item-${item.id}`}
-                          >
-                            <Repeat className="w-3 h-3" />
-                            {isAr ? "استبدال" : "Replace"}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setItemPendingDelete({ id: item.id, name: productLabel(item.product) })}
-                            className="flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-destructive transition-colors"
-                            data-testid={`button-delete-item-${item.id}`}
-                          >
-                            <Trash2 className="w-3 h-3" />
-                            {isAr ? "حذف" : "Delete"}
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {detailDiscounts && (() => {
-                const d = detailDiscounts;
-                const total = parseFloat(orderDetails.order.totalAmount);
-                return (
-                  <div className="border-t pt-4 space-y-1.5 text-sm">
-                    <div className="flex justify-between text-muted-foreground">
-                      <span>{isAr ? "المجموع الفرعي" : "Subtotal"}</span>
-                      <span className="ltr-num">₪{d.subtotal.toFixed(2)}</span>
-                    </div>
-                    {d.codeDiscount > 0 && (
-                      <div className="flex justify-between text-rose-600 dark:text-rose-400">
-                        <span className="flex items-center gap-1.5">
-                          {isAr ? "خصم" : "Discount"}
-                          {d.code && (
-                            <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 font-semibold">
-                              {d.code}
-                            </span>
-                          )}
-                        </span>
-                        <span className="ltr-num">−₪{d.codeDiscount.toFixed(2)}</span>
-                      </div>
-                    )}
-                    {d.exchangeDiscount > 0 && (
-                      <div className="flex justify-between text-rose-600 dark:text-rose-400">
-                        <span>{isAr ? "خصم الاستبدال" : "Exchange discount"}</span>
-                        <span className="ltr-num">−₪{d.exchangeDiscount.toFixed(2)}</span>
-                      </div>
-                    )}
-                    {d.bundleDiscount > 0 && (
-                      <div className="flex justify-between text-rose-600 dark:text-rose-400" data-testid="row-bundle-discount">
-                        <span>{isAr ? "خصم الكمية (عرض السلة)" : "Bundle discount (cart offer)"}</span>
-                        <span className="ltr-num">−₪{d.bundleDiscount.toFixed(2)}</span>
-                      </div>
-                    )}
-                    {d.otherDiscount > 0 && (
-                      <div className="flex justify-between text-rose-600 dark:text-rose-400">
-                        <span>{isAr ? "خصم آخر" : "Other discount"}</span>
-                        <span className="ltr-num">−₪{d.otherDiscount.toFixed(2)}</span>
-                      </div>
-                    )}
-                    {d.credit > 0 && (
-                      <div className="flex justify-between text-amber-700 dark:text-amber-400">
-                        <span>{isAr ? "رصيد نقاط مستخدم" : "Points credit used"}</span>
-                        <span className="ltr-num">−₪{d.credit.toFixed(2)}</span>
-                      </div>
-                    )}
-                    {/* Delivery at its normal price, then what the delivery offer took off it. */}
-                    {d.shippingFull > 0 && (
-                      <div className="flex justify-between text-muted-foreground">
-                        <span>{isAr ? "الشحن" : "Shipping"}</span>
-                        <span className="ltr-num">₪{d.shippingFull.toFixed(2)}</span>
-                      </div>
-                    )}
-                    {d.shippingDiscount > 0 && (
-                      <div className="flex justify-between text-rose-600 dark:text-rose-400" data-testid="row-delivery-discount">
-                        <span className="flex items-center gap-1.5">
-                          <Truck className="w-3.5 h-3.5 shrink-0" />
-                          {d.freeDelivery
-                            ? isAr ? "توصيل مجاني (عرض السلة)" : "Free delivery (cart offer)"
-                            : isAr ? "خصم التوصيل (عرض السلة)" : "Delivery discount (cart offer)"}
-                        </span>
-                        <span className="ltr-num">−₪{d.shippingDiscount.toFixed(2)}</span>
-                      </div>
-                    )}
-                    {d.gift && (
-                      <div className="flex justify-between" data-testid="row-offer-gift">
-                        <span className="flex items-center gap-1.5">
-                          <Gift className="w-3.5 h-3.5 shrink-0" />
-                          {isAr ? `${d.gift} (عرض السلة)` : "Free gift (cart offer)"}
-                        </span>
-                        <span>{isAr ? "مجاناً" : "Free"}</span>
-                      </div>
-                    )}
-                    {d.totalSaved > 0 && (
-                      <div className="text-emerald-700 dark:text-emerald-400 text-xs pt-1">
-                        <div className="flex justify-between">
-                          <span className="font-semibold">
-                            {isAr ? "إجمالي ما وفّره الزبون" : "Total customer saved"}
-                          </span>
-                          <span className="font-bold ltr-num">
-                            ₪{d.totalSaved.toFixed(2)}
-                          </span>
-                        </div>
-                        {d.saleSavings > 0 && (
-                          <p className="text-[11px] mt-0.5 opacity-80">
-                            {isAr
-                              ? <>يشمل <span className="ltr-num">₪{d.saleSavings.toFixed(2)}</span> من تخفيضات أسعار المنتجات</>
-                              : <>Includes <span className="ltr-num">₪{d.saleSavings.toFixed(2)}</span> from sale prices</>}
-                          </p>
-                        )}
-                      </div>
-                    )}
-                    {/* Admin-only: what the customer saved. This view is only
-                        reachable from the admin panel, so it's never
-                        shown to the customer. */}
-                    {(d.totalSaved - d.exchangeDiscount > 0 || d.gift) && (
-                      <p className="text-[10px] text-muted-foreground flex items-center gap-1 pt-0.5">
-                        <Lock className="w-2.5 h-2.5" />
-                        {isAr ? "مرئي للمشرف فقط" : "Visible to admin only"}
-                      </p>
-                    )}
-                    <div className="flex justify-between items-center font-bold text-base pt-2 border-t">
-                      <span>{t.admin.totalLabel}</span>
-                      <span
-                        className={
-                          orderDetails.order.paymentMethod === "Exchange"
-                            ? "text-emerald-600 dark:text-emerald-400"
-                            : ""
-                        }
-                      >
-                        <span className="ltr-num">₪{total.toFixed(2)}</span>
-                      </span>
-                    </div>
-                  </div>
-                );
-              })()}
-
-              <div className="border-t pt-4">
-                <label className="text-sm font-medium">
-                  {t.admin.changeStatus}
-                </label>
-                <Select
-                  value={orderDetails.order.status}
-                  onValueChange={(v) =>
-                    handleStatusChange(orderDetails.order.id, v)
-                  }
-                >
-                  <SelectTrigger
-                    className="w-full mt-2"
-                    data-testid="select-order-status-detail"
-                    >
-                    <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                    {statusOptionsFor(orderDetails?.order).map((s) => (
-                      <SelectItem key={s} value={s}>
-                        {(t.orderStatus as any)?.[s] || s}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-          )}
-
-          {/* Lightbox lives inside DialogContent so Radix doesn't block its events */}
-          {lightbox && (
-            <Lightbox
-              images={lightbox.images}
-              startIndex={Math.max(0, lightbox.idx)}
-              onClose={() => setLightbox(null)}
-              isAr={isAr}
-            />
-          )}
-        </DialogContent>
-      </Dialog>
-
-      <OrderItemEditor
-        open={itemEditorOpen}
-        onOpenChange={setItemEditorOpen}
-        mode={itemEditorMode}
-        language={language as "ar" | "en"}
-        initial={
-          itemEditorMode === "replace" && editingItem
-            ? {
-                productId: editingItem.productId,
-                color: editingItem.color,
-                size: editingItem.size,
-                quantity: editingItem.quantity,
-              }
-            : undefined
-        }
-        isSubmitting={addOrderItem.isPending || updateOrderItem.isPending}
-        onConfirm={handleConfirmItemEdit}
-      />
-
-      <AlertDialog open={!!itemPendingDelete} onOpenChange={(open) => !open && setItemPendingDelete(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{isAr ? "حذف المنتج من الطلب؟" : "Remove this product from the order?"}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {isAr
-                ? `سيتم حذف "${itemPendingDelete?.name || ""}" من الطلب وإعادة الكمية إلى المخزون.`
-                : `"${itemPendingDelete?.name || ""}" will be removed from the order and its quantity returned to stock.`}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{isAr ? "إلغاء" : "Cancel"}</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDeleteItem} className="bg-destructive hover:bg-destructive/90">
-              {isAr ? "حذف" : "Remove"}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {windows}
     </AdminLayout>
   );
+}
+
+export default function Orders() {
+  return <OrdersPage />;
+}
+
+/** One order's window over the page that is open (the till: components/pos/OrderWindow.tsx). */
+export function OrderWindow({ id, onClose }: { id: number; onClose: () => void }) {
+  // Above the till's own windows, with everything it opens itself (index.css).
+  useEffect(() => {
+    document.body.classList.add("order-over");
+    return () => document.body.classList.remove("order-over");
+  }, []);
+  // A piece scanned while the order is open does not go on the sale behind it.
+  useScanned(() => {});
+  return <OrdersPage only={id} onClose={onClose} />;
 }

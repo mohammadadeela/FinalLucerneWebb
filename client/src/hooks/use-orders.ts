@@ -2,8 +2,9 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, buildUrl } from "@shared/routes";
 import { z } from "zod";
 
-export function useOrders() {
+export function useOrders(enabled = true) {
   return useQuery({
+    enabled,
     queryKey: [api.orders.list.path],
     queryFn: async () => {
       const res = await fetch(api.orders.list.path, { credentials: "include" });

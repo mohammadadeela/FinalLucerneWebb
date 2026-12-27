@@ -597,3 +597,6 @@ html:not(.admin-theme) video:not([controls])::-webkit-media-controls-enclosure {
     color: hsl(var(--muted-foreground));
   }
 }
+
+/* An order opened over the till (components/pos/OrderWindow.tsx) stands above the till's own windows, with its lists and questions */
+body.order-over > :is([role="dialog"], [role="alertdialog"], [data-state], [data-radix-popper-content-wrapper]) { z-index: 92 !important; }

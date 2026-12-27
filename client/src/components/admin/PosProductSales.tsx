@@ -7,6 +7,7 @@ import { ArrowLeftRight, ChevronDown, ChevronLeft, ChevronRight, Globe, Loader2,
 import type { ColorVariant, Product } from "@shared/schema";
 import { sortSizes } from "@/lib/utils";
 import { withSign } from "@/lib/withSign";
+import { useOrderWindow } from "@/components/pos/OrderWindow";
 
 /**
  * The sales button on the POS product window (admins only, beside the cost lock).
@@ -345,9 +346,10 @@ function SalesWindow({
     })[st] ?? (ar ? "لم يصل بعد" : "Not delivered yet");
   const Back = ar ? ChevronLeft : ChevronRight;
 
+  const { openOrder, orderWindow } = useOrderWindow();
   const openRow = (r: SaleRow) => {
     if (r.source === "pos") onOpenInvoice?.(r.orderId);
-    else window.open(`/admin/orders?open=${r.orderId}`, "_blank", "noopener");
+    else void openOrder(r.orderId);
   };
 
   /** Why a line is not a sale, in plain words. */
@@ -742,6 +744,8 @@ function SalesWindow({
           )}
         </div>
       </div>
+      {/* (React passes a press in it on to this window, which would close.) */}
+      {orderWindow && <div onClick={(e) => e.stopPropagation()}>{orderWindow}</div>}
     </div>
   );
 }

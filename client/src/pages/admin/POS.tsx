@@ -940,7 +940,7 @@ function OnScreenKeyboard({
     const digit = (text: string) => <button key={text} {...press} onClick={() => typeText(text)} className={key} data-testid={`button-pad-${text === "." ? "point" : text}`}>{text}</button>;
     return (
       <div className={`fixed inset-x-0 bottom-3 z-[200] flex justify-center px-3 pointer-events-none sm:bottom-6 ${targetEl.closest('[data-testid="pos-cart-panel"]') ? "md:justify-end md:pe-[22.5rem] xl:pe-[27.5rem]" : targetEl.closest('[data-pad="end"]') ? "md:justify-end md:pe-[max(1.5rem,calc((100vw-55rem)/2))]" : targetEl.closest('[data-pad="start"]') ? "md:justify-start md:ps-[max(1.5rem,calc((100vw-55rem)/2))]" : ""}`}>
-        <div ref={containerRef} onMouseDown={holdFocus} dir="ltr" className="pointer-events-auto w-full max-w-[21rem] rounded-3xl border border-border bg-muted p-2.5 shadow-[0_18px_50px_rgba(0,0,0,0.3)]" data-testid="onscreen-keyboard" data-kind="numbers">
+        <div ref={containerRef} data-osk onMouseDown={holdFocus} dir="ltr" className="pointer-events-auto w-full max-w-[21rem] rounded-3xl border border-border bg-muted p-2.5 shadow-[0_18px_50px_rgba(0,0,0,0.3)]" data-testid="onscreen-keyboard" data-kind="numbers">
           <div className="mb-1.5 flex justify-end">
             <button {...press} onClick={onClose} dir={ar ? "rtl" : "ltr"} className="flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold text-muted-foreground active:bg-background" data-testid="button-osk-close"><ChevronDown className="h-4 w-4" />{ar ? "إخفاء" : "Hide"}</button>
           </div>
@@ -972,6 +972,7 @@ function OnScreenKeyboard({
     >
       <div
         ref={containerRef}
+        data-osk
         onMouseDown={holdFocus}
         data-testid="onscreen-keyboard"
         className="pointer-events-auto w-full max-w-xl rounded-2xl border border-white/40 dark:border-white/10 bg-white/25 dark:bg-neutral-900/35 backdrop-blur-xl shadow-[0_8px_32px_rgba(0,0,0,0.25)] px-2.5 pt-2 pb-2.5"
