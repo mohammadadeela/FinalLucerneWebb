@@ -1,9 +1,9 @@
 import type { SeenStock } from "@shared/stockEdit";
 import { copyText } from "@/lib/copy-text";
-import { prepareProductPhotoDownload, type PhotoExportMode } from "@/lib/productPhotoDownload";
+import { downloadProblem, type PhotoExportMode } from "@/lib/productPhotoDownload";
 import { isProductNumber } from "@/lib/productNumber";
 import { useScannedSearch } from "@/lib/scanner";
-import { downloadProductMedia, productVideoRefs } from "@/lib/productMediaDownload";
+import { downloadProductMedia, downloadProductPhotos, productVideoRefs } from "@/lib/productMediaDownload";
 import { ProductVideoDialog } from "@/components/admin/ProductVideoDialog";
 import { Switch } from "@/components/ui/switch";
 import { ProductDownloadMenu } from "@/components/admin/ProductDownloadMenu";
@@ -3252,6 +3252,12 @@ export default function Products() {
    * selected products. The server exports clean, unwatermarked JPEG files
    * directly at the root of a single ZIP (no product/color subfolders).
    */
+  /** Names the products with a photo or a video that is no longer in its place: the download went on without it. */
+  const notDownloaded = (ids: number[]) => {
+    if (!ids.length) return undefined;
+    const names = ids.slice(0, 5).map((id) => `#${id}`).join(language === "ar" ? "، " : ", ") + (ids.length > 5 ? "…" : "");
+    return language === "ar" ? `ملفات غير موجودة، يرجى رفعها من جديد. المنتج: ${names}` : `Files that are no longer there, please upload them again. Product: ${names}`;
+  };
   /**
    * Downloads the videos of the chosen products, alone or together with their main photos.
    * One product shows its own spinner; several show progress on the bar button.
@@ -3279,15 +3285,10 @@ export default function Products() {
         title: withPhotos
           ? (ar ? `تم تحميل ${result.photos} صورة و${result.videos} فيديو` : `Downloaded ${result.photos} photo(s) and ${result.videos} video(s)`)
           : (ar ? `تم تحميل ${result.videos} فيديو` : `Downloaded ${result.videos} video(s)`),
+        description: notDownloaded(result.missing),
       });
-    } catch (err: any) {
-      toast({
-        title: err?.message === "NO_VIDEOS"
-          ? (ar ? "المنتجات المحددة ليس لها فيديوهات" : "The selected products have no videos")
-          : (ar ? "فشل التحميل" : "Download failed"),
-        description: err?.message === "NO_VIDEOS" ? undefined : err?.message,
-        variant: "destructive",
-      });
+    } catch (err) {
+      toast({ title: ar ? "فشل التحميل" : "Download failed", description: downloadProblem(err, ar), variant: "destructive" });
     } finally {
       if (single !== null) setDownloadingPhotoIds((prev) => {
         const next = new Set(prev);
@@ -3306,26 +3307,19 @@ export default function Products() {
     else setBulkPhotoDownloading(true);
     try {
       setPhotoDownloadProgress(language === "ar" ? "جاري تجهيز الصور..." : "Preparing photos...");
-      const { blob, included } = await prepareProductPhotoDownload(ids, mode, (done, total) => {
+      const { included, missing } = await downloadProductPhotos(ids, mode, watermark, (done, total) => {
         setPhotoDownloadProgress(language === "ar" ? `جاري تجهيز الصور ${done}/${total}...` : `Preparing photos ${done}/${total}...`);
-      }, fetch, watermark);
-      const fileUrl = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = fileUrl;
-      anchor.download = `lucerne-${single === null ? ids.length + "-products" : "product-" + single}-${mode}-photos${watermark ? "-wm" : ""}.zip`;
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      window.setTimeout(() => URL.revokeObjectURL(fileUrl), 60000);
+      });
       toast({
         title: language === "ar"
           ? `تم تجهيز تحميل ${included} صورة في ملف ZIP واحد`
           : `Prepared ${included} photo(s) in one ZIP`,
+        description: notDownloaded(missing),
       });
-    } catch (err: any) {
+    } catch (err) {
       toast({
         title: language === "ar" ? "فشل تحميل الصور" : "Photo download failed",
-        description: err.message,
+        description: downloadProblem(err, language === "ar"),
         variant: "destructive",
       });
     } finally {

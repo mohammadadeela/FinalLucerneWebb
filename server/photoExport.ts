@@ -2,6 +2,7 @@ import type { Express } from "express";
 import { sql, inArray } from "drizzle-orm";
 import { db } from "./db";
 import { products as productsTable } from "@shared/schema";
+import { loadMedia } from "./aiStudio";
 import { buildZip, watermarkImage } from "./watermark";
 import sharp from "sharp";
 import { buildAiPhotoHistoryQuery } from "./photoExportQuery";
@@ -166,19 +167,19 @@ export function registerProductPhotoExportRoutes(app: Express) {
       const chosen = selected.slice(offset, offset + partSize);
       const files: { name: string; data: Buffer }[] = [];
       const usedNames = new Set<string>();
-      let failed = 0;
+      /** The products whose photo could not be read (its file is gone). The rest are sent, and these are named. */
+      const missing: number[] = [];
       const convertPhoto = async (photo: PhotoEntry): Promise<{ photo: PhotoEntry; data: Buffer } | null> => {
         try {
           let jpeg: Buffer | undefined;
           for (let attempt = 0; attempt < 2 && !jpeg; attempt++) {
             try {
-              const response = await fetch(photo.url, { signal: AbortSignal.timeout(10000) });
-              if (!response.ok) throw new Error("Image fetch failed: " + response.status);
-              const buffer = Buffer.from(await response.arrayBuffer());
+              const buffer = await loadMedia(photo.url, 10000);
+              // (A photo with no background gets a white one: JPEG would make it black.)
               jpeg = watermark
                 ? await watermarkImage(buffer)
-                : await sharp(buffer, { failOn: "none" }).rotate()
-                    .jpeg({ quality: 93, mozjpeg: true }).toBuffer();
+                : await sharp(buffer, { failOn: "none" }).rotate().flatten({ background: "#ffffff" })
+                    .jpeg({ quality: 93 }).toBuffer();
             } catch (error) {
               if (attempt === 1) throw error;
             }
@@ -186,7 +187,7 @@ export function registerProductPhotoExportRoutes(app: Express) {
           if (!jpeg) throw new Error("Image conversion failed");
           return { photo, data: jpeg };
         } catch (error) {
-          failed++;
+          missing.push(photo.productId);
           console.error("[photo-export] image failed", photo.productId, photo.url, error);
           return null;
         }
@@ -207,17 +208,13 @@ export function registerProductPhotoExportRoutes(app: Express) {
           files.push({ name, data });
         }
       }
-      if (failed || !files.length) return res.status(502).json({
-        message: "Some product photos could not be retrieved. No incomplete ZIP was downloaded. Please retry or check the stored image URLs.",
-      });
-
       const nextOffset = offset + chosen.length < total ? offset + chosen.length : 0;
       res.setHeader("Content-Type", "application/zip");
       res.setHeader("Content-Disposition", 'attachment; filename="lucerne-' + mode + '-photos-part-' + (Math.floor(offset / partSize) + 1) + '.zip"');
       res.setHeader("Cache-Control", "no-store");
       res.setHeader("X-Photos-Total", String(total));
       res.setHeader("X-Photos-Included", String(files.length));
-      res.setHeader("X-Photos-Failed", String(failed));
+      res.setHeader("X-Photos-Missing", missing.join(","));
       res.setHeader("X-Photos-Next-Offset", String(nextOffset));
       return res.send(buildZip(files));
     } catch (error: any) {

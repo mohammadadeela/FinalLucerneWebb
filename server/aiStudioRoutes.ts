@@ -1031,7 +1031,10 @@ export function registerAiStudioRoutes(app: Express, deps: AiStudioDeps) {
         name = [product.id, safeFileName(product.name), safeFileName(colour || "video")].join("-");
       }
 
-      const buffer = await loadBest(url as string, type);
+      // (Read again once: the photo host may not answer for a moment.) A file that is gone is no server error: the
+      // others of the same download go on without it.
+      const buffer = await loadBest(url as string, type).catch(() => loadBest(url as string, type)).catch(() => null);
+      if (!buffer) return res.status(410).json({ message: "The stored file could not be read." });
       let out: Buffer;
       let contentType: string;
       let ext: string;

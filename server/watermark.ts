@@ -60,7 +60,8 @@ export function buildWatermarkSvg(widthPx: number): Buffer {
  * the storefront overlay) and returns a high-quality JPEG.
  */
 export async function watermarkImage(input: Buffer): Promise<Buffer> {
-  const img = sharp(input, { failOn: "none" }).rotate(); // respect EXIF orientation
+  // Respects the EXIF orientation; a photo with no background gets a white one (JPEG would make it black).
+  const img = sharp(input, { failOn: "none" }).rotate().flatten({ background: "#ffffff" });
   const meta = await img.metadata();
   const w = meta.width || 1000;
   // Same visual proportion as the site's "md" watermark on the main image.
@@ -70,7 +71,7 @@ export async function watermarkImage(input: Buffer): Promise<Buffer> {
   const wmSvg = buildWatermarkSvg(wmWidth);
   return img
     .composite([{ input: wmSvg, gravity: "center" }])
-    .jpeg({ quality: 92, mozjpeg: true })
+    .jpeg({ quality: 92 })
     .toBuffer();
 }
 

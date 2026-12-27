@@ -62,39 +62,67 @@ assert.equal(selected.length, 176, "Both AI shots of every color of all 44 produ
 assert.deepEqual(new Set(selected.map((p) => p.color)), new Set(["بني", "أسود"]));
 const entries = selected.map((p) => ({ name: `${p.productId}-${p.color}-${p.index}.jpg`, data: Buffer.from(p.url) }));
 let calls = 0;
-const request: typeof fetch = async (_url, init) => {
+/** The server's answers, four photos at a time; a photo whose file is `gone` is left out and its product named. */
+const answers = (gone: number[] = []): typeof fetch => async (_url, init) => {
   calls++;
   const body = JSON.parse(init!.body as string);
   assert.equal(body.ids.length, 44);
   assert.equal(body.mode, "ai");
-  const end = Math.min(body.offset + 4, entries.length);
-  return new Response(new Uint8Array(buildZip(entries.slice(body.offset, end))), { headers: {
-    "X-Photos-Total": String(entries.length), "X-Photos-Included": String(end - body.offset),
-    "X-Photos-Failed": "0", "X-Photos-Next-Offset": String(end < entries.length ? end : 0),
+  const part = entries.map((entry, i) => ({ entry, i })).slice(body.offset, body.offset + 4), end = body.offset + part.length;
+  const sent = part.filter(({ i }) => !gone.includes(i)).map(({ entry }) => entry);
+  return new Response(new Uint8Array(buildZip(sent)), { headers: {
+    "X-Photos-Total": String(entries.length), "X-Photos-Included": String(sent.length),
+    "X-Photos-Missing": part.filter(({ i }) => gone.includes(i)).map(({ i }) => selected[i].productId).join(","),
+    "X-Photos-Next-Offset": String(end < entries.length ? end : 0),
   } });
 };
-const result = await prepareProductPhotoDownload(products.map((p) => p.id), "ai", () => {}, request);
+const ids = products.map((p) => p.id);
+const result = await prepareProductPhotoDownload(ids, "ai", () => {}, answers());
 const complete = await JSZip.loadAsync(await result.blob.arrayBuffer(), { checkCRC32: true });
 assert.equal(result.included, 176);
+assert.deepEqual(result.missing, []);
 assert.equal(Object.keys(complete.files).length, 176);
 assert.equal(calls, 44);
 for (const entry of entries) assert.deepEqual(await complete.file(entry.name)!.async("nodebuffer"), entry.data);
-let retries = 0;
-await prepareProductPhotoDownload(products.map((p) => p.id), "ai", () => {}, async (...args) => {
-  if (retries++ === 0) return new Response("", { status: 502 });
-  return request(...args);
-});
-await assert.rejects(prepareProductPhotoDownload([1], "ai", () => {}, async () =>
-  new Response(JSON.stringify({ message: "Missing image" }), { status: 502 })), /Missing image/);
-await assert.rejects(prepareProductPhotoDownload([1], "ai", () => {}, async () =>
-  new Response(new Uint8Array(buildZip(entries.slice(0, 1))), { headers: {
-    "X-Photos-Total": "2", "X-Photos-Included": "1", "X-Photos-Failed": "0", "X-Photos-Next-Offset": "0",
-  } })), /Not all product photos/);
-await assert.rejects(prepareProductPhotoDownload([1], "ai", () => {}, async () =>
-  new Response(new Uint8Array(buildZip(entries.slice(0, 1))), { headers: {
-    "X-Photos-Total": "2", "X-Photos-Included": "1", "X-Photos-Failed": "1", "X-Photos-Next-Offset": "0",
-  } })), /incomplete/);
-console.log("44 products / 176 color photos merged into one valid ZIP; retries and incomplete-export checks passed.");
+
+// One photo whose file is gone, and a whole part of them: the rest arrive, and their products are named once.
+const seen: number[] = [];
+const partly = await prepareProductPhotoDownload(ids, "ai", (done) => seen.push(done), answers([5, 8, 9, 10, 11]));
+assert.equal(partly.included, 171);
+assert.deepEqual(partly.missing, [2, 3]);
+assert.equal(seen.at(-1), 176, "The progress reaches its end");
+assert.equal(Object.keys((await JSZip.loadAsync(await partly.blob.arrayBuffer(), { checkCRC32: true })).files).length, 171);
+
+// A server that is restarting is asked again; every other trouble says what it is.
+let tries = 0;
+await prepareProductPhotoDownload(ids, "ai", () => {}, async (...args) => (tries++ === 0 ? new Response("", { status: 502 }) : answers()(...args)));
+const reason = (mode: "main" | "ai", answer: () => Response | Promise<Response>) =>
+  prepareProductPhotoDownload([1], mode, () => {}, async () => answer()).then(() => "downloaded", (err) => err.reason);
+const part = (headers: Record<string, string>) => new Response(new Uint8Array(buildZip(entries.slice(0, Number(headers["X-Photos-Included"])))), { headers });
+assert.equal(await reason("main", () => new Response("{}", { status: 404 })), "no_photos");
+assert.equal(await reason("ai", () => new Response("{}", { status: 404 })), "no_ai_photos");
+assert.equal(await reason("ai", () => new Response("{}", { status: 401 })), "signed_out");
+assert.equal(await reason("ai", () => new Response("{}", { status: 500 })), "failed");
+assert.equal(await reason("ai", () => { throw new TypeError("no connection"); }), "failed");
+assert.equal(await reason("ai", () => part({ "X-Photos-Total": "1", "X-Photos-Included": "0", "X-Photos-Missing": "1", "X-Photos-Next-Offset": "0" })), "unreadable");
+// A photo that is neither in the ZIP nor named as missing is never passed over in silence.
+assert.equal(await reason("ai", () => part({ "X-Photos-Total": "2", "X-Photos-Included": "1", "X-Photos-Missing": "", "X-Photos-Next-Offset": "0" })), "failed");
+
+// Photos kept on this server (no photo host) are downloaded like the others; an address of the browser's own is not.
+const kept = { id: 7, name: "كعب", mainImage: "/uploads/a.webp", images: ["/uploads/a.webp", "/uploads/b.webp", "blob:x"], colorVariants: [] };
+assert.deepEqual(photosForProduct(kept, "main").map((p) => p.url), ["/uploads/a.webp"]);
+assert.deepEqual(photosForProduct(kept, "all").map((p) => p.url), ["/uploads/a.webp", "/uploads/b.webp"]);
+
+// Every video of every colour, once; the product's own field only when no colour has one.
+const { productVideoRefs } = await import("../client/src/lib/productMediaDownload");
+const video = (url: string) => ({ type: "video", url }), photo = { type: "image", url: "p.webp" };
+const withVideos = [
+  { id: 1, videoUrl: "a.mp4", colorVariants: [{ media: [photo, video("a.mp4"), video(" b.mp4 ")] }, { media: [video("b.mp4"), video("c.mp4")] }] },
+  { id: 2, videoUrl: "d.mp4", colorVariants: [] },
+  { id: 3, videoUrl: null, colorVariants: [{ media: [photo] }, {}] },
+];
+assert.deepEqual(productVideoRefs(withVideos, [2, 1, 3, 9]).map((v) => `${v.productId} ${v.url}`), ["2 d.mp4", "1 a.mp4", "1 b.mp4", "1 c.mp4"]);
+console.log("44 products / 176 color photos merged into one valid ZIP; files that are gone, retries, local photos and videos checked.");
 
 const { selectAiPhotoHistory, aiPhotoSeeds } = await import("../server/productPhotoSelection");
 const { buildAiPhotoHistoryQuery } = await import("../server/photoExportQuery");

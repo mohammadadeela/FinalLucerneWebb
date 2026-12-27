@@ -1,4 +1,6 @@
 export type PhotoMode = "main" | "all" | "ai";
+/** A stored photo that can be read: on the photo host, or among this server's own uploads. */
+export const isStoredPhoto = (url: unknown): url is string => typeof url === "string" && /^(https?:\/\/|\/uploads\/)/i.test(url);
 export type PhotoEntry = { productId: number; productName: string; color: string; url: string; index: number; aiGenerated: boolean };
 
 // Before AI provenance was introduced, generation appended outputs after the
@@ -20,7 +22,7 @@ export function photosForProduct(product: any, mode: PhotoMode): PhotoEntry[] {
   const entries: PhotoEntry[] = [];
   const seen = new Map<string, PhotoEntry>();
   const add = (url: unknown, color: string, aiGenerated = false) => {
-    if (typeof url !== "string" || !/^https?:\/\//i.test(url)) return;
+    if (!isStoredPhoto(url)) return;
     const existing = seen.get(url);
     if (existing) {
       existing.aiGenerated ||= aiGenerated;
@@ -72,7 +74,7 @@ export type AiPhotoRecord = { url: string; source_url?: string | null };
 export function aiPhotoSeeds(product: any): PhotoEntry[] {
   const seeds = photosForProduct(product, "ai");
   for (const [i, variant] of (Array.isArray(product.colorVariants) ? product.colorVariants : []).entries()) {
-    if (typeof variant?.originalImage === "string" && /^https?:\/\//i.test(variant.originalImage)) {
+    if (isStoredPhoto(variant?.originalImage)) {
       seeds.push({ productId: product.id, productName: product.name, color: variant.name || `color-${i + 1}`,
         url: variant.originalImage, index: seeds.length + 1, aiGenerated: false });
     }
@@ -84,7 +86,7 @@ export function selectAiPhotoHistory(products: any[], records: AiPhotoRecord[]):
   const indexed = new Set(records.map((record) => record.url));
   const children = new Map<string, string[]>();
   for (const record of records) {
-    if (!record.source_url || !/^https?:\/\//i.test(record.url)) continue;
+    if (!record.source_url || !isStoredPhoto(record.url)) continue;
     const urls = children.get(record.source_url) || [];
     urls.push(record.url);
     children.set(record.source_url, urls);
