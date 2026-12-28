@@ -1047,7 +1047,7 @@ export default function Checkout() {
                 <div className="grid grid-cols-2 gap-3">
                   {([
                     { id: "delivery", icon: Truck, title: language === "ar" ? "توصيل" : "Delivery", sub: language === "ar" ? "إلى باب منزلك" : "To your door" },
-                    { id: "pickup", icon: Store, title: language === "ar" ? "استلام من المتجر" : "Store pickup", sub: language === "ar" ? "مجاني · بالدفع الإلكتروني فقط" : "Free · online payment only" },
+                    { id: "pickup", icon: Store, title: language === "ar" ? "استلام من المتجر" : "Store pickup", sub: language === "ar" ? "بالدفع الإلكتروني فقط" : "Online payment only" },
                   ] as const).map((opt) => {
                     const selected = deliveryMethod === opt.id;
                     const Icon = opt.icon;
@@ -1445,21 +1445,24 @@ export default function Checkout() {
                   <span>{t.checkout.subtotal}</span>
                   <span className="ltr-num">₪{subtotal.toFixed(2)}</span>
                 </div>
-                <div className="flex justify-between text-muted-foreground">
-                  <span className="flex items-center gap-1.5">
-                    <Truck className="w-3.5 h-3.5" />
-                    {t.checkout.shipping}
-                    {deliveryMethod === "delivery" && shippingRegion && <span className="text-xs">({regionLabels[shippingRegion]?.name})</span>}
-                  </span>
-                  <span className={`ltr-num ${shippingRegion ? "font-medium text-foreground" : ""}`}>
-                    {deliveryMethod === "pickup" ? (language === "ar" ? "مجاني" : "Free") : !shippingRegion ? t.checkout.selectRegion : offerQuote.shippingDiscount > 0 ? (
-                      <>
-                        <s className="me-1.5 font-normal text-muted-foreground">₪{shippingCost.toFixed(2)}</s>
-                        {shippingAfterOffer === 0 ? (language === "ar" ? "مجاني" : "Free") : `₪${shippingAfterOffer.toFixed(2)}`}
-                      </>
-                    ) : `₪${shippingCost.toFixed(2)}`}
-                  </span>
-                </div>
+                {/* (Nothing is delivered when she picks it up at the shop.) */}
+                {deliveryMethod === "delivery" && (
+                  <div className="flex justify-between text-muted-foreground">
+                    <span className="flex items-center gap-1.5">
+                      <Truck className="w-3.5 h-3.5" />
+                      {t.checkout.shipping}
+                      {shippingRegion && <span className="text-xs">({regionLabels[shippingRegion]?.name})</span>}
+                    </span>
+                    <span className={`ltr-num ${shippingRegion ? "font-medium text-foreground" : ""}`}>
+                      {!shippingRegion ? t.checkout.selectRegion : offerQuote.shippingDiscount > 0 ? (
+                        <>
+                          <s className="me-1.5 font-normal text-muted-foreground">₪{shippingCost.toFixed(2)}</s>
+                          {shippingAfterOffer === 0 ? (language === "ar" ? "مجاني" : "Free") : `₪${shippingAfterOffer.toFixed(2)}`}
+                        </>
+                      ) : `₪${shippingCost.toFixed(2)}`}
+                    </span>
+                  </div>
+                )}
                 {/* Everything the customer saves on this order (offers, code, bundle, delivery, points) */}
                 {totalSaved > 0.004 && (
                   <div data-testid="row-checkout-total-saved">

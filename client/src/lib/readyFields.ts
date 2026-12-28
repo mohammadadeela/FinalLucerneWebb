@@ -1,16 +1,17 @@
 import { useEffect } from "react";
 import { SCANNED, setNativeInputValue, useScanned, type Field } from "@/lib/scanner";
 
-/* Every field of the admin's pages and the till that takes a number, a code or a search is ready the moment it is pressed:
-   what was in it is taken (selected), so what is typed or scanned next stands in its place. */
+/* Every field of the admin's pages and the till that takes a number or a code is ready the moment it is pressed, and so is
+   every search of the till: what was in it is taken (selected), so what is typed or scanned next stands in its place.
+   (The searches of the other pages keep what is in them.) */
 
 const isField = (el: unknown): el is Field => el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
 
 /** Money, a quantity, a phone number, an invoice's number: no letters go in these. */
 export const takesNumbers = (el: Field) => ["number", "tel"].includes(el.type) || ["decimal", "numeric", "tel"].includes(el.inputMode);
 const isPhone = (el: Field) => el.type === "tel" || el.inputMode === "tel";
-/** A field that looks for something: the "search" key of a phone's keyboard marks it. */
-const isSearch = (el: Field) => el.enterKeyHint === "search";
+/** A field of the till that looks for something: the "search" key of a phone's keyboard marks it. */
+const isSearch = (el: Field) => el.enterKeyHint === "search" && window.location.pathname.startsWith("/admin/pos");
 /** A phone number is put right more often than it is written again, so it is left as it is. */
 const startsAgain = (el: Field) => !el.readOnly && !el.disabled && (isSearch(el) || el.dataset.barcode !== undefined || (takesNumbers(el) && !isPhone(el)));
 

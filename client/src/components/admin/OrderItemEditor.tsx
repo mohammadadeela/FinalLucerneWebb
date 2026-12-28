@@ -121,7 +121,6 @@ export function OrderItemEditor({
     const cv = ((p as any).colorVariants || []) as ColorVariant[];
     setSelectedColor(cv.length > 0 ? color ?? cv[0].name : null);
     setSelectedSize(null);
-    setSearch("");
   };
   // A scanned barcode chooses its piece, in its own colour; the next scan chooses another in its place.
   useScanned(

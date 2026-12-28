@@ -149,7 +149,7 @@ export function ProductPicker({
   const [shown, setShown] = useState(40);
   const searchRef = useRef<HTMLInputElement>(null);
   const find = (typed: string) => { setSearch(typed); setShown(40); };
-  const codeDone = useScannedSearch(searchRef, find);
+  useScannedSearch(searchRef, find);
   const tr = (ar: string, en: string) => (isAr ? ar : en);
 
   const rows = useMemo(
@@ -176,7 +176,6 @@ export function ProductPicker({
   const room = (extra: number) => (maxItems === undefined ? extra : Math.max(0, Math.min(extra, maxItems - total)));
 
   const toggleProduct = (product: any, variants: PickerVariant[]) => {
-    codeDone();
     const next: Selection = singleProduct ? {} : { ...selection };
     if (selection[product.id]) {
       delete next[product.id];
@@ -192,7 +191,6 @@ export function ProductPicker({
   };
 
   const toggleColour = (product: any, index: number) => {
-    codeDone();
     const current = selection[product.id] || [];
     const next: Selection = singleProduct ? {} : { ...selection };
     if (current.includes(index)) {

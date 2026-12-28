@@ -234,6 +234,10 @@ html.admin-theme {
      animation-duration: 200ms, which made this shake run 7× too fast on them. Keep it at 1.4s. */
   animation-duration: 1.4s !important;
   transform-origin: center;
+  /* Drawn over what is beside it. Under it, Safari on phones gives each of its neighbours (the sizes of a
+     shoe) a layer of its own, a hair too short: their lower edge was cut off. */
+  position: relative;
+  z-index: 1;
 }
 
 .pt-navbar {

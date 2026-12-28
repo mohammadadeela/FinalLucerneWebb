@@ -3,7 +3,7 @@ import { copyText } from "@/lib/copy-text";
 import { downloadProblem, type PhotoExportMode } from "@/lib/productPhotoDownload";
 import { isProductNumber } from "@/lib/productNumber";
 import { findByBarcode } from "@/lib/findByBarcode";
-import { isCode, useScanned, useScannedSearch } from "@/lib/scanner";
+import { useScanned, useScannedSearch } from "@/lib/scanner";
 import { downloadProductMedia, downloadProductPhotos, productVideoRefs } from "@/lib/productMediaDownload";
 import { ProductVideoDialog } from "@/components/admin/ProductVideoDialog";
 import { Switch } from "@/components/ui/switch";
@@ -169,14 +169,12 @@ function QuickBarcodeEditor({
   language,
   onSave,
   onSaveColor,
-  onClosed,
   buttonClassName,
 }: {
   product: { id: number; barcode?: string | null; colorVariants?: ColorVariant[] | null };
   language: string;
   onSave: (id: number, barcode: string) => void;
   onSaveColor?: (id: number, colorName: string, barcode: string) => void;
-  onClosed: () => void;
   buttonClassName?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -216,7 +214,6 @@ function QuickBarcodeEditor({
         setOpen(o);
         setScanTarget(null);
         setValue("");
-        if (!o) onClosed();
       }}
     >
       <PopoverTrigger asChild>
@@ -1312,8 +1309,7 @@ export default function Products() {
   const [photoNaturalSizes, setPhotoNaturalSizes] = useState<Record<string, { w: number; h: number }>>({});
   const LOW_RES_THRESHOLD = 800; // px — below this, photos look soft on the product page's ~1200px main viewer
   const searchInputRef = useRef<HTMLInputElement>(null);
-  /** Something was done with the product that was scanned: its code goes, and the search is empty for the next one. */
-  const codeDone = useScannedSearch(searchInputRef, setSearch);
+  useScannedSearch(searchInputRef, setSearch);
   const barcodeInputRef = useRef<HTMLInputElement>(null);
   // True the moment the admin clicks the barcode preview (or focuses the
   // field) to replace it — shows the "ready, scan now" state until a
@@ -1526,7 +1522,7 @@ export default function Products() {
   const [showBarcodePreview, setShowBarcodePreview] = useState(false);
   const [barcodeSearch, setBarcodeSearch] = useState("");
   const barcodeSearchRef = useRef<HTMLInputElement>(null);
-  const labelCodeDone = useScannedSearch(barcodeSearchRef, setBarcodeSearch);
+  useScannedSearch(barcodeSearchRef, setBarcodeSearch);
   const [barcodeCategoryFilter, setBarcodeCategoryFilter] = useState<number | "">("");
   const [barcodeSubcategoryFilter, setBarcodeSubcategoryFilter] = useState<number | "">("");
   // Print labels with or without the price (name + brand + barcode only).
@@ -1558,7 +1554,7 @@ export default function Products() {
   useEffect(() => {
     try {
       localStorage.setItem("lucerne.admin.productFilters.v1", JSON.stringify({
-        search: isCode(search) ? "" : search, categoryFilter, subcategoryFilter, showUncategorized, showNoSubcategory,
+        search, categoryFilter, subcategoryFilter, showUncategorized, showNoSubcategory,
         showLowStock, lowStockCategoryFilter, lowStockSubcategoryFilter,
       }));
     } catch { /* Storage disabled: keep the current in-memory filters. */ }
@@ -4016,17 +4012,10 @@ export default function Products() {
     setDuplicatingId(null);
   };
 
-  // A window opened from the list has closed: the code its product was found by has done its work.
-  const inWindow = isDialogOpen || !!stockPopup || !!colorEditPopup || !!nameEditPopup || !!priceEditPopup || !!categoryEditPopup || !!subcategoryEditPopup;
-  useEffect(() => {
-    if (!inWindow) codeDone();
-  }, [inWindow, codeDone]);
-
   const handleDelete = async (id: number) => {
     if (confirm(t.admin.confirmDelete)) {
       try {
         await deleteProduct.mutateAsync(id);
-        codeDone();
         toast({ title: t.admin.productDeleted });
       } catch (err: any) {
         toast({
@@ -4061,7 +4050,6 @@ export default function Products() {
       else next.add(id);
       return next;
     });
-    codeDone();
   };
 
   const toggleSelectAll = () => {
@@ -7538,7 +7526,6 @@ export default function Products() {
                           language={language}
                           onSave={handleQuickBarcodeSave}
                           onSaveColor={handleQuickColorBarcodeSave}
-                          onClosed={codeDone}
                         />
                         <Button
                           variant="ghost"
@@ -7826,7 +7813,6 @@ export default function Products() {
                         language={language}
                         onSave={handleQuickBarcodeSave}
                         onSaveColor={handleQuickColorBarcodeSave}
-                        onClosed={codeDone}
                         buttonClassName="text-emerald-600 hover:text-emerald-800 hover:bg-emerald-50 h-8 w-8"
                       />
                       <Button
@@ -10732,7 +10718,6 @@ export default function Products() {
                       type="button"
                       onClick={() => {
                         setSelectedBarcodeIds(new Set(allIds));
-                        labelCodeDone();
                       }}
                       className="text-[11px] underline text-muted-foreground hover:text-foreground transition-colors"
                     >
@@ -10801,7 +10786,6 @@ export default function Products() {
                           const next = new Set(selectedBarcodeIds);
                           selected ? next.delete(p.id) : next.add(p.id);
                           setSelectedBarcodeIds(next);
-                          labelCodeDone();
                         }}
                         className={`w-[calc(50%-0.3125rem)] cursor-pointer border-2 rounded-md p-2 flex flex-col items-center gap-1 transition-all select-none sm:w-[175px] ${
                           selected

@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useRef, type RefObject } from "react";
-import { isMobileOS } from "@/lib/device";
+import { useEffect, useRef, type RefObject } from "react";
 import { normalizeArabicDigits } from "@/lib/digits";
 
 /**
@@ -118,31 +117,13 @@ export const isCode = (text: string) => /^[\d\s#-]*\d[\d\s#-]*$/.test(normalizeA
 /**
  * A search that finds by barcode: a scan goes into it without a press on it first, in place of what was there. The scan
  * is left alone while another field has the cursor or another window is open.
- *
- * What comes back is called when something is chosen from what the search found. A code has done its work then: it goes,
- * and the search is empty for the next one. A name stays, with what it found.
  */
-export function useScannedSearch(input: RefObject<HTMLInputElement>, search: (code: string) => void): () => void {
-  const scanned = useRef("");
-  const latest = useRef(search);
-  latest.current = search;
+export function useScannedSearch(input: RefObject<HTMLInputElement>, search: (code: string) => void) {
   useScanned(
     (code) => {
-      scanned.current = code.trim();
-      latest.current(scanned.current);
-      const box = input.current;
-      box?.focus();
-      // What is typed after it stands in its place, as the next scan does.
-      requestAnimationFrame(() => box?.select());
+      search(code.trim());
+      input.current?.focus();
     },
     { takes: (f) => !!input.current && (f === input.current || !f) && !covered(input.current) },
   );
-  return useCallback(() => {
-    const box = input.current, text = box?.value.trim();
-    if (!box || !text || (text !== scanned.current && !isCode(text))) return;
-    scanned.current = "";
-    latest.current("");
-    // Ready for a number typed on real keys too. (A phone would open its keyboard over what was chosen.)
-    if (!isMobileOS() && !covered(box)) box.focus({ preventScroll: true });
-  }, [input]);
 }
