@@ -241,7 +241,8 @@ export function AdminLayout({
               </div>
             )}
           </div>
-          <div className="flex shrink-0 items-center gap-2">
+          {/* (Closer together on a phone, so they all fit beside the page's name.) */}
+          <div className="flex shrink-0 items-center gap-1 sm:gap-2 max-sm:[&_button]:px-2.5 max-[379px]:[&_button]:px-2">
             {isAdmin && <AdminUndoButton />}
             <Button
               variant="outline"
@@ -255,8 +256,7 @@ export function AdminLayout({
               <Globe className="w-4 h-4" />
               <span className="hidden xl:inline">{language === "ar" ? "English" : "العربية"}</span>
             </Button>
-            {/* (On a phone the way to the shop is in the menu.) */}
-            <Link href="/" className="hidden sm:block">
+            <Link href="/">
               <Button variant="outline" size="sm" className="gap-2" aria-label={language === "ar" ? "الموقع" : "Website"} title={language === "ar" ? "الموقع" : "Website"} data-testid="link-goto-website">
                 <ExternalLink className="w-4 h-4" />
                 <span className="hidden xl:inline">{language === "ar" ? "الموقع" : "Website"}</span>
