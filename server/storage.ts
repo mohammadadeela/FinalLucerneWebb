@@ -5,6 +5,7 @@ import { colorFamiliesOf } from "../client/src/lib/colorFamilies";
 import { saleOriginalPrice } from "@shared/orderDiscounts";
 import { invoiceRevision, isDeliverySale, isPosCancelled, movedTotals, pieceReturnsOf, planReturn, planReturnUndo, putBack, stockFields, stockSheet, takeOut, type PaidBy, type PieceReturn, type ReturnRequest, type StockSheet } from "@shared/posReturn";
 import { invoiceLines, posSale } from "@shared/posMath";
+import { invoiceNumber, type PaperNumber } from "@shared/invoiceNumber";
 import { planSwap, type SwapRequest } from "@shared/posSwap";
 import { planEdit, type EditRequest } from "@shared/posEdit";
 import { editedSizes, editedStock, type SeenStock } from "@shared/stockEdit";
@@ -341,6 +342,9 @@ type Move = { productId: number; size?: string | null; color?: string | null; by
 /** `lost`: pieces with no place to go back to, because the product no longer has their colour. */
 type Deleted = { deleted: number; lost: string[] };
 
+/** Where the numbers of the till's invoices come from. */
+const POS_NUMBERS = sql`pg_get_serial_sequence('pos_orders', 'id')::regclass`;
+
 export interface IStorage {
   // User
   getUser(id: number): Promise<User | undefined>;
@@ -448,6 +452,7 @@ export interface IStorage {
   getPosOrderByClientRef(ref: string): Promise<PosOrder | undefined>;
   getPosOrderByOfflineNumber(offlineNumber: string): Promise<PosOrder | undefined>;
   setPosOfflineNumber(id: number, offlineNumber: string, soldAt: Date | null): Promise<PosOrder | undefined>;
+  passPosNumbers(upTo: number): Promise<void>;
   swapPosOrderItems(
     orderId: number,
     input: { swaps: SwapRequest[]; paidBy?: PaidBy },
@@ -1477,7 +1482,8 @@ export class DatabaseStorage implements IStorage {
     // Offline sales already physically happened, so they must be recorded even if online stock has
     // since run out (e.g. a website order took the last piece). With allowOversell, stock clamps at 0
     // instead of rejecting the sale.
-    opts?: { allowOversell?: boolean }
+    // `paper`: the number the customer's paper already has (shared/invoiceNumber.ts).
+    opts?: { allowOversell?: boolean; paper?: PaperNumber | null }
   ): Promise<PosOrder> {
     return await db.transaction(async (tx) => {
       // In the same order everywhere, so two sales of the same shoes never wait for each other.
@@ -1570,9 +1576,34 @@ export class DatabaseStorage implements IStorage {
           }
         }
       }
-      const [created] = await tx.insert(posOrders).values(order).returning();
+      const numbered = opts?.paper ? await this.numberOnPaper(tx, opts.paper) : {};
+      const [created] = await tx.insert(posOrders).values({ ...order, ...numbered }).returning();
       return created;
     });
+  }
+
+  /** The number an invoice sold with no connection gets. */
+  private async numberOnPaper(tx: Pick<typeof db, "execute">, paper: PaperNumber): Promise<{ id: number } | { offlineNumber: string }> {
+    const { last, taken } = (await tx.execute(sql`
+      SELECT coalesce(pg_sequence_last_value(${POS_NUMBERS}), 0)::int AS last,
+        EXISTS (SELECT 1 FROM pos_orders WHERE id = ${paper.number}) AS taken
+    `)).rows[0] as { last: number; taken: boolean };
+    const { id, pass } = invoiceNumber({ ...paper, last, taken });
+    const passed = await this.takePosNumbers(tx, pass);
+    // (Another till may have been given that number this very moment.)
+    return id && (!pass || passed.includes(id)) ? { id } : { offlineNumber: String(paper.number) };
+  }
+
+  private async takePosNumbers(tx: Pick<typeof db, "execute">, count: number): Promise<number[]> {
+    if (count <= 0) return [];
+    const { rows } = await tx.execute(sql`SELECT nextval(${POS_NUMBERS})::int AS n FROM generate_series(1, ${count})`);
+    return rows.map((r) => Number(r.n));
+  }
+
+  /** The numbers up to this one are on papers: no later invoice gets them. */
+  async passPosNumbers(upTo: number): Promise<void> {
+    const { last } = (await db.execute(sql`SELECT coalesce(pg_sequence_last_value(${POS_NUMBERS}), 0)::int AS last`)).rows[0] as { last: number };
+    await this.takePosNumbers(db, invoiceNumber({ number: upTo, printed: upTo, last, taken: true }).pass);
   }
 
   async getPosOrders(): Promise<PosOrder[]> {

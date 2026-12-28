@@ -204,7 +204,8 @@ export function CartContents({ mode, onNavigate }: { mode: "drawer" | "page"; on
       } catch {}
     };
     validateStock();
-  }, [items.map(i => `${i.product.id}:${i.size}:${i.color}:${i.quantity}`).join(",")]);
+    // (The stock too: a piece that sells out while she is here is marked then.)
+  }, [items.map(i => `${i.product.id}:${i.size}:${i.color}:${i.quantity}:${i.product.stockQuantity}`).join(",")]);
 
   const isItemSoldOut = (item: CartItem) => soldOutKeys.has(makeKey(item.product.id, item.size, item.color));
   const availableItems = items.filter(i => !isItemSoldOut(i));

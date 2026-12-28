@@ -19,7 +19,8 @@ const ASSETS = `${VERSION}-assets`;
 const API = `${VERSION}-api`;
 // The same list is in client/src/lib/connection.ts (KEPT_BY_WORKER).
 const API_PATHS = new Set(["/api/auth/me", "/api/products", "/api/categories", "/api/subcategories", "/api/site-settings", "/api/pos/orders", "/api/pos/withdrawals"]);
-const NETWORK_TIMEOUT_MS = 5000;
+const NETWORK_TIMEOUT_MS = 5000; // until it begins to answer
+const BODY_TIMEOUT_MS = 15000; // and from there to its end
 const MAX_ASSETS = 160;
 
 const OFFLINE_PAGE = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Lucerne POS</title>
@@ -64,10 +65,19 @@ self.addEventListener("message", (event) => {
   if (event.data && event.data.type === "clear-api-cache") event.waitUntil(caches.delete(API));
 });
 
-function fetchWithTimeout(input, init, ms) {
+/* The whole answer, or none: a connection can go after its first bytes, and what waits for the rest would wait for ever. */
+async function fetchWithTimeout(input, init) {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), ms);
-  return fetch(input, Object.assign({}, init, { signal: ctrl.signal })).finally(() => clearTimeout(timer));
+  let timer = setTimeout(() => ctrl.abort(), NETWORK_TIMEOUT_MS);
+  try {
+    const res = await fetch(input, Object.assign({}, init, { signal: ctrl.signal }));
+    clearTimeout(timer);
+    timer = setTimeout(() => ctrl.abort(), BODY_TIMEOUT_MS);
+    const body = res.status === 204 || res.status === 304 ? null : await res.arrayBuffer();
+    return new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers });
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function trim(cacheName, max) {
@@ -79,7 +89,7 @@ async function trim(cacheName, max) {
 async function posPage(url) {
   const cache = await caches.open(SHELL);
   try {
-    const res = await fetchWithTimeout(url.pathname + url.search, { cache: "no-cache" }, NETWORK_TIMEOUT_MS);
+    const res = await fetchWithTimeout(url.pathname + url.search, { cache: "no-cache" });
     // Both POS pages are the same app shell, so one saved copy serves them both.
     if (res.ok && (res.headers.get("content-type") || "").includes("text/html")) await cache.put("/admin/pos", res.clone());
     return res;
@@ -103,7 +113,7 @@ async function assetFirst(req) {
 async function apiNetworkFirst(req) {
   const cache = await caches.open(API);
   try {
-    const res = await fetchWithTimeout(req, undefined, NETWORK_TIMEOUT_MS);
+    const res = await fetchWithTimeout(req);
     if (res.ok) await cache.put(req, res.clone());
     else if (res.status === 401 || res.status === 403) await cache.delete(req); // logged out: never keep serving an old login
     return res;

@@ -73,6 +73,10 @@ jobs:
         run: node_modules/.bin/tsx script/test-pos-swap.ts
       - name: An invoice put right after the sale
         run: node_modules/.bin/tsx script/test-pos-edit.ts
+      - name: The number of an invoice sold with no connection
+        run: node_modules/.bin/tsx script/test-invoice-number.ts
+      - name: What an open page is brought again by
+        run: node_modules/.bin/tsx script/test-shop-news.ts
       - name: Scanned codes
         run: node_modules/.bin/tsx script/test-find-barcode.ts
       - name: A product's page saved while the shop goes on selling

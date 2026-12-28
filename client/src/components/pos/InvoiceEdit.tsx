@@ -15,6 +15,7 @@ import { useScanned } from "@/lib/scanner";
 import { productNumberFirst, typedProductNumber } from "@/lib/productNumber";
 import { itemName } from "@/lib/productNames";
 import { translateColorName } from "@/lib/colorFamilies";
+import { enters } from "@/lib/enterKey";
 import { typedAmount } from "@/lib/typedAmount";
 import { ScanButton } from "@/components/pos/BarcodeCamera";
 import { Thumb, answers, colorStock, getPosSizeHints, hasAnyStock, imageOf, listPriceOf, sizesOf, stockOf, variantsOf } from "@/components/pos/pieces";
@@ -327,6 +328,8 @@ export function InvoiceEditDialog({ order, products, ar, lifted, onClose, onSave
                 type="text" inputMode="decimal" value={r.price} placeholder="0"
                 onFocus={(e) => e.currentTarget.select()}
                 onChange={(e) => change(r.key, { price: typedAmount(e.target.value) })}
+                onKeyDown={enters()}
+                enterKeyHint="done"
                 aria-label={t("سعر القطعة", "Price of one")}
                 className="w-0 min-w-0 flex-1 bg-transparent text-end text-base font-bold tabular-nums outline-none"
                 data-testid={`input-edit-price-${r.key}`}
@@ -464,7 +467,7 @@ export function InvoiceEditDialog({ order, products, ar, lifted, onClose, onSave
   const amountField = (value: string, set: (typed: string) => void, label: string, testId: string, wrong = false) => (
     <label className={`flex h-11 min-w-0 flex-1 items-center gap-1 rounded-xl border-2 bg-background px-3 focus-within:border-foreground ${wrong ? "border-red-400" : "border-border"}`} dir="ltr">
       <span className="text-sm font-semibold text-muted-foreground">₪</span>
-      <input type="text" inputMode="decimal" value={value} placeholder="0" onFocus={(e) => e.currentTarget.select()} onChange={(e) => set(typedAmount(e.target.value))} aria-label={label} className="w-0 min-w-0 flex-1 bg-transparent text-end text-base font-bold tabular-nums outline-none" data-testid={testId} />
+      <input type="text" inputMode="decimal" value={value} placeholder="0" onFocus={(e) => e.currentTarget.select()} onChange={(e) => set(typedAmount(e.target.value))} onKeyDown={enters()} enterKeyHint="done" aria-label={label} className="w-0 min-w-0 flex-1 bg-transparent text-end text-base font-bold tabular-nums outline-none" data-testid={testId} />
     </label>
   );
   const ways: { key: PaymentMethod; label: string; icon: typeof Banknote }[] = [
@@ -532,7 +535,7 @@ export function InvoiceEditDialog({ order, products, ar, lifted, onClose, onSave
               </button>
               <div>
                 <span className={title}>{t("ملاحظة", "Note")}</span>
-                <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} className="h-11 w-full rounded-xl border-2 border-border bg-background px-3 text-base outline-none focus:border-foreground sm:text-sm" aria-label={t("ملاحظة", "Note")} data-testid="input-edit-note" />
+                <input value={note} onChange={(e) => setNote(e.target.value)} onKeyDown={enters()} enterKeyHint="done" maxLength={1000} className="h-11 w-full rounded-xl border-2 border-border bg-background px-3 text-base outline-none focus:border-foreground sm:text-sm" aria-label={t("ملاحظة", "Note")} data-testid="input-edit-note" />
               </div>
             </section>
           )}

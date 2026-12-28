@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Check, MapPin, Pencil, User, X } from "lucide-react";
+import { enters } from "@/lib/enterKey";
 
 /**
  * Where a delivery sale rung up on the POS is going: the delivery zone (the same zones the
@@ -34,7 +35,7 @@ export function zoneLabel(zones: DeliveryZone[], id: string | null | undefined, 
  * and a box for the customer's name (optional).
  */
 export function DeliveryAreaPicker({
-  zones, region, city, customer, onRegion, onCity, onCustomer, ar,
+  zones, region, city, customer, onRegion, onCity, onCustomer, onDone, ar,
 }: {
   zones: DeliveryZone[];
   region: string;
@@ -43,6 +44,8 @@ export function DeliveryAreaPicker({
   onRegion: (id: string) => void;
   onCity: (city: string) => void;
   onCustomer: (name: string) => void;
+  /** Enter in one of its fields. */
+  onDone: () => void;
   ar: boolean;
 }) {
   const picks = picksFor(zones.find((z) => z.id === region));
@@ -89,6 +92,8 @@ export function DeliveryAreaPicker({
             type="text"
             value={typed}
             onChange={(e) => onCity(e.target.value.slice(0, 60))}
+            onKeyDown={enters(onDone)}
+            enterKeyHint="done"
             placeholder={ar ? (picks.length > 0 ? "مدينة أو قرية أخرى" : "المدينة أو القرية") : picks.length > 0 ? "Another city or village" : "City or village"}
             className="h-9 w-full rounded-xl border border-border bg-background px-3 text-sm outline-none transition-colors focus:border-foreground"
             data-testid="input-delivery-city"
@@ -101,6 +106,8 @@ export function DeliveryAreaPicker({
           type="text"
           value={customer}
           onChange={(e) => onCustomer(e.target.value.slice(0, 80))}
+          onKeyDown={enters(onDone)}
+          enterKeyHint="done"
           placeholder={ar ? "اسم الزبون (اختياري)" : "Customer name (optional)"}
           className="h-9 w-full rounded-xl border border-border bg-background ps-9 pe-3 text-sm outline-none transition-colors focus:border-foreground"
           data-testid="input-delivery-customer"
@@ -184,7 +191,7 @@ export function InvoiceDeliveryArea({
       </div>
       {editing && (
         <div className="mt-2.5 space-y-2">
-          <DeliveryAreaPicker zones={zones} region={region} city={city} customer={customer} onRegion={setRegion} onCity={setCity} onCustomer={setCustomer} ar={ar} />
+          <DeliveryAreaPicker zones={zones} region={region} city={city} customer={customer} onRegion={setRegion} onCity={setCity} onCustomer={setCustomer} onDone={() => void save()} ar={ar} />
           {failed && <p className="text-[11px] font-semibold text-red-600">{ar ? "لم يتم الحفظ، يرجى المحاولة مرة أخرى" : "Not saved, please try again"}</p>}
           <div className="flex gap-2">
             <button

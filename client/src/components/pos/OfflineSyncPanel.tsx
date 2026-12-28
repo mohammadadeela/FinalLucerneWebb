@@ -7,7 +7,7 @@ import { useLanguage } from "@/i18n";
 import { useToast } from "@/hooks/use-toast";
 import { useConnection } from "@/lib/connection";
 import {
-  describeSale, dismissSale, initOfflineQueue, retrySale, syncPendingSales, syncWithdrawals, useOfflineQueue, usingMemoryFallback,
+  describeSale, dismissSale, initOfflineQueue, numberLabel, retrySale, syncPendingSales, syncWithdrawals, useOfflineQueue, usingMemoryFallback,
   type QueuedSale,
 } from "@/lib/offline-pos";
 
@@ -103,13 +103,13 @@ export default function OfflineSyncPanel() {
   const SaleRow = ({ s }: { s: QueuedSale }) => (
     <li className="rounded-xl border border-border p-3 text-sm" data-testid={`offline-sale-${s.offlineNumber}`} data-status={s.status}>
       <div className="flex items-center justify-between gap-2">
-        <span className="font-mono font-bold ltr-num" dir="ltr">{s.offlineNumber}</span>
+        <span className="font-bold ltr-num" dir="ltr">{numberLabel(s.offlineNumber)}</span>
         {statusChip(s)}
       </div>
       <p className="mt-1 text-xs text-muted-foreground">
         <bdi>{new Date(s.soldAt).toLocaleTimeString(ar ? "ar-u-nu-latn" : "en-GB", { hour: "2-digit", minute: "2-digit" })}</bdi> · <span className="ltr-num">₪{s.total.toFixed(2)}</span> · {pieceCount((s.payload?.items || []).reduce((n: number, i: any) => n + (Number(i?.quantity) || 1), 0), ar)}
       </p>
-      {s.status === "synced" && s.serverOrderId && (
+      {s.status === "synced" && s.serverOrderId && String(s.serverOrderId) !== s.offlineNumber && (
         <p className="mt-1 text-xs font-semibold text-emerald-700">{ar ? "←" : "→"} {ar ? "فاتورة" : "Invoice"} <span className="ltr-num">#{s.serverOrderId}</span></p>
       )}
       {s.status === "failed" && (

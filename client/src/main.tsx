@@ -4,6 +4,7 @@ import "./index.css";
 import { useLanguage } from "./i18n";
 import { protectMedia } from "./lib/protectMedia";
 import { pageLoadFailed } from "./lib/pageLoad";
+import { hearFrom } from "./lib/freshPages";
 
 const lang = useLanguage.getState().language;
 const dir = lang === "ar" ? "rtl" : "ltr";
@@ -24,6 +25,7 @@ window.addEventListener("vite:preloadError", () => {
 //  - The admin area asks for the real photo and video files. The shop never does: it
 //    only ever receives watermarked files under protected addresses
 //    (see server/mediaProtect.ts). The server honours this for logged-in staff only.
+// And every answer: one to a change says what else it changed, for the pages to bring it again (lib/freshPages.ts).
 const nativeFetch = window.fetch.bind(window);
 window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
   try {
@@ -36,12 +38,12 @@ window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
       const headers = new Headers(init?.headers || (typeof input === "object" && !(input instanceof URL) ? input.headers : undefined));
       if (wantsEnglish) headers.set("X-Store-Lang", "en");
       if (inAdminArea) headers.set("X-Lucerne-Area", "admin");
-      return nativeFetch(input, { ...init, headers });
+      return nativeFetch(input, { ...init, headers }).then(hearFrom);
     }
   } catch {
     /* fall through to a plain request */
   }
-  return nativeFetch(input, init);
+  return nativeFetch(input, init).then(hearFrom);
 };
 
 protectMedia();

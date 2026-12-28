@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { format, isSameMonth, isToday, isYesterday } from "date-fns";
 import { HandCoins, Loader2, WifiOff, X } from "lucide-react";
@@ -7,6 +7,7 @@ import { useOutsidePress } from "@/hooks/use-outside-press";
 import { useToast } from "@/hooks/use-toast";
 import { ensureOnline, isNetworkError, isTimeoutError, timeoutSignal } from "@/lib/connection";
 import { dropWithdrawal, keepWithdrawal, newClientRef, useOfflineQueue, type QueuedWithdrawal } from "@/lib/offline-pos";
+import { enters, entersInto } from "@/lib/enterKey";
 import { typedAmount } from "@/lib/typedAmount";
 
 /**
@@ -73,6 +74,7 @@ export function CashWithdrawals({ ar, user, userName, lifted, onClose, onTaken }
   const { list, loading, failed, refetch } = useWithdrawals();
   const [typed, setTyped] = useState("");
   const [reason, setReason] = useState("");
+  const amountRef = useRef<HTMLInputElement>(null), reasonRef = useRef<HTMLInputElement>(null);
   const [saving, setSaving] = useState(false);
   const [days, setDays] = useState<Days>("today");
   // The one whose cancelling is being asked about, and the one that is being cancelled.
@@ -204,6 +206,9 @@ export function CashWithdrawals({ ar, user, userName, lifted, onClose, onTaken }
                   inputMode="decimal"
                   value={typed}
                   onChange={(e) => setTyped(typedAmount(e.target.value).slice(0, 9))}
+                  onKeyDown={amount === null ? undefined : entersInto(reasonRef)}
+                  enterKeyHint="next"
+                  ref={amountRef}
                   placeholder="0"
                   autoComplete="off"
                   autoFocus
@@ -217,8 +222,11 @@ export function CashWithdrawals({ ar, user, userName, lifted, onClose, onTaken }
               <label className="block">
                 <span className={label}>{t("السبب (اختياري)", "What for (optional)")}</span>
                 <input
+                  ref={reasonRef}
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
+                  onKeyDown={amount === null ? entersInto(amountRef) : enters(() => void take())}
+                  enterKeyHint="done"
                   maxLength={200}
                   autoComplete="off"
                   className="h-12 w-full rounded-xl border-2 border-border bg-background px-3.5 text-base outline-none focus:border-foreground"

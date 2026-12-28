@@ -3,12 +3,14 @@ import { timeoutSignal } from "@/lib/connection";
 
 /* Offline sales for the POS page — and only the POS page.
 
-   When the connection is down (or drops in the middle of a sale) the sale is saved on THIS device, the cashier
-   gets a temporary invoice number (OFF-XXX-0001) to print, and the sale is uploaded automatically as soon as the
-   connection is back. What makes this safe:
+   When the connection is down (or drops in the middle of a sale) the sale is saved on THIS device and its invoice
+   prints like any other: the customer has no need to know. The sale is uploaded automatically as soon as the connection
+   is back. What makes this safe:
 
    - Each sale has a unique `clientRef`. The server refuses to create two invoices for the same one, so a retry
      (even after a dropped response) can never duplicate a sale.
+   - The number on the paper is the next one after the last invoice this till knows, and the server gives the invoice
+     that same number (shared/invoiceNumber.ts).
    - The sale keeps its real time and the real cashier when it is uploaded later.
    - Sales live in IndexedDB, so they survive closing the app or restarting the PC. If IndexedDB is unavailable
      the queue falls back to memory (it still works until the page is closed, and the panel says so).
@@ -21,6 +23,7 @@ export type QueuedSaleStatus = "pending" | "failed" | "synced";
 
 export interface QueuedSale {
   clientRef: string;
+  /** The number on the customer's paper. (OFF-XXX-0001 on sales from before.) */
   offlineNumber: string;
   /** ISO time the customer actually paid. */
   soldAt: string;
@@ -120,27 +123,31 @@ export function newClientRef(): string {
   return `S-${Date.now().toString(36)}-${rand(6)}`.toLowerCase();
 }
 
-async function deviceCode(): Promise<string> {
-  let code = await getMeta<string>("deviceCode");
-  if (!code) {
-    code = rand(3);
-    await setMeta("deviceCode", code);
-  }
-  return code;
-}
-
 let numberLock: Promise<unknown> = Promise.resolve();
-/** OFF-<device>-0001, 0002, … — never reused on this device. */
-async function nextOfflineNumber(): Promise<string> {
-  const run = async () => {
-    const [code, n] = [await deviceCode(), ((await getMeta<number>("counter")) || 0) + 1];
-    await setMeta("counter", n);
-    return `OFF-${code}-${String(n).padStart(4, "0")}`;
-  };
+function numbering<T>(run: () => Promise<T>): Promise<T> {
   const p = numberLock.then(run, run);
   numberLock = p.catch(() => {});
   return p;
 }
+/** The invoices as the server has them: the next number goes on from the last one. */
+export const rememberInvoices = (invoices: { id: number }[]) =>
+  numbering(async () => {
+    const known = await getMeta<number>("lastInvoice");
+    const last = invoices.reduce((most, o) => Math.max(most, Number(o.id) || 0), known ?? 0);
+    if (last !== known) await setMeta("lastInvoice", last);
+  });
+/** The number of an invoice sold with no connection. */
+const nextNumber = () =>
+  numbering(async () => {
+    const [known, printed] = [await getMeta<number>("lastInvoice"), await getMeta<number>("lastPrinted")];
+    // A till that has never seen the invoices has nothing to go on from: the time makes a number of its own.
+    if (known === undefined && !printed) return String(Date.now() % 1_000_000_000);
+    const n = Math.max(known ?? 0, printed ?? 0) + 1;
+    await setMeta("lastPrinted", n);
+    return String(n);
+  });
+/** "#1234": how an invoice's number is written. */
+export const numberLabel = (number: string) => (/^\d+$/.test(number) ? `#${number}` : number);
 
 /** Cash taken out of the drawer while there was no connection. */
 export interface QueuedWithdrawal {
@@ -188,7 +195,7 @@ export async function initOfflineQueue() {
 export async function enqueueSale(input: { clientRef: string; payload: any; total: number; sellerId?: number; sellerName?: string }): Promise<QueuedSale> {
   const sale: QueuedSale = {
     clientRef: input.clientRef,
-    offlineNumber: await nextOfflineNumber(),
+    offlineNumber: await nextNumber(),
     soldAt: new Date().toISOString(),
     sellerId: input.sellerId,
     sellerName: input.sellerName,
@@ -234,7 +241,7 @@ export async function dismissSale(clientRef: string) {
 /** Plain-text copy of a sale so nothing is ever lost if it has to be entered by hand. */
 export function describeSale(s: QueuedSale): string {
   const items = (s.payload?.items || []).map((i: any) => `- ${i.name || i.productId} ×${i.quantity}${i.size ? ` (${i.size})` : ""}${i.color ? ` [${i.color}]` : ""} @ ₪${i.price}`).join("\n");
-  return `${s.offlineNumber}\n${new Date(s.soldAt).toLocaleString("en-GB")}\n${items}\nTotal: ₪${s.total.toFixed(2)} (${s.payload?.paymentMethod})${s.lastError ? `\nProblem: ${s.lastError}` : ""}`;
+  return `${numberLabel(s.offlineNumber)}\n${new Date(s.soldAt).toLocaleString("en-GB")}\n${items}\nTotal: ₪${s.total.toFixed(2)} (${s.payload?.paymentMethod})${s.lastError ? `\nProblem: ${s.lastError}` : ""}`;
 }
 
 /* ── Showing stock that already accounts for unsent sales ──────────────── */
@@ -326,6 +333,7 @@ export async function syncPendingSales(): Promise<SyncResult> {
             clientRef: sale.clientRef,
             offlineSale: true,
             offlineNumber: sale.offlineNumber,
+            lastPrinted: await getMeta<number>("lastPrinted"),
             soldAt: sale.soldAt,
             sellerId: sale.sellerId,
           }),

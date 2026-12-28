@@ -2,6 +2,7 @@ import "dotenv/config";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import * as schema from "@shared/schema";
+import { listenTo } from "./shopNews";
 
 const { Pool } = pg;
 
@@ -51,6 +52,9 @@ export const pool = new Pool({
 pool.on("error", (err) => {
   console.error("[db] Pool error (will reconnect):", err.message);
 });
+
+// What is written through any connection is news for the pages that are open.
+listenTo(pool);
 
 export const db = drizzle(pool, { schema });
 

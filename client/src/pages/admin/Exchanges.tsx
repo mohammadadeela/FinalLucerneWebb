@@ -98,8 +98,9 @@ export default function AdminExchanges() {
   };
 
   // Exchange notice (shown on customer exchange page)
-  const [exchangeNote, setExchangeNote] = useState(() => getSetting(siteSettings, "exchange_note"));
-  useEffect(() => { setExchangeNote(getSetting(siteSettings, "exchange_note")); }, [siteSettings]);
+  const savedNote = getSetting(siteSettings, "exchange_note");
+  const [exchangeNote, setExchangeNote] = useState(savedNote);
+  useEffect(() => setExchangeNote(savedNote), [savedNote]);
 
   const saveExchangeNote = useMutation({
     mutationFn: async () => {

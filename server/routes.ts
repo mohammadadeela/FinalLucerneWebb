@@ -44,7 +44,8 @@ import { buildProductSales } from "./productSales";
 import { getDataset, buildAnalyticsResponse, buildCapital, buildCategoryReportResponse, parseMonthParam, localYmd } from "./reports";
 import { getEnvEmployees } from "./staff-env";
 import { auditMiddleware, registerAuditRoutes } from "./audit";
-import { hasExchangeInvoice, isPosCancelled } from "@shared/posReturn";
+import { hasExchangeInvoice, isDeliverySale, isPosCancelled } from "@shared/posReturn";
+import type { PaperNumber } from "@shared/invoiceNumber";
 import { canEditInvoice } from "@shared/posEdit";
 import { discountCoversProduct } from "@shared/discountCodes";
 import { adminUndoMiddleware, registerAdminUndoRoutes } from "./adminUndo";
@@ -56,6 +57,7 @@ import { registerSocialImageRoutes } from "./socialImage";
 import { verifyGuestOrderToken, generateUniquePickupCode, canonicalPhone } from "./checkoutHelpers";
 import { registerGuestVerifyRoutes } from "./guestVerify";
 import { getShippingRates, registerCheckoutRoutes } from "./checkout";
+import { openStaffNews } from "./shopNews";
 import { registerTillOrdersRoute } from "./tillOrders";
 import { registerOrderPaperRoute } from "./orderPaper";
 import { registerWithdrawalRoutes } from "./withdrawals";
@@ -702,11 +704,16 @@ function rememberAiResult(url: string, result: any): void {
   }
 }
 
+/** The browser keeps the list, and asks every time whether it is still the same: an edit is seen at once, and a list
+    that didn't change is not sent again. */
+const KEPT_BUT_ASKED = "no-cache";
+
 export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
   const { hashPassword } = setupAuth(app);
+  openStaffNews(app);
 
   // What the shop pays for its goods never leaves in an ordinary answer (see productCost.ts).
   app.set("json replacer", hideCost);
@@ -2135,7 +2142,7 @@ export async function registerRoutes(
       const limit = Math.min(parseInt(String(req.query.limit || "8")) || 8, 24);
       const days = Math.min(Math.max(parseInt(String(req.query.days || "30")) || 30, 1), 365);
       const items = await storage.getMostOrdered(limit, days);
-      res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
+      res.setHeader("Cache-Control", KEPT_BUT_ASKED);
       return successResponse(res, items);
     } catch (err: any) {
       logProductError("products.most-ordered", err);
@@ -2152,7 +2159,7 @@ export async function registerRoutes(
         .filter((item: any) => item.isFeatured)
         .sort((a: any, b: any) => +new Date(b.createdAt || 0) - +new Date(a.createdAt || 0))
         .slice(0, limit);
-      res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
+      res.setHeader("Cache-Control", KEPT_BUT_ASKED);
       return successResponse(res, items);
     } catch (err: any) {
       logProductError("products.featured", err);
@@ -2174,7 +2181,7 @@ export async function registerRoutes(
       const visit = Math.abs(parseInt(String(req.query.visit || "0")) || 0) % 100000;
       const seen = Math.abs(parseInt(String(req.query.seen || "0")) || 0) || limit;
       const items = await storage.getNewArrivalsMixed(limit, days, visit, seen);
-      res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
+      res.setHeader("Cache-Control", KEPT_BUT_ASKED);
       return successResponse(res, items);
     } catch (err: any) {
       logProductError("products.new-arrivals", err);
@@ -2189,7 +2196,7 @@ export async function registerRoutes(
         .filter((item: any) => item.discountPrice !== null && item.discountPrice !== undefined && Number(item.discountPrice) > 0 && Number(item.discountPrice) < Number(item.price))
         .sort((a: any, b: any) => +new Date(b.createdAt || 0) - +new Date(a.createdAt || 0))
         .slice(0, limit);
-      res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
+      res.setHeader("Cache-Control", KEPT_BUT_ASKED);
       return successResponse(res, items);
     } catch (err: any) {
       logProductError("products.on-sale", err);
@@ -2208,7 +2215,7 @@ export async function registerRoutes(
         .filter((item: any) => !excludeIds.includes(Number(item.id)))
         .sort((a: any, b: any) => +new Date(b.createdAt || 0) - +new Date(a.createdAt || 0))
         .slice(0, limit);
-      res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
+      res.setHeader("Cache-Control", KEPT_BUT_ASKED);
       return successResponse(res, items);
     } catch (err: any) {
       logProductError("products.by-category", err, { params: req.params, query: req.query });
@@ -2251,9 +2258,7 @@ export async function registerRoutes(
       ? catParam.split(",").map(Number).filter((n) => !isNaN(n) && n > 0)
       : undefined;
     const products = await storage.getProducts(categoryIds);
-    // Short cache (was max-age=30 + SWR 120) so POS stock changes reach
-    // browsers within ~10 seconds instead of minutes.
-    res.setHeader("Cache-Control", "public, max-age=10");
+    res.setHeader("Cache-Control", KEPT_BUT_ASKED);
 
     // Fire-and-forget: warm Cloudinary's 400/800/1200 transforms for any main
     // image not yet warmed this server session. This removes the first-view
@@ -2278,8 +2283,7 @@ export async function registerRoutes(
   app.get(api.products.get.path, async (req, res) => {
     const product = await storage.getProduct(Number(req.params.id));
     if (!product) return failureResponse(res, 404, "Product not found");
-    // Short cache (was max-age=30 + SWR 120) — product page stock must be fresh.
-    res.setHeader("Cache-Control", "public, max-age=10");
+    res.setHeader("Cache-Control", KEPT_BUT_ASKED);
     return successResponse(res, product);
   });
 
@@ -4288,13 +4292,17 @@ export async function registerRoutes(
   app.get("/api/pos/orders/:id", async (req, res) => {
     if (!req.isAuthenticated() || !["admin", "employee"].includes(req.user.role)) return res.status(401).json({ message: "Unauthorized" });
     try {
-      // A temporary offline invoice number (OFF-…) is looked up by that number once it has synced.
       const rawId = String(req.params.id || "").trim();
-      const order = /^OFF-/i.test(rawId)
-        ? await storage.getPosOrderByOfflineNumber(rawId.toUpperCase())
-        : await storage.getPosOrderById(parseInt(req.params.id));
+      const own = /^OFF-/i.test(rawId) ? undefined : await storage.getPosOrderById(parseInt(rawId));
+      if (own && req.query.paper === undefined) return res.json(own);
+      // `?paper`: the number was read from one. It may be on the paper of an invoice that has another number
+      // (shared/invoiceNumber.ts). If two have it, the one with a paper is meant: a delivery's isn't printed. With two
+      // papers, the other one is named too.
+      const onPaper = await storage.getPosOrderByOfflineNumber(rawId.toUpperCase());
+      const printed = own && !isDeliverySale(own) ? own : undefined;
+      const order = printed ?? onPaper ?? own;
       if (!order) return res.status(404).json({ message: "Order not found" });
-      res.json(order);
+      res.json(printed && onPaper ? { ...order, twin: onPaper.id } : order);
     } catch (err: any) {
       res.status(500).json({ message: err.message });
     }
@@ -4618,6 +4626,7 @@ export async function registerRoutes(
       const isOfflineSale = (req.body as any).offlineSale === true && !!clientRef;
       let soldAt: Date | null = null;
       let offlineNumber: string | null = null;
+      let paper: PaperNumber | null = null;
       if (isOfflineSale) {
         // Keep the REAL sale time so daily reports/shift summaries land on the right day —
         // but only believe a sane one (not in the future, not absurdly old).
@@ -4626,8 +4635,10 @@ export async function registerRoutes(
         if (Number.isFinite(t.getTime()) && t.getTime() <= now + 5 * 60 * 1000 && t.getTime() >= now - 45 * 24 * 60 * 60 * 1000) {
           soldAt = t;
         }
-        const rawNo = (req.body as any).offlineNumber;
-        offlineNumber = typeof rawNo === "string" && /^OFF-[A-Z0-9-]{1,30}$/.test(rawNo.toUpperCase()) ? rawNo.toUpperCase() : null;
+        // What is on the customer's paper: the number the invoice takes (or OFF-…, from a till not reloaded yet).
+        const rawNo = String((req.body as any).offlineNumber ?? "").toUpperCase();
+        if (/^\d{1,9}$/.test(rawNo)) paper = { number: Number(rawNo), printed: Number((req.body as any).lastPrinted) || 0 };
+        else if (/^OFF-[A-Z0-9-]{1,30}$/.test(rawNo)) offlineNumber = rawNo;
         // Credit the cashier who actually rang it up — but only a real staff account, and the
         // name/role come from the database, never from the request text.
         const claimedId = Number((req.body as any).sellerId);
@@ -4639,7 +4650,9 @@ export async function registerRoutes(
       // It came once before and the till never heard: the customer's paper has the till's own number, which the
       // invoice is found by from now on.
       const alreadyHere = async (order: any) => {
-        const named = offlineNumber && !order.offlineNumber ? await storage.setPosOfflineNumber(order.id, offlineNumber, soldAt) : undefined;
+        const onPaper = offlineNumber ?? (paper && paper.number !== order.id ? String(paper.number) : null);
+        const named = onPaper && !order.offlineNumber ? await storage.setPosOfflineNumber(order.id, onPaper, soldAt) : undefined;
+        if (named && paper) await storage.passPosNumbers(Math.max(paper.number, paper.printed));
         res.json({ ...(named ?? order), duplicate: true });
       };
       if (clientRef) {
@@ -4716,7 +4729,7 @@ export async function registerRoutes(
           ...(soldAt ? { createdAt: soldAt } : {}),
         } as any,
         stockItems,
-        { allowOversell: isOfflineSale }
+        { allowOversell: isOfflineSale, paper }
       );
       } catch (e: any) {
         // Two uploads of the same sale racing: the unique index rejects the loser, which then

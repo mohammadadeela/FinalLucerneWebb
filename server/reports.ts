@@ -29,6 +29,7 @@ import { sql } from "drizzle-orm";
 import { storage } from "./storage";
 import { parseCostUsd, fullCostIls, estimatedCostIls } from "@shared/pricing";
 import { isDeliverySale, posSale } from "@shared/posMath";
+import { lastChange } from "./shopNews";
 
 /* ─────────────────────────── constants & helpers ─────────────────────────── */
 
@@ -344,9 +345,9 @@ async function loadRaw(): Promise<RawData> {
 let cache: { at: number; promise: Promise<Dataset> } | null = null;
 const CACHE_MS = 15_000;
 
-/** Loads + normalises everything. Cached for a few seconds so several report endpoints / tabs share one load. */
+/** Loads + normalises everything. Cached for a few seconds so several report endpoints / tabs share one load; a sale or an edit ends it. */
 export function getDataset(force = false): Promise<Dataset> {
-  if (!force && cache && Date.now() - cache.at < CACHE_MS) return cache.promise;
+  if (!force && cache && Date.now() - cache.at < CACHE_MS && cache.at > lastChange("orders", "invoices", "exchanges", "products", "categories")) return cache.promise;
   const promise = loadRaw().then(buildDataset);
   cache = { at: Date.now(), promise };
   promise.catch(() => { if (cache?.promise === promise) cache = null; });

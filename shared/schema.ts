@@ -378,7 +378,8 @@ export const posOrders = pgTable("pos_orders", {
   clientRef: text("client_ref"),
   // True when the sale was rung up while the POS had no connection and uploaded later.
   offlineSale: boolean("offline_sale").default(false),
-  // The temporary invoice number printed on the receipt while offline (e.g. OFF-PC1-0007).
+  // What the customer's paper says, only when it isn't the invoice's own number: another till had that one already
+  // (invoiceNumber.ts), or the paper is from the days of OFF-PC1-0007.
   offlineNumber: text("offline_number"),
   createdAt: timestamp("created_at").defaultNow(),
 });

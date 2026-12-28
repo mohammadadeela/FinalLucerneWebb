@@ -25,9 +25,10 @@ const kept = (): Map<number, number> => {
 
 /**
  * The till's sales by product, from its invoices (`null` until they are read). The last count is remembered on the
- * device: the till opens with its pieces in their places, instead of moving them once the invoices are there.
+ * device: the till opens with its pieces in their places, instead of moving them once the invoices are there. While an
+ * invoice is rung up (`busy`) it stays as it is: no piece moves under her finger because of a sale on another device.
  */
-export function useSoldAtTill(invoices: readonly any[] | null): Map<number, number> {
+export function useSoldAtTill(invoices: readonly any[] | null, busy: boolean): Map<number, number> {
   const before = useRef<Map<number, number> | null>(null);
   before.current ??= kept();
   const sold = useMemo(() => (invoices ? soldAtTill(invoices) : before.current!), [invoices]);
@@ -37,5 +38,7 @@ export function useSoldAtTill(invoices: readonly any[] | null): Map<number, numb
       localStorage.setItem(KEPT, JSON.stringify(Array.from(sold)));
     } catch {}
   }, [invoices, sold]);
-  return sold;
+  const held = useRef(sold);
+  if (!busy) held.current = sold;
+  return held.current;
 }

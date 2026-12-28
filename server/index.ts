@@ -2,6 +2,8 @@ import "dotenv/config";
 import { TRUSTED_PROXIES } from "./clientIp";
 import { ensureTillOrderTables } from "./tillOrders";
 import { TILL_ORDERS_PATH } from "@shared/tillOrders";
+import { NEWS_PATH, STAFF_NEWS_PATH } from "@shared/shopNews";
+import { openShopNews } from "./shopNews";
 import { startAutoViews } from "./autoViews";
 import express, { type Request, Response, NextFunction } from "express";
 import cors from "cors";
@@ -237,8 +239,8 @@ app.use((req, res, next) => {
 
   res.on("finish", () => {
     const duration = Date.now() - start;
-    // The till asks about website orders every few seconds: "nothing new" is not worth a line.
-    const nothingNew = path === TILL_ORDERS_PATH && res.statusCode === 204;
+    // The till asks about website orders every few seconds, and open pages about changes: "nothing new" is not worth a line.
+    const nothingNew = (path === TILL_ORDERS_PATH && res.statusCode === 204) || path === NEWS_PATH || path === STAFF_NEWS_PATH;
     if (path.startsWith("/api") && !path.startsWith("/api/m/") && !nothingNew) {
       let logLine = `${req.method} ${path} ${res.statusCode} in ${duration}ms`;
       if (!isProdLogger && capturedJsonResponse) {
@@ -275,6 +277,8 @@ app.use("/api", (_req, res, next) => {
   }) as typeof res.json;
   next();
 });
+
+openShopNews(app);
 
 function logUnhandledError(err: any, req: Request) {
   console.error("[global-error]", {

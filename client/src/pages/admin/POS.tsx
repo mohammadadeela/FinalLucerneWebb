@@ -11,6 +11,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { useLanguage, tx, pName } from "@/i18n";
 import { itemName } from "@/lib/productNames";
 import { useOutsidePress } from "@/hooks/use-outside-press";
+import { ToastAction } from "@/components/ui/toast";
 import { useToast } from "@/hooks/use-toast";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import {
@@ -92,7 +93,7 @@ import { optimizeCloudinaryUrl, sortSizes } from "@/lib/utils";
 import { RECEIPT_INSTAGRAM_NAME, RECEIPT_INSTAGRAM_QR_SVG, RECEIPT_SITE_HOST, RECEIPT_SITE_QR_SVG } from "@/lib/receipt-qr";
 import { dayIsEmpty, daySummary, daySummaryPaper } from "@/lib/daySummary";
 import { checkConnectionNow, ensureOnline, isNetworkError, isTimeoutError, timeoutSignal } from "@/lib/connection";
-import { applyPendingToProducts, enqueueSale, loadProductsSnapshot, newClientRef, saveProductsSnapshot, useOfflineQueue } from "@/lib/offline-pos";
+import { applyPendingToProducts, enqueueSale, loadProductsSnapshot, newClientRef, numberLabel, rememberInvoices, saveProductsSnapshot, useOfflineQueue } from "@/lib/offline-pos";
 import ConnectionBanner from "@/components/ConnectionBanner";
 import { lostPieces } from "@/hooks/use-orders";
 import OfflineSyncPanel from "@/components/pos/OfflineSyncPanel";
@@ -112,6 +113,8 @@ import { MoneyDone, type Done } from "@/components/pos/MoneyDone";
 import { pieceColour } from "@/lib/colorFamilies";
 import { counted, pieceCount } from "@/lib/counted";
 import { isMobileOS, isPhone } from "@/lib/device";
+import { enters } from "@/lib/enterKey";
+import { freshNow } from "@/lib/freshPages";
 import { typedAmount } from "@/lib/typedAmount";
 import { findByBarcode } from "@/lib/findByBarcode";
 import { ScanButton } from "@/components/pos/BarcodeCamera";
@@ -417,8 +420,6 @@ interface HeldCart {
 interface CompletedOrder {
   isDelivery?: boolean;
 id: number;
-/** Temporary invoice number (OFF-…) while the sale is only saved on this device. */
-offlineNumber?: string;
   items: PosCartItem[];
   subtotal: number;
   discountAmount: number;
@@ -1877,7 +1878,11 @@ export default function POS() {
     refetchOnWindowFocus: false,
   });
   const allPosOrders = useMemo(() => readPosOrders ?? [], [readPosOrders]);
-  const soldHere = useSoldAtTill(readPosOrders ?? null);
+  // With no connection the next invoice's number goes on from the last one.
+  useEffect(() => {
+    if (readPosOrders) void rememberInvoices(readPosOrders).catch(() => {});
+  }, [readPosOrders]);
+  const soldHere = useSoldAtTill(readPosOrders ?? null, cart.length > 0);
   // An invoice that came back whole stays in the list, but it is no sale: every figure on this page
   // (the day, the months, the chart, the export) goes by the invoices that stand.
   const posOrders = useMemo(() => allPosOrders.filter((o: any) => !isPosCancelled(o)), [allPosOrders]);
@@ -2520,6 +2525,8 @@ export default function POS() {
     },
   });
 
+  // To the statistics or the invoices, and back to the sale: what changed meanwhile is there at once.
+  useEffect(() => freshNow(), [activeTab]);
   useEffect(() => {
     if (!reportsPageEnabled && activeTab === "dashboard") setActiveTab("pos");
   }, [reportsPageEnabled, activeTab]);
@@ -3134,6 +3141,13 @@ export default function POS() {
     (document.activeElement as HTMLElement | null)?.blur();
     barcodeRef.current?.focus();
   };
+  /** The cursor's place: the barcode field, or the amount while the customer is paying. */
+  const paying = cart.length > 0 && !isDelivery ? paymentMethod : null;
+  const cursorHome = () => (paying && paying !== "card" ? cashRef : barcodeRef).current?.focus();
+  // Nothing is left on the invoice: nothing to pay.
+  useEffect(() => {
+    if (!cart.length) setPaymentMethod(null);
+  }, [cart.length]);
 
   /* ── Picker ──────────────────────────────────────────────────────── */
   const openPicker = (product: Product, matchedColorName?: string) => {
@@ -3156,7 +3170,7 @@ export default function POS() {
         duration: 1200,
       });
       dropCode();
-      barcodeRef.current?.focus();
+      cursorHome();
       return;
     }
     // Auto-select the first size that actually has stock for the chosen color
@@ -3199,7 +3213,7 @@ export default function POS() {
     );
     setPickerProduct(null);
     dropCode();
-    barcodeRef.current?.focus();
+    cursorHome();
   };
 
   /* ── Barcode lookup — shared by manual field entry & global scanner capture ── */
@@ -3540,7 +3554,7 @@ export default function POS() {
       <div class="cash-row"><span>نقدي</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${order.cashReceived.toFixed(2)}</span></div>
       <div class="cash-row"><span>بطاقة</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${order.cardReceived.toFixed(2)}</span></div>`
         : "";
-    const receiptHtml = `<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="UTF-8"><title>${isExchangeInvoice ? "فاتورة تبديل" : "فاتورة"} ${order.offlineNumber ?? `#${order.id}`}</title>
+    const receiptHtml = `<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="UTF-8"><title>${isExchangeInvoice ? "فاتورة تبديل" : "فاتورة"} #${order.id}</title>
 <style>
   *{margin:0;padding:0;box-sizing:border-box}body{font-family:'Segoe UI',Tahoma,Arial,sans-serif;background:#fff;color:#1a1a1a;max-width:360px;margin:0 auto;padding:0 20px 20px;font-size:13px}
   .hdr{text-align:center;padding-bottom:18px}.hdr-bar{height:3px;background:linear-gradient(90deg,#e8d5b7,#1a1a1a 40%,#e8d5b7);margin-bottom:6px;border-radius:2px}
@@ -3613,8 +3627,7 @@ export default function POS() {
   }
 </style></head><body>
 <div class="hdr"><div class="hdr-bar"></div><svg style="width:60px;height:46px;margin:0 auto 2px;display:block;" version="1.0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 393 297"><g transform="translate(0,297) scale(0.1,-0.1)" fill="#000" stroke="#000" stroke-width="6"><path d="M2685 2594 c-179 -27 -296 -59 -490 -136 -259 -103 -609 -284 -965 -501 -126 -77 -160 -104 -160 -124 0 -26 34 -12 158 65 434 269 823 464 1138 571 167 57 252 73 379 75 100 1 115 -1 160 -25 105 -53 147 -157 126 -310 -15 -115 -53 -252 -108 -389 -114 -287 -230 -468 -408 -638 -133 -127 -246 -199 -407 -257 -76 -27 -77 -27 -101 -9 -113 89 -164 123 -242 160 -128 61 -190 76 -342 81 -115 5 -141 3 -201 -16 -114 -34 -167 -103 -125 -159 11 -15 37 -37 59 -49 52 -30 240 -89 334 -105 102 -17 356 -17 449 1 l74 15 49 -55 c67 -75 133 -175 176 -267 33 -70 37 -85 37 -163 0 -78 -2 -89 -27 -122 -16 -20 -53 -48 -85 -64 -55 -27 -64 -28 -198 -28 -145 0 -184 8 -345 66 -194 71 -407 241 -518 414 -151 234 -171 410 -152 1340 4 223 3 256 -13 301 -37 107 -122 196 -225 235 -71 26 -176 37 -187 19 -12 -19 23 -40 64 -40 69 0 161 -41 217 -96 57 -57 104 -160 104 -227 0 -39 -17 -49 -39 -24 -6 8 -35 19 -64 26 -103 23 -199 -28 -248 -133 -59 -124 -18 -252 87 -274 60 -13 151 6 196 40 18 14 37 26 42 27 6 0 10 -131 11 -337 2 -555 40 -725 211 -949 208 -272 589 -458 899 -440 163 10 250 52 298 146 64 128 4 322 -165 534 -32 39 -58 75 -58 80 0 4 10 12 23 17 12 5 56 23 99 40 222 90 465 318 620 583 130 221 234 512 257 716 20 186 -46 322 -179 366 -48 16 -166 26 -215 19z m-1854 -495 c30 -12 55 -50 64 -99 9 -50 -36 -135 -92 -174 -34 -23 -53 -29 -102 -30 -53 -1 -64 2 -87 26 -38 37 -44 107 -14 175 45 104 128 141 231 102z m759 -1010 c92 -23 220 -84 294 -139 100 -73 76 -85 -169 -85 -189 1 -281 15 -424 66 -113 39 -145 59 -149 91 -5 38 38 61 173 92 38 9 200 -6 275 -25z"/></g></svg><div class="hdr-logo">LUCERNE</div><div class="hdr-sub">B O U T I Q U E</div><div class="hdr-city">رام الله</div><div class="hdr-bar-bottom"></div>${isExchangeInvoice ? `<div class="exchange-badge">🔄 فاتورة تبديل &nbsp;·&nbsp; EXCHANGE INVOICE</div>` : ""}</div>
-<div class="meta"><div class="meta-inv">${isExchangeInvoice ? "فاتورة تبديل" : "فاتورة"} &nbsp;<span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">${order.offlineNumber ?? `#${order.id}`}</span></div><div style="text-align:left;"><div class="meta-date" style="direction:ltr;unicode-bidi:isolate;">${dateStr}</div><div class="meta-time" style="direction:ltr;unicode-bidi:isolate;">${timeStr}</div></div></div>
-${order.offlineNumber ? `<div style="text-align:center;font-size:10px;font-weight:700;border:1.5px dashed #000;border-radius:5px;padding:5px 6px;margin:0 0 10px;">فاتورة مؤقتة — تُعتمد تلقائياً عند عودة الاتصال</div>` : ""}
+<div class="meta"><div class="meta-inv">${isExchangeInvoice ? "فاتورة تبديل" : "فاتورة"} &nbsp;<span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">#${order.id}</span></div><div style="text-align:left;"><div class="meta-date" style="direction:ltr;unicode-bidi:isolate;">${dateStr}</div><div class="meta-time" style="direction:ltr;unicode-bidi:isolate;">${timeStr}</div></div></div>
 ${sellerHtml}
 ${noteHtml}
 <table><thead><tr><th>المنتج</th><th>الكمية</th><th>المجموع</th></tr></thead><tbody>${itemsHtml}</tbody></table>
@@ -3624,7 +3637,7 @@ ${noteHtml}
   ${splitHtml}
   ${order.paymentMethod === "cash" && order.cashReceived > 0 ? `<div class="cash-row"><span>المبلغ المدفوع</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${order.cashReceived.toFixed(2)}</span></div><div class="change-row"><span class="label">الباقي للزبون</span><span class="amount" style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${order.change.toFixed(2)}</span></div>` : ""}
 </div>
-<div class="inv-barcode">${renderBarcodeSvg(String(order.offlineNumber ?? order.id), { height: 40, width: 1.8, fontSize: 12 })}</div>
+<div class="inv-barcode">${renderBarcodeSvg(String(order.id), { height: 40, width: 1.8, fontSize: 12 })}</div>
 <div class="ftr"><div class="ftr-dots">· · · · · · · · · · · ·</div><div class="ftr-thanks">شكراً لتسوقكم</div><div class="ftr-brand">LUCERNE BOUTIQUE</div>${isExchangeInvoice ? `<div class="ftr-policy exchange-lock">أي منتج في فاتورة التبديل هذه لا يمكن تبديله مرة أخرى</div>` : `<div class="ftr-policy strong">يجب إحضار هذه الفاتورة لإتمام أي عملية تبديل</div><div class="ftr-policy">مدة التبديل: يومان (٤٨ ساعة) من تاريخ الشراء فقط</div>`}<div class="ftr-policy">القطع الرسمية لا تُبدَّل &nbsp;·&nbsp; الفساتين لا تُبدَّل &nbsp;·&nbsp; العبايات لا تُبدَّل &nbsp;·&nbsp; لا يوجد إرجاع لجميع القطع</div></div>
 <div class="ftr-qr"><div class="ftr-qr-title">امسح الرمز</div><div class="ftr-qr-row"><div class="ftr-qr-item"><div class="ftr-qr-code">${RECEIPT_SITE_QR_SVG}</div><div class="ftr-qr-name">موقعنا الإلكتروني</div><div class="ftr-qr-url">${RECEIPT_SITE_HOST}</div></div><div class="ftr-qr-item"><div class="ftr-qr-code">${RECEIPT_INSTAGRAM_QR_SVG}</div><div class="ftr-qr-name">انستغرام</div><div class="ftr-qr-url">${RECEIPT_INSTAGRAM_NAME}</div></div></div></div>
 </body></html>`;
@@ -3797,11 +3810,10 @@ ${noteHtml}
     };
 
     // Finish the sale on screen: receipt dialog, customer display, cleared cart, print. Used for normal sales AND
-    // for sales saved on this device (those carry a temporary OFF- invoice number).
-    const finalizeSale = (order: any, offlineNumber?: string) => {
+    // for sales saved on this device (`waiting`: the server doesn't have it yet).
+    const finalizeSale = (order: any, waiting = false) => {
       const finished: CompletedOrder = {
-        id: order.id ?? 0,
-        offlineNumber,
+        id: order.id,
         items: [...cart],
         subtotal: cartSubtotal,
         discountAmount,
@@ -3857,7 +3869,7 @@ ${noteHtml}
       setCashReceived("");
       setCardReceived("");
       // On this till's list at once, whatever the connection does next.
-      if (order.id) qc.setQueryData<any[]>(["/api/pos/orders"], (list) => (list && !list.some((o) => o.id === order.id) ? [order, ...list] : list));
+      if (!waiting) qc.setQueryData<any[]>(["/api/pos/orders"], (list) => (list && !list.some((o) => o.id === order.id) ? [order, ...list] : list));
       qc.invalidateQueries({ queryKey: ["/api/products"] });
       qc.invalidateQueries({ queryKey: ["/api/pos/orders"] });
       qc.invalidateQueries({ queryKey: ["/api/stats"] });
@@ -3865,12 +3877,12 @@ ${noteHtml}
       setDone({
         id: Date.now(),
         title: delivery ? (ar ? "تم تسجيل طلب التوصيل" : "Delivery order saved") : ar ? "تم البيع" : "Sale done",
-        number: offlineNumber ?? `#${order.id}`,
+        number: `#${order.id}`,
         change: changeAmount,
         note: [
           paymentMethod === "card" ? (ar ? "مدفوعة بالبطاقة." : "Paid by card.") : "",
           paymentMethod === "split" ? (ar ? `نقدي ₪${cashAmt.toFixed(2)} وبطاقة ₪${cardAmt.toFixed(2)}.` : `Cash ₪${cashAmt.toFixed(2)} and card ₪${cardAmt.toFixed(2)}.`) : "",
-          offlineNumber ? (ar ? "لا يوجد اتصال: حُفظت على الجهاز وستُرسل تلقائياً عند عودته." : "No connection: saved on this device, it uploads by itself when it is back.") : "",
+          waiting ? (ar ? "لا يوجد اتصال: حُفظت على الجهاز وستُرسل تلقائياً عند عودته." : "No connection: saved on this device, it uploads by itself when it is back.") : "",
         ].filter(Boolean).join(" ") || undefined,
       });
       // Delivery orders are packed, not handed over the counter: no receipt is printed.
@@ -3888,7 +3900,7 @@ ${noteHtml}
           sellerId: currentUser?.id,
           sellerName: (currentUser?.fullName || "").trim() || undefined,
         });
-        finalizeSale({ id: 0 }, sale.offlineNumber);
+        finalizeSale({ id: Number(sale.offlineNumber) }, true);
         return true;
       } catch {
         return false;
@@ -3896,7 +3908,7 @@ ${noteHtml}
     };
 
     try {
-      // No connection → keep the sale on this device (with a temporary invoice number) instead of refusing it.
+      // No connection → keep the sale on this device instead of refusing it.
       if (!(await ensureOnline())) {
         if (await saveOffline()) return;
         toast({
@@ -4018,6 +4030,14 @@ ${noteHtml}
     }
   };
 
+  /** Enter in the note or the discount: it is entered, and its field closes. (The button says what it is.) */
+  const doneOnEnter = (e: React.KeyboardEvent<HTMLInputElement>, close: () => void) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    close();
+    cursorHome();
+  };
+
   /** Enter after what the customer gave ends the sale, as the button does. */
   const payOnEnter = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== "Enter") return;
@@ -4032,13 +4052,24 @@ ${noteHtml}
   };
 
   /* ── Return/Refund ───────────────────────────────────────────────── */
+  /** Two tills printed the same number while one of them had no connection: the other invoice is one press away. */
+  const nameTwin = useCallback((order: any, code: string, open: (code: string) => void) => {
+    if (!order.twin) return;
+    const other = String(order.twin), show = ar ? "عرض الأخرى" : "Show the other";
+    toast({
+      title: ar ? `الرقم ${code} مطبوع على فاتورتين` : `Two invoices were printed with the number ${code}`,
+      description: ar ? `هذه الفاتورة #${order.id}، والأخرى #${other}.` : `This is #${order.id}, the other is #${other}.`,
+      action: <ToastAction altText={show} onClick={() => open(other)} className="h-10 rounded-xl px-4 font-bold" data-testid="button-show-twin">{show}</ToastAction>,
+      duration: 20_000,
+    });
+  }, [ar, toast]);
   const searchReturn = useCallback(async (codeOverride?: string) => {
     const code = normalizeArabicDigits(codeOverride ?? returnSearch).replace(/#/g, "").trim();
     if (!code) return;
     stopInvoiceLookup();
     const lookup = invoiceLookup.current;
     try {
-      const res = await fetch(`/api/pos/orders/${encodeURIComponent(code)}`, { credentials: "include" });
+      const res = await fetch(`/api/pos/orders/${encodeURIComponent(code)}?paper`, { credentials: "include" });
       const order = await res.json().catch(() => null);
       if (lookup !== invoiceLookup.current) return;
       if (!res.ok || !order?.id) {
@@ -4056,11 +4087,12 @@ ${noteHtml}
       setReturnMode(false);
       setReturnSearch("");
       setPieceReturn(order);
+      nameTwin(order, code, (other) => void searchReturn(other));
     } catch (err: any) {
       if (lookup !== invoiceLookup.current) return;
       toast({ title: ar ? "تعذّر البحث" : "The search didn't work", description: isNetworkError(err) ? (ar ? "لا يوجد اتصال بالإنترنت. أعد المحاولة عند عودته." : "No connection. Try again when it is back.") : err?.message, variant: "destructive" });
     }
-  }, [returnSearch, ar, toast, stopInvoiceLookup]);
+  }, [returnSearch, ar, toast, stopInvoiceLookup, nameTwin]);
 
   /* ── Exchange ────────────────────────────────────────────────────── */
   const EXCHANGE_DAYS_LIMIT = 2;
@@ -4083,7 +4115,7 @@ ${noteHtml}
     stopInvoiceLookup();
     const lookup = invoiceLookup.current;
     try {
-      const res = await fetch(`/api/pos/orders/${encodeURIComponent(code)}`, { credentials: "include" });
+      const res = await fetch(`/api/pos/orders/${encodeURIComponent(code)}?paper`, { credentials: "include" });
       const order = await res.json().catch(() => null);
       if (lookup !== invoiceLookup.current) return;
       if (!res.ok || !order?.id) {
@@ -4101,6 +4133,7 @@ ${noteHtml}
         setExchangeSearch("");
       }
       setExchangeOrder(order);
+      nameTwin(order, code, (other) => void searchExchange(other));
       setExchangeSwapBase(Array.isArray(order.swapHistory ?? order.swap_history) ? (order.swapHistory ?? order.swap_history).length : 0);
       setExchangeOverride(false);
       setDressOverrideItems(new Set());
@@ -4108,7 +4141,7 @@ ${noteHtml}
       if (lookup !== invoiceLookup.current) return;
       toast({ title: ar ? "تعذّر البحث" : "The search didn't work", description: isNetworkError(err) ? (ar ? "لا يوجد اتصال بالإنترنت. أعد المحاولة عند عودته." : "No connection. Try again when it is back.") : err?.message, variant: "destructive" });
     }
-  }, [exchangeSearch, ar, toast, stopInvoiceLookup]);
+  }, [exchangeSearch, ar, toast, stopInvoiceLookup, nameTwin]);
 
   /* ── The barcode scanner ─────────────────────────────────────────────
      A scan is read wherever the cursor is (lib/scanner.ts) and goes where it belongs:
@@ -4195,11 +4228,12 @@ ${noteHtml}
       setInvoiceQuery("");
       setExpandedOrder(order);
     };
-    const found = allPosOrders.find(isIt);
-    if (found) return open(found);
+    const found = allPosOrders.filter(isIt);
+    if (found.length === 1) return open(found[0]);
+    // (Two tills printed the same number while one of them had no connection: both invoices are shown.)
     setInvoiceQuery(code);
     // Sold on another screen since the list was read: it is read again.
-    if (/^\d{1,7}$/.test(code)) void refetchOrders().then(({ data }) => { const now = data?.find(isIt); if (now) open(now); });
+    if (!found.length && /^\d{1,7}$/.test(code)) void refetchOrders().then(({ data }) => { const now = data?.find(isIt); if (now) open(now); });
   };
 
   /** An invoice was chosen from the list: the number or the barcode it was found by has done its work, as in the sale. */
@@ -5418,7 +5452,7 @@ ${noteHtml}
                   {completedOrder && (
                     <div className="mt-8 w-full max-w-xs rounded-2xl border border-border p-3.5 text-foreground" data-testid="pos-last-sale">
                       <div className="flex items-baseline justify-between gap-2 text-sm">
-                        <span className="font-semibold text-muted-foreground">{completedOrder.isDelivery ? (ar ? "آخر طلب توصيل" : "Last delivery") : ar ? "آخر المبيعات" : "Last sale"} <span className="ltr-num">{completedOrder.offlineNumber ?? `#${completedOrder.id}`}</span></span>
+                        <span className="font-semibold text-muted-foreground">{completedOrder.isDelivery ? (ar ? "آخر طلب توصيل" : "Last delivery") : ar ? "آخر المبيعات" : "Last sale"} <span className="ltr-num">#{completedOrder.id}</span></span>
                         <span className="font-bold ltr-num">₪{completedOrder.total.toFixed(2)}</span>
                       </div>
                       {completedOrder.change > 0 && (
@@ -5667,16 +5701,16 @@ ${noteHtml}
             {cart.length > 0 && (
               <>
               {/* On a low screen this part scrolls; the pay buttons under it stay in sight. */}
-              <div className="min-h-[5.5rem] shrink space-y-3 overflow-y-auto overscroll-contain border-t border-border bg-muted/5 p-3 md:px-4 short:space-y-2 short:py-2 [@media(max-height:520px)]:flex-none [@media(max-height:520px)]:overflow-visible" data-testid="pos-invoice-details">
+              <div className={`min-h-[5.5rem] shrink space-y-3 overflow-y-auto overscroll-contain border-t border-border bg-muted/5 p-3 md:px-4 short:space-y-2 short:py-2 [@media(max-height:520px)]:flex-none [@media(max-height:520px)]:overflow-visible ${paymentMethod ? "short:min-h-0" : ""}`} data-testid="pos-invoice-details">
                 {/* Note + Discount toggles row (on a low screen it makes way for the payment) */}
                 <div className={`flex gap-2 ${paymentMethod ? "short:hidden" : ""}`}>
                   <button
                     onClick={() => setShowNote((v) => !v)}
-                    className={`flex-1 flex items-center justify-center gap-2 text-sm font-semibold h-11 rounded-xl border-2 transition-colors active:scale-95 short:h-9 short:text-[13px] ${showNote ? "bg-foreground text-background border-foreground" : "border-border text-muted-foreground hover:border-foreground/40 hover:text-foreground"}`}
+                    className={`flex-1 min-w-0 px-2 flex items-center justify-center gap-2 text-sm font-semibold h-11 rounded-xl border-2 transition-colors active:scale-95 short:h-9 short:text-[13px] ${showNote ? "bg-foreground text-background border-foreground" : note.trim() ? "border-foreground text-foreground" : "border-border text-muted-foreground hover:border-foreground/40 hover:text-foreground"}`}
+                    data-testid="button-sale-note"
                   >
                     <span className="text-base leading-none">📝</span>
-                    {ar ? "ملاحظة" : "Note"}
-                    {note && <span className="w-2 h-2 rounded-full bg-amber-400 inline-block" />}
+                    <span className="min-w-0 truncate">{(!showNote && note.trim()) || (ar ? "ملاحظة" : "Note")}</span>
                   </button>
                   <button
                     onClick={() => {
@@ -5698,12 +5732,12 @@ ${noteHtml}
                   {!isEmployee && (
                   <button
                     onClick={() => setShowDiscount((v) => !v)}
-                    className={`flex-1 flex items-center justify-center gap-2 text-sm font-semibold h-11 rounded-xl border-2 transition-colors active:scale-95 short:h-9 short:text-[13px] ${showDiscount ? "bg-foreground text-background border-foreground" : "border-border text-muted-foreground hover:border-foreground/40 hover:text-foreground"}`}
+                    className={`flex-1 min-w-0 px-2 flex items-center justify-center gap-2 text-sm font-semibold h-11 rounded-xl border-2 transition-colors active:scale-95 short:h-9 short:text-[13px] ${showDiscount ? "bg-foreground text-background border-foreground" : discountValue ? "border-foreground text-foreground" : "border-border text-muted-foreground hover:border-foreground/40 hover:text-foreground"}`}
                     data-testid="button-discount-type"
                   >
                     <Tag className="w-4 h-4" />
                     {ar ? "خصم" : "Discount"}
-                    {discountValue && <span className="w-2 h-2 rounded-full bg-red-500 inline-block" />}
+                    {discountValue && !showDiscount && <span className="ltr-num text-red-600">{discountType === "percent" ? `${discountValue}%` : `₪${discountValue}`}</span>}
                   </button>
                   )}
                 </div>
@@ -5715,6 +5749,8 @@ ${noteHtml}
                     onChange={(e) => setNote(e.target.value)}
                     placeholder={ar ? "مثال: هدية، استبدال..." : "e.g. gift, exchange..."}
                     className={`w-full text-sm border-2 border-border bg-background rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all short:py-2 ${paymentMethod ? "short:hidden" : ""}`}
+                    onKeyDown={(e) => doneOnEnter(e, () => setShowNote(false))}
+                    enterKeyHint="done"
                     data-testid="input-sale-note"
                     autoFocus
                   />
@@ -5730,6 +5766,8 @@ ${noteHtml}
                       className="h-12 min-w-0 flex-1 rounded-xl border-2 text-base short:h-10"
                       type="text"
                       inputMode="decimal"
+                      onKeyDown={(e) => doneOnEnter(e, () => setShowDiscount(false))}
+                      enterKeyHint="done"
                       data-testid="input-discount"
                       autoFocus
                     />
@@ -5755,7 +5793,7 @@ ${noteHtml}
                 )}
 
                 {/* Totals */}
-                <div className="rounded-xl bg-muted/40 border border-border p-3 space-y-1.5 short:space-y-0.5 short:px-3 short:py-1.5">
+                <div className={`rounded-xl bg-muted/40 border border-border p-3 space-y-1.5 short:space-y-0.5 ${paymentMethod ? "short:border-0 short:bg-transparent short:p-0" : "short:px-3 short:py-1.5"}`}>
                   <div className={`flex justify-between text-xs text-foreground ${discountAmount > 0 ? "" : "short:hidden"}`}>
                     <span>{ar ? "المجموع الفرعي" : "Subtotal"}</span>
                     <span className="ltr-num">₪{cartSubtotal.toFixed(2)}</span>
@@ -5773,118 +5811,6 @@ ${noteHtml}
                     </span>
                   </div>
                 </div>
-
-                {/* Cash input */}
-                {paymentMethod === "cash" && (
-                  <div className="space-y-3 rounded-xl border-2 border-border p-3 bg-background short:space-y-2 short:border-0 short:p-0">
-                    <label className="text-sm font-semibold text-muted-foreground uppercase tracking-wider short:hidden">
-                      {ar ? "المبلغ المستلم" : "Cash Received"}
-                    </label>
-                    <div className="grid grid-cols-4 gap-2">
-                      {[20, 50, 100, 200].map((v) => (
-                        <button
-                          key={v}
-                          onClick={() =>
-                            setCashReceived((prev) => {
-                              const current = parseFloat(prev) || 0;
-                              return String(
-                                Math.round((current + v) * 100) / 100,
-                              );
-                            })
-                          }
-                          className="h-12 text-sm font-bold border-2 rounded-xl transition-colors active:scale-95 border-border hover:bg-muted short:h-10"
-                        >
-                          <span className="ltr-num">₪{v}</span>
-                        </button>
-                      ))}
-                    </div>
-                    <Input
-                      ref={cashRef}
-                      value={cashReceived}
-                      onChange={(e) =>
-                        setCashReceived(typedAmount(e.target.value))
-                      }
-                      onFocus={(e) => e.target.select()}
-                      type="text"
-                      inputMode="decimal"
-                      autoFocus
-                      min="0"
-                      onKeyDown={payOnEnter}
-                      aria-invalid={cashAmt < cartTotal}
-                      enterKeyHint="done"
-                      placeholder={ar ? "أدخل المبلغ..." : "Enter amount..."}
-                      aria-label={ar ? "المبلغ المستلم" : "Cash received"}
-                      className="h-13 text-lg font-mono rounded-xl border-2"
-                      data-testid="input-cash-received"
-                    />
-                  </div>
-                )}
-
-                {/* Split payment input */}
-                {paymentMethod === "split" && (
-                  <div className="space-y-2.5 rounded-xl border border-border p-3 bg-background">
-                    <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-                      {ar ? "تقسيم الدفع" : "Split Payment"}
-                    </label>
-                    <div className="flex gap-2">
-                      <div className="flex-1">
-                        <label className="text-[10px] text-muted-foreground flex items-center gap-1 mb-1.5 font-medium">
-                          <Banknote className="w-3 h-3" />
-                          {ar ? "نقدي" : "Cash"}
-                        </label>
-                        <Input
-                          ref={cashRef}
-                          value={cashReceived}
-                          onChange={(e) => {
-                            const cash = typedAmount(e.target.value);
-                            setCashReceived(cash);
-                            setCardReceived((cartTotal - (parseFloat(cash) || 0)).toFixed(2));
-                          }}
-                          type="text"
-                          inputMode="decimal"
-                          placeholder="₪0"
-                          className="h-9 text-sm rounded-lg"
-                          onKeyDown={payOnEnter}
-                          aria-invalid={Math.abs(splitTotal - cartTotal) > 0.01}
-                          enterKeyHint="done"
-                          data-testid="input-split-cash"
-                        />
-                      </div>
-                      <div className="flex-1">
-                        <label className="text-[10px] text-muted-foreground flex items-center gap-1 mb-1.5 font-medium">
-                          <CreditCard className="w-3 h-3" />
-                          {ar ? "بطاقة" : "Card"}
-                        </label>
-                        <Input
-                          ref={cardRef}
-                          value={cardReceived}
-                          onChange={(e) => setCardReceived(typedAmount(e.target.value))}
-                          type="text"
-                          inputMode="decimal"
-                          placeholder="₪0"
-                          className="h-9 text-sm rounded-lg"
-                          onKeyDown={payOnEnter}
-                          aria-invalid={Math.abs(splitTotal - cartTotal) > 0.01}
-                          enterKeyHint="done"
-                          data-testid="input-split-card"
-                        />
-                      </div>
-                    </div>
-                    {Math.abs(splitTotal - cartTotal) < 0.01 &&
-                    splitTotal > 0 ? (
-                      <div className="text-xs text-green-600 font-semibold text-center bg-green-50 dark:bg-green-950/20 rounded-lg py-1.5">
-                        ✓ {ar ? "مجموع الدفع صحيح" : "Amounts match"}
-                      </div>
-                    ) : splitTotal > 0 ? (
-                      <div className="text-xs text-orange-500 font-semibold text-center bg-orange-50 dark:bg-orange-950/20 rounded-lg py-1.5">
-                        {ar
-                          ? `الفرق: ₪${Math.abs(splitTotal - cartTotal).toFixed(2)}`
-                          : `Difference: ₪${Math.abs(splitTotal - cartTotal).toFixed(2)}`}
-                      </div>
-                    ) : null}
-                  </div>
-                )}
-
               </div>
 
               {/* Payment buttons: always in sight */}
@@ -5941,60 +5867,129 @@ ${noteHtml}
                     </button>
                   </div>
                 ) : (
-                  <div className="flex flex-wrap gap-2">
-                    {/* What is missing, or the change to give back: beside the button that ends the sale */}
-                    {paymentMethod === "cash" && cashAmt > 0 && cashAmt < cartTotal && (
-                      <div className="flex justify-between items-center bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 px-3 py-2.5 rounded-lg w-full short:py-1.5">
-                        <span className="text-xs font-semibold text-red-700 dark:text-red-300">
-                          {ar ? "المبلغ غير كافٍ" : "Insufficient"}
-                        </span>
-                        <span className="text-sm font-bold text-red-600 dark:text-red-400 ltr-num">
-                          {ar
-                            ? `ينقص ₪${(cartTotal - cashAmt).toFixed(2)}`
-                            : `-₪${(cartTotal - cashAmt).toFixed(2)}`}
-                        </span>
+                  <div className="space-y-2">
+                    {/* What she gives, always in sight; what is missing, or the change to give back, stands beside it */}
+                    {paymentMethod === "cash" && (
+                      <>
+                        <div className="grid grid-cols-4 gap-2">
+                          {[20, 50, 100, 200].map((v) => (
+                            <button
+                              key={v}
+                              type="button"
+                              onClick={() => setCashReceived((prev) => String(Math.round(((parseFloat(prev) || 0) + v) * 100) / 100))}
+                              className="h-12 rounded-xl border-2 border-border text-sm font-bold transition-colors hover:bg-muted active:scale-95 short:h-10"
+                              data-testid={`button-note-${v}`}
+                            >
+                              <span className="ltr-num">₪{v}</span>
+                            </button>
+                          ))}
+                        </div>
+                        <div className="flex gap-2">
+                          <Input
+                            ref={cashRef}
+                            value={cashReceived}
+                            onChange={(e) => setCashReceived(typedAmount(e.target.value))}
+                            onFocus={(e) => e.target.select()}
+                            type="text"
+                            inputMode="decimal"
+                            autoFocus
+                            onKeyDown={payOnEnter}
+                            aria-invalid={cashAmt < cartTotal}
+                            enterKeyHint="done"
+                            autoComplete="off"
+                            placeholder={ar ? "أدخل المبلغ..." : "Enter amount..."}
+                            aria-label={ar ? "المبلغ المستلم" : "Cash received"}
+                            className="h-12 min-w-0 flex-1 rounded-xl border-2 !text-xl font-bold tabular-nums placeholder:!text-sm placeholder:font-normal short:h-11"
+                            data-testid="input-cash-received"
+                          />
+                          {cashAmt > 0 && (
+                            <div
+                              className={`flex min-w-0 flex-1 flex-col items-start justify-center rounded-xl border px-3 ${cashAmt < cartTotal ? "border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/30 dark:text-red-300" : "border-green-200 bg-green-50 text-green-700 dark:border-green-800 dark:bg-green-950/30 dark:text-green-300"}`}
+                              role="status"
+                              data-testid="pay-change"
+                            >
+                              <span className="text-[11px] font-semibold leading-tight">{cashAmt < cartTotal ? (ar ? "ينقص" : "Missing") : ar ? "الباقي للزبون" : "Change"}</span>
+                              <span className="text-lg font-bold leading-tight ltr-num">₪{(cashAmt < cartTotal ? cartTotal - cashAmt : changeAmount).toFixed(2)}</span>
+                            </div>
+                          )}
+                        </div>
+                      </>
+                    )}
+                    {paymentMethod === "split" && (
+                      <div className="space-y-1.5">
+                        <div className="flex items-baseline justify-between gap-2 text-xs font-semibold">
+                          <span className="text-muted-foreground">{ar ? "تقسيم الدفع" : "Split Payment"}</span>
+                          {splitTotal > 0 && (Math.abs(splitTotal - cartTotal) < 0.01 ? (
+                            <span className="text-green-600">✓ {ar ? "مجموع الدفع صحيح" : "Amounts match"}</span>
+                          ) : (
+                            <span className="text-orange-500">{ar ? "الفرق:" : "Difference:"} <span className="ltr-num">₪{Math.abs(splitTotal - cartTotal).toFixed(2)}</span></span>
+                          ))}
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          {([["cash", ar ? "نقدي" : "Cash", Banknote, cashRef, cashReceived], ["card", ar ? "بطاقة" : "Card", CreditCard, cardRef, cardReceived]] as const).map(([of, label, Icon, ref, value]) => (
+                            <label key={of} className="flex h-12 min-w-0 items-center gap-2 rounded-xl border-2 border-border bg-background px-3 focus-within:border-foreground short:h-11">
+                              <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
+                              <span className="shrink-0 text-xs font-semibold text-muted-foreground">{label}</span>
+                              <input
+                                ref={ref}
+                                value={value}
+                                onChange={(e) => {
+                                  const typed = typedAmount(e.target.value);
+                                  if (of === "card") return setCardReceived(typed);
+                                  setCashReceived(typed);
+                                  setCardReceived((cartTotal - (parseFloat(typed) || 0)).toFixed(2));
+                                }}
+                                onFocus={(e) => e.target.select()}
+                                type="text"
+                                inputMode="decimal"
+                                dir="ltr"
+                                autoComplete="off"
+                                onKeyDown={payOnEnter}
+                                aria-invalid={Math.abs(splitTotal - cartTotal) > 0.01}
+                                enterKeyHint="done"
+                                placeholder="0"
+                                aria-label={label}
+                                className="w-0 min-w-0 flex-1 bg-transparent text-end text-base font-bold tabular-nums outline-none"
+                                data-testid={`input-split-${of}`}
+                              />
+                            </label>
+                          ))}
+                        </div>
                       </div>
                     )}
-                    {paymentMethod === "cash" && cashAmt >= cartTotal && cashAmt > 0 && (
-                      <div className="flex justify-between items-center bg-green-50 dark:bg-green-950/30 border border-green-200 dark:border-green-800 px-3 py-2.5 rounded-lg w-full short:py-1.5">
-                        <span className="text-xs font-semibold text-green-700 dark:text-green-300">
-                          {ar ? "الباقي للزبون" : "Change"}
-                        </span>
-                        <span className="text-lg font-bold text-green-600 dark:text-green-400 ltr-num">
-                          ₪{changeAmount.toFixed(2)}
-                        </span>
-                      </div>
-                    )}
-                    <button
-                      onClick={completeSale}
-                      disabled={
-                        completing ||
-                        (paymentMethod === "cash" && cashAmt < cartTotal) ||
-                        (paymentMethod === "split" &&
-                          Math.abs(splitTotal - cartTotal) > 0.01)
-                      }
-                      className="w-full h-[4.5rem] short:h-16 short:w-auto short:flex-1 bg-foreground text-background hover:bg-foreground/90 disabled:opacity-40 disabled:cursor-not-allowed font-bold text-lg flex items-center justify-center gap-3 transition-all rounded-2xl shadow-sm active:scale-95"
-                      data-testid="button-confirm-sale"
-                    >
-                      {completing ? (
-                        <RefreshCw className="w-5 h-5 animate-spin" />
-                      ) : (
-                        <Check className="w-6 h-6" />
-                      )}
-                      {ar ? "تأكيد البيع" : "Confirm Sale"}
-                    </button>
-                    <button
-                      onClick={() => {
-                        setPaymentMethod(null);
-                        setCashReceived("");
-                        setCardReceived("");
-                      }}
-                      className="w-full h-14 border-2 border-border hover:bg-muted text-base font-semibold text-muted-foreground transition-colors flex items-center justify-center gap-2 rounded-2xl active:scale-95 short:h-16 short:w-auto short:px-5"
-                      data-testid="button-cancel-payment"
-                    >
-                      <X className="w-5 h-5" />
-                      {ar ? "إلغاء" : "Cancel"}
-                    </button>
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => void completeSale()}
+                        disabled={
+                          completing ||
+                          (paymentMethod === "cash" && cashAmt < cartTotal) ||
+                          (paymentMethod === "split" &&
+                            Math.abs(splitTotal - cartTotal) > 0.01)
+                        }
+                        className="flex h-16 min-w-0 flex-1 items-center justify-center gap-3 rounded-2xl bg-foreground text-lg font-bold text-background shadow-sm transition-all hover:bg-foreground/90 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 short:h-14"
+                        data-testid="button-confirm-sale"
+                      >
+                        {completing ? (
+                          <RefreshCw className="w-5 h-5 animate-spin" />
+                        ) : (
+                          <Check className="w-6 h-6" />
+                        )}
+                        {ar ? "تأكيد البيع" : "Confirm Sale"}
+                      </button>
+                      <button
+                        onClick={() => {
+                          setPaymentMethod(null);
+                          setCashReceived("");
+                          setCardReceived("");
+                          barcodeRef.current?.focus();
+                        }}
+                        className="flex h-16 shrink-0 items-center justify-center gap-2 rounded-2xl border-2 border-border px-5 text-base font-semibold text-muted-foreground transition-colors hover:bg-muted active:scale-95 short:h-14"
+                        data-testid="button-cancel-payment"
+                      >
+                        <X className="w-5 h-5" />
+                        {ar ? "إلغاء" : "Cancel"}
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
@@ -6014,7 +6009,7 @@ ${noteHtml}
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4"
           onClick={() => {
             setPickerProduct(null);
-            barcodeRef.current?.focus();
+            cursorHome();
           }}
         >
           <div
@@ -6074,7 +6069,7 @@ ${noteHtml}
               <button
                 onClick={() => {
                   setPickerProduct(null);
-                  barcodeRef.current?.focus();
+                  cursorHome();
                 }}
                 className="w-11 h-11 flex items-center justify-center rounded-2xl border-2 border-border text-muted-foreground hover:text-foreground hover:border-foreground/40 transition-colors flex-shrink-0 active:scale-95"
               >
@@ -6338,6 +6333,11 @@ ${noteHtml}
                   {ar
                     ? `فاتورة #${expandedOrder.id}`
                     : `Invoice #${expandedOrder.id}`}
+                  {!!(expandedOrder.offlineNumber ?? expandedOrder.offline_number) && (
+                    <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-bold text-muted-foreground" data-testid="badge-paper-number">
+                      {ar ? "على الورقة" : "On its paper"} <span className="ltr-num">{numberLabel(String(expandedOrder.offlineNumber ?? expandedOrder.offline_number))}</span>
+                    </span>
+                  )}
                   {isExchangeOrder(expandedOrder.note) && (
                     <span
                       className="flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300"
@@ -6527,6 +6527,8 @@ ${noteHtml}
                                 type="text"
                                 inputMode="decimal"
                                 placeholder="₪0"
+                                onKeyDown={enters(confirmSplit)}
+                                enterKeyHint="done"
                                 className="h-6 w-16 text-[11px] px-1.5 rounded-md"
                                 data-testid="input-invoice-split-cash"
                               />
@@ -6540,6 +6542,8 @@ ${noteHtml}
                                 type="text"
                                 inputMode="decimal"
                                 placeholder="₪0"
+                                onKeyDown={enters(confirmSplit)}
+                                enterKeyHint="done"
                                 className="h-6 w-16 text-[11px] px-1.5 rounded-md"
                                 data-testid="input-invoice-split-card"
                               />

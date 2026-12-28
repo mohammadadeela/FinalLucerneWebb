@@ -1,0 +1,42 @@
+name: Build Lucerne POS for Windows
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "pos-electron/**"
+      - ".github/workflows/build-pos-electron.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: pos-electron/package-lock.json
+
+      - name: Install Electron dependencies
+        working-directory: pos-electron
+        run: npm ci
+
+      - name: Build Windows installer
+        working-directory: pos-electron
+        run: npm run build:win
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: Lucerne-POS-Windows-Installer
+          path: pos-electron/dist/*.exe
+          if-no-files-found: error
+          retention-days: 14

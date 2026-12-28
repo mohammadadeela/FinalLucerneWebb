@@ -54,7 +54,8 @@ export function OrderItemEditor({
   const [selectedSize, setSelectedSize] = useState<string | null>(null);
   const [quantity, setQuantity] = useState(1);
 
-  // Reset / pre-fill whenever the dialog is (re)opened.
+  // Reset / pre-fill whenever the dialog is (re)opened, and once the products are there.
+  const loaded = products.length > 0;
   useEffect(() => {
     if (!open) return;
     setSearch("");
@@ -68,7 +69,7 @@ export function OrderItemEditor({
       setSelectedProduct(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, initial?.productId, products.length]);
+  }, [open, initial?.productId, loaded]);
 
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();

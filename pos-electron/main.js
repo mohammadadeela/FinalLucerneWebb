@@ -9,6 +9,25 @@ const fs = require("fs");
 process.on("uncaughtException", (err) => console.error("[main] uncaughtException:", err));
 process.on("unhandledRejection", (reason) => console.error("[main] unhandledRejection:", reason));
 
+// On its way out. What is still open then (a receipt its printer doesn't answer for) holds it for a few seconds at most.
+const CLOSING = path.join(app.getPath("userData"), "closing");
+let leaving = false;
+function leave() {
+  if (leaving) return;
+  leaving = true;
+  try { fs.writeFileSync(CLOSING, String(process.pid)); } catch {}
+  setTimeout(() => app.exit(0), 10000);
+}
+// Its icon pressed again while it is still closing: the new one waits those few moments for its turn. (Speaking to the
+// one that closes, as below, would lead nowhere: it is gone before it hears.)
+try {
+  const before = Number(fs.readFileSync(CLOSING, "utf8"));
+  const isThere = () => { try { return process.kill(before, 0); } catch { return false; } };
+  const pause = new Int32Array(new SharedArrayBuffer(4));
+  if (Date.now() - fs.statSync(CLOSING).mtimeMs < 12000) for (let i = 0; i < 120 && isThere(); i++) Atomics.wait(pause, 0, 0, 100);
+  fs.unlinkSync(CLOSING);
+} catch { /* it closed long ago, or was never here */ }
+
 // The app opened twice (a second press on its icon while it starts) would fight itself over its own saved files: the
 // one that is open comes to the front instead.
 const isOnlyOne = app.requestSingleInstanceLock();
@@ -45,6 +64,9 @@ let CUSTOMER_URL = (config.url || "").replace(/\/$/, "") + "/admin/pos-customer"
 let mainWindow = null;
 let customerWindow = null;
 let customerRetryTimer = null;
+let noAnswer = null;
+let stuck = false;
+const STARTED_AGAIN = "--started-again";
 
 // Accepts what a cashier might realistically type ("lucerne-boutique.com",
 // "https://lucerne-boutique.com/") and returns a clean https/http origin, or
@@ -64,6 +86,10 @@ function normalizeStoreUrl(input) {
   }
 }
 
+/** The till was opened here before: its page is saved, for a day with no internet (the site's pos-sw.js). */
+const usedBefore = () => fs.existsSync(path.join(app.getPath("userData"), "Service Worker"));
+let triedTwice = false;
+
 // (Re)loads the store in the main window. Load failures are reported through
 // the "did-fail-load" handler below, so the rejected promise is swallowed here
 // instead of surfacing as an unhandled rejection.
@@ -73,7 +99,27 @@ function loadStore() {
     mainWindow.loadFile(path.join(__dirname, "setup.html"));
     return;
   }
+  // Neither a page nor a refusal. A till that was used before has its page saved, and shows it within a few seconds
+  // whatever the network does: if it doesn't, something in the app is stuck, and it starts again by itself, once.
+  // Otherwise it is the network: the page that says so comes in the end, and tries again.
+  clearTimeout(noAnswer);
+  const again = usedBefore() && !process.argv.includes(STARTED_AGAIN);
+  noAnswer = setTimeout(() => {
+    if (leaving) return;
+    if (again) {
+      app.relaunch({ args: [...process.argv.slice(1), STARTED_AGAIN] });
+      app.exit(0);
+      return;
+    }
+    stuck = true;
+    showLoadError(-118, "ERR_CONNECTION_TIMED_OUT");
+  }, again ? 12000 : 20000);
   mainWindow.loadURL(POS_URL).catch(() => {});
+}
+function showLoadError(code, desc) {
+  clearTimeout(noAnswer);
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.loadFile(path.join(__dirname, "error.html"), { query: { code: String(code), desc: String(desc || "") } }).catch(() => {});
 }
 
 // Lucerne logo icon — used by every window so the taskbar/window icon is always the logo
@@ -244,11 +290,14 @@ function createWindow() {
     show: false,
   });
 
-  // Show splash until page loads
-  mainWindow.once("ready-to-show", () => {
+  // It shows once the page is painted, and after a few seconds all the same: never an icon that opens nothing.
+  const show = () => {
+    if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isVisible()) return;
     mainWindow.show();
     if (config.fullscreen) mainWindow.setFullScreen(true);
-  });
+  };
+  mainWindow.once("ready-to-show", show);
+  setTimeout(show, 4000);
 
   // If URL not configured, show setup screen
   if (!config.url || config.url.includes("YOUR-APP-URL")) {
@@ -272,11 +321,20 @@ function createWindow() {
   mainWindow.webContents.on("did-fail-load", (_e, code, desc, validatedURL, isMainFrame) => {
     if (!isMainFrame || code === -3) return;
     if (validatedURL && validatedURL.startsWith("file:")) return; // never loop on our own pages
-    if (!mainWindow || mainWindow.isDestroyed()) return;
     console.error("Load failed:", code, desc, validatedURL);
-    mainWindow.loadFile(path.join(__dirname, "error.html"), {
-      query: { code: String(code), desc: String(desc || "") },
-    });
+    clearTimeout(noAnswer);
+    // Its saved page may not have been ready yet (the app opened again right after it closed): once more, then the reason.
+    if (usedBefore() && !triedTwice && String(validatedURL).startsWith(POS_URL)) {
+      triedTwice = true;
+      setTimeout(loadStore, 1500);
+      return;
+    }
+    showLoadError(code, desc);
+  });
+  // The page has come (from the store, or its saved copy).
+  mainWindow.webContents.on("did-navigate", (_e, url) => {
+    clearTimeout(noAnswer);
+    if (!url.startsWith("file:")) triedTwice = false;
   });
 
   // If the page's process crashes or freezes, recover instead of leaving the
@@ -323,6 +381,7 @@ function createWindow() {
   mainWindow.webContents.on("did-navigate-in-page", () => buildMenu());
 
   mainWindow.on("closed", () => {
+    leave();
     mainWindow = null;
     if (customerWindow && !customerWindow.isDestroyed()) customerWindow.close();
   });
@@ -490,7 +549,14 @@ ipcMain.handle("save-config", (_e, newConfig) => {
 // ── Connection-error screen helpers ─────────────────────────────────────────
 // The error page uses these to actually retry (its old "Retry" button only
 // reloaded the error page itself) and to open Settings.
-ipcMain.handle("retry-load", () => {
+ipcMain.handle("retry-load", async () => {
+  // The store answers, and yet its page never came: the page's own worker (pos-sw.js), which brings it, may be the one
+  // that is stuck. The page makes another by itself; what is saved for selling with no internet stays.
+  if (stuck) {
+    stuck = false;
+    const clean = mainWindow?.webContents.session.clearStorageData({ storages: ["serviceworkers"] });
+    await Promise.race([clean, new Promise((r) => setTimeout(r, 3000))]).catch(() => {});
+  }
   loadStore();
   return { ok: true };
 });
@@ -704,6 +770,8 @@ app.whenReady().then(() => {
   screen.on("display-added", repositionCustomerWindow);
   screen.on("display-removed", repositionCustomerWindow);
 });
+
+app.on("before-quit", leave);
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();

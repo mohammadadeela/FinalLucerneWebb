@@ -96,7 +96,7 @@ export function daySummary(orders: any[], waiting: WaitingSale[] = [], now = new
     const cashier = String(order.sellerName ?? order.seller_name ?? "").trim();
     const discount = Math.max(0, gross - net);
     sum.invoices.push({
-      number: typeof order.id === "string" ? order.id : `#${order.id}`, at: new Date(soldAt(order)), method, delivery, waiting: !!order.waiting, cashier,
+      number: /^OFF-/.test(order.id) ? order.id : `#${order.id}`, at: new Date(soldAt(order)), method, delivery, waiting: !!order.waiting, cashier,
       total: kept, cash: keptCash, card: keptCard,
     });
     sum.pieces += mine.reduce((s, l) => s + l.out, 0);

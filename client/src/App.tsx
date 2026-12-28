@@ -36,6 +36,7 @@ import { useDraggableWidget } from "@/hooks/use-draggable-widget";
 import { ButterflyIntro } from "@/components/intro/ButterflyIntro";
 import { returnScrollY, restoreWindowScroll } from "@/lib/navigationMemory";
 import { trackVisit } from "@/lib/visitTracking";
+import { useFreshPages } from "@/lib/freshPages";
 
 import Home from "@/pages/Home";
 // Admin pages load only when opened, so the shop and the till start with a much smaller download.
@@ -407,6 +408,12 @@ function ProductImagePreloaderInner() {
   return null;
 }
 
+/** What is on the screen follows what changes in the shop. */
+function FreshPages() {
+  useFreshPages();
+  return null;
+}
+
 function SessionWatcher() {
   useSessionWatcher();
   return null;
@@ -422,6 +429,7 @@ function App() {
           <ThemeController />
           <VisitTracker />
           <SessionWatcher />
+          <FreshPages />
           <AbandonedCartReminder />
           <ProductImagePreloader />
           <Router />

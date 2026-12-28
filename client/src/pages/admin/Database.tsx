@@ -79,7 +79,8 @@ export default function DatabaseAdmin() {
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [editingCell, setEditingCell] = useState<{ rowIdx: number; col: string } | null>(null);
+  /** The row itself, not its place: a row added elsewhere moves the ones under it. */
+  const [editingCell, setEditingCell] = useState<{ rowId: any; col: string } | null>(null);
   const [editValue, setEditValue] = useState("");
   const [deleteConfirmId, setDeleteConfirmId] = useState<any>(null);
   const [downloading, setDownloading] = useState(false);
@@ -173,20 +174,16 @@ export default function DatabaseAdmin() {
   });
 
   /* ── Handlers ──────────────────────────────────────────────────── */
-  const startEdit = useCallback((rowIdx: number, col: string, currentVal: any) => {
-    if (col === "id") return;
-    setEditingCell({ rowIdx, col });
+  const startEdit = useCallback((rowId: any, col: string, currentVal: any) => {
+    if (col === "id" || rowId === undefined) return;
+    setEditingCell({ rowId, col });
     setEditValue(formatCell(currentVal));
   }, []);
 
   const commitEdit = useCallback(() => {
-    if (!editingCell || !tableData) return;
-    const row = tableData.rows[editingCell.rowIdx];
-    if (row === undefined) return;
-    const rowId = row.id;
-    if (rowId === undefined) { setEditingCell(null); return; }
-    updateMutation.mutate({ col: editingCell.col, val: editValue, rowId });
-  }, [editingCell, editValue, tableData, updateMutation]);
+    if (!editingCell) return;
+    updateMutation.mutate({ col: editingCell.col, val: editValue, rowId: editingCell.rowId });
+  }, [editingCell, editValue, updateMutation]);
 
   const cancelEdit = () => setEditingCell(null);
 
@@ -517,7 +514,8 @@ export default function DatabaseAdmin() {
                               </td>
                               {(tableData.columns || []).map((col) => {
                                 const isEditing =
-                                  editingCell?.rowIdx === rowIdx &&
+                                  !!editingCell &&
+                                  editingCell.rowId === row.id &&
                                   editingCell.col === col.column_name;
                                 const val = row[col.column_name];
 
@@ -558,7 +556,7 @@ export default function DatabaseAdmin() {
                                       </div>
                                     ) : (
                                       <div
-                                        onClick={() => col.column_name !== "id" && startEdit(rowIdx, col.column_name, val)}
+                                        onClick={() => col.column_name !== "id" && startEdit(row.id, col.column_name, val)}
                                         className={`px-2 py-1.5 rounded transition-colors max-w-xs ${
                                           col.column_name === "id"
                                             ? "cursor-default select-none"

@@ -7,6 +7,7 @@ import { ArrowLeftRight, ChevronDown, ChevronLeft, ChevronRight, Globe, Loader2,
 import type { ColorVariant, Product } from "@shared/schema";
 import { sortSizes } from "@/lib/utils";
 import { withSign } from "@/lib/withSign";
+import { numberLabel } from "@/lib/offline-pos";
 import { useOrderWindow } from "@/components/pos/OrderWindow";
 
 /**
@@ -396,7 +397,7 @@ function SalesWindow({
                               </span>
                               {r.offlineNumber && (
                                 <span className="ltr-num text-[11px] text-muted-foreground" dir="ltr">
-                                  {r.offlineNumber}
+                                  {numberLabel(r.offlineNumber)}
                                 </span>
                               )}
                               <span className="text-xs text-muted-foreground">

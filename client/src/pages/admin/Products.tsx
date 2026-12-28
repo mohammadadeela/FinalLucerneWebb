@@ -1606,10 +1606,10 @@ export default function Products() {
   const { data: siteSettings } = useSiteSettings();
   const [newArrivalDays, setNewArrivalDays] = useState(14);
   const [expireLoading, setExpireLoading] = useState(false);
+  const savedArrivalDays = getSetting(siteSettings, "new_arrivals_days");
   useEffect(() => {
-    const saved = getSetting(siteSettings, "new_arrivals_days");
-    if (saved) setNewArrivalDays(parseInt(saved) || 14);
-  }, [siteSettings]);
+    if (savedArrivalDays) setNewArrivalDays(parseInt(savedArrivalDays) || 14);
+  }, [savedArrivalDays]);
 
   const handleApplyDiscount = async () => {
     const pct = parseFloat(discountPercent);
