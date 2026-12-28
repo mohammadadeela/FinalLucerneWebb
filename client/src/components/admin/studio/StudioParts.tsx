@@ -149,7 +149,7 @@ export function ProductPicker({
   const [shown, setShown] = useState(40);
   const searchRef = useRef<HTMLInputElement>(null);
   const find = (typed: string) => { setSearch(typed); setShown(40); };
-  useScannedSearch(searchRef, find);
+  const codeDone = useScannedSearch(searchRef, find);
   const tr = (ar: string, en: string) => (isAr ? ar : en);
 
   const rows = useMemo(
@@ -176,6 +176,7 @@ export function ProductPicker({
   const room = (extra: number) => (maxItems === undefined ? extra : Math.max(0, Math.min(extra, maxItems - total)));
 
   const toggleProduct = (product: any, variants: PickerVariant[]) => {
+    codeDone();
     const next: Selection = singleProduct ? {} : { ...selection };
     if (selection[product.id]) {
       delete next[product.id];
@@ -191,6 +192,7 @@ export function ProductPicker({
   };
 
   const toggleColour = (product: any, index: number) => {
+    codeDone();
     const current = selection[product.id] || [];
     const next: Selection = singleProduct ? {} : { ...selection };
     if (current.includes(index)) {
@@ -227,6 +229,8 @@ export function ProductPicker({
           <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             ref={searchRef}
+            enterKeyHint="search"
+            autoComplete="off"
             value={search}
             onChange={(e) => find(e.target.value)}
             placeholder={tr("بحث بالاسم أو الباركود أو رقم المنتج", "Search by name, barcode or product no.")}

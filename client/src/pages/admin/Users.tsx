@@ -559,6 +559,8 @@ export default function AdminUsers() {
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           className="w-full border border-border bg-background ps-9 pe-4 py-2.5 text-sm focus:outline-none focus:ring-1 focus:ring-primary"
+          enterKeyHint="search"
+          autoComplete="off"
           data-testid="input-search-users"
         />
       </div>

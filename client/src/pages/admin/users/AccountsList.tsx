@@ -82,6 +82,7 @@ export function AccountsList<U extends Account>(p: Props<U>) {
           placeholder={t.admin.searchUsers}
           aria-label={ar ? "ابحث" : "Search"}
           className="h-12 w-full rounded-2xl border border-border bg-background px-12 text-start text-base outline-none focus:border-foreground"
+          autoComplete="off"
           data-testid="input-search-users"
         />
         {p.search && (

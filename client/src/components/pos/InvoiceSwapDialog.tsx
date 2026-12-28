@@ -19,8 +19,8 @@ import { ScanButton } from "@/components/pos/BarcodeCamera";
 import { Thumb, answers, hasAnyStock, colorStock, imageOf, listPriceOf, sizesOf, stockOf, variantsOf } from "@/components/pos/pieces";
 
 /**
- * Swap a piece, or several at once, directly on an invoice — a delivery invoice from the invoice
- * view, and any invoice from the exchange window (the shop's exchanges work the same way now).
+ * Swap a piece, or several at once, directly on an invoice: from the invoice itself or from the
+ * exchange window. Either way it is an exchange, and is counted as one.
  *
  * The customer asked for another size, colour or model — or wants two or three
  * pieces for the one she bought — so the invoice itself is changed: the current
@@ -612,6 +612,8 @@ export default function InvoiceSwapDialog({
             <input
               ref={searchRef}
               data-ready=""
+              enterKeyHint="search"
+              autoComplete="off"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               onKeyDown={(e) => {

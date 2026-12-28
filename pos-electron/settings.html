@@ -20,7 +20,7 @@
     .row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
     .row label { margin: 0; }
     .toggle {
-      width: 40px; height: 22px; background: #333; border-radius: 11px;
+      flex: none; padding: 0; width: 40px; height: 22px; background: #333; border-radius: 11px;
       border: none; cursor: pointer; position: relative; transition: background 0.2s;
     }
     .toggle.on { background: #7c3aed; }
@@ -47,7 +47,7 @@
   <h2>⚙️ الإعدادات / Settings</h2>
 
   <label>رابط المتجر / Store URL</label>
-  <input type="url" id="urlInput" placeholder="https://your-app.replit.app"/>
+  <input type="url" id="urlInput" placeholder="https://www.lucerne-boutique.com"/>
 
   <label>مسار POS / POS Path</label>
   <input type="text" id="pathInput" value="/admin/pos"/>
@@ -141,7 +141,7 @@
           setTimeout(() => window.close(), 800);
           return;
         }
-        if (result && result.error === "invalid-url") fail("رابط المتجر غير صحيح. مثال: https://lucerne-boutique.com", "The store URL isn't valid. Example: https://lucerne-boutique.com");
+        if (result && result.error === "invalid-url") fail("رابط المتجر غير صحيح. مثال: https://www.lucerne-boutique.com", "The store URL isn't valid. Example: https://www.lucerne-boutique.com");
         else if (result && result.error === "invalid-width") fail("عرض الطباعة يجب أن يكون بين 30 و 120 ملم", "Printable width must be between 30 and 120 mm");
         else if (result && result.error === "write-failed") fail("تعذّر حفظ الإعدادات على هذا الجهاز، لم يتغير شيء.", "Couldn't save the settings on this computer; nothing was changed.");
         else fail("تعذّر الحفظ. حاول مرة أخرى.", "Couldn't save. Please try again.");

@@ -4382,8 +4382,8 @@ export async function registerRoutes(
   // ── Swap a piece directly on the invoice ──
   // The customer asks for another size, colour or model. The piece is changed on the invoice
   // itself (no second "exchange invoice"): old piece back into stock, new piece out, totals moved
-  // by the price difference, and the swap logged. Used for delivery invoices from the invoice
-  // view and for every invoice from the exchange window. Employees swap within the exchange days
+  // by the price difference, and the swap logged. Used from the invoice itself and from the
+  // exchange window. Employees swap within the exchange days
   // and never on an exchange invoice; the admin can always (the exception button in the window).
   app.post("/api/pos/orders/:id/swap-item", async (req, res) => {
     if (!req.isAuthenticated()) return res.status(401).json({ message: "Unauthorized" });

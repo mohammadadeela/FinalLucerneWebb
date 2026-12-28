@@ -120,15 +120,17 @@ export function OrderItemEditor({
     const cv = ((p as any).colorVariants || []) as ColorVariant[];
     setSelectedColor(cv.length > 0 ? color ?? cv[0].name : null);
     setSelectedSize(null);
+    setSearch("");
   };
-  // A scanned barcode chooses its piece, in its own colour.
+  // A scanned barcode chooses its piece, in its own colour; the next scan chooses another in its place.
   useScanned(
     (code) => {
       const hit = findByBarcode(products as Product[], code);
-      if (hit) handlePickProduct(hit.product, hit.color);
-      else setSearch(code.trim());
+      if (hit) return handlePickProduct(hit.product, hit.color);
+      setSelectedProduct(null);
+      setSearch(code.trim());
     },
-    { on: open && !selectedProduct },
+    { on: open },
   );
 
   const handleConfirm = () => {
@@ -160,6 +162,8 @@ export function OrderItemEditor({
                 <Search className="absolute start-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                 <Input
                   autoFocus
+                  enterKeyHint="search"
+                  autoComplete="off"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder={ar ? "ابحث بالاسم أو الباركود أو رقم المنتج..." : "Search by name, barcode or product no..."}

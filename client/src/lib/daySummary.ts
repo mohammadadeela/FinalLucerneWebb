@@ -9,8 +9,8 @@ import type { Withdrawal } from "@shared/withdrawals";
      should be in the drawer. Money that is still with the courier is not in it, and a return or a
      swap's difference on an invoice of an earlier day is: it left (or entered) the drawer today. Cash that
      was taken out of the drawer (shared/withdrawals.ts) is off it.
-   - `daySummaryPapers` is the slip. The admin's is the sums; the cash count («جرد الصندوق») also lists the day's
-     money line by line: every invoice, what came back, what was swapped, and the cash that was taken out.
+   - `daySummaryPaper` is the slip: the sums, with no invoices and no products on it. The cash count («جرد الصندوق»)
+     also says what each cashier took in, and names the cash that was taken out.
    Either can be about one department (the shoes, or everything else): an invoice with pieces of both gives
    each its own share of the money. What an invoice is worth comes from shared/posMath.ts, as everywhere else. */
 
@@ -171,14 +171,8 @@ export const dayIsEmpty = (sum: DaySummary) => sum.invoices.length + sum.returne
 
 const esc = (v: unknown) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-/** One paper of the slip holds about a metre and a half: printer drivers refuse a page of more than three. */
-const LINES_ON_A_PAPER = 260;
-
-/**
- * The slip for the till's printer (80 mm). `detail`: the day's money line by line too. It is one paper; on a
- * very long day the lines go on over the next ones. `offline`: printed with no connection, from what this till has.
- */
-export function daySummaryPapers(sum: DaySummary, { ar, detail, department = "", printedBy, offline = false, linesOnPaper = LINES_ON_A_PAPER }: { ar: boolean; detail: boolean; department?: string; printedBy?: string; offline?: boolean; linesOnPaper?: number }): string[] {
+/** The slip for the till's printer (80 mm). `detail`: the cash count. `offline`: printed with no connection, from what this till has. */
+export function daySummaryPaper(sum: DaySummary, { ar, detail, department = "", printedBy, offline = false }: { ar: boolean; detail: boolean; department?: string; printedBy?: string; offline?: boolean }): string {
   const t = (a: string, e: string) => (ar ? a : e);
   const ltr = (v: string) => `<span class="n">${v}</span>`;
   const money = (n: number) => ltr(`${n < -0.004 ? "- " : ""}₪${Math.abs(n).toFixed(2)}`);
@@ -186,86 +180,12 @@ export function daySummaryPapers(sum: DaySummary, { ar, detail, department = "",
   const row = (label: string, value: string, look = "row") => `<div class="${look}"><span>${label}</span><span>${value}</span></div>`;
   const cash = sum.cashOnly.cash + sum.split.cash, card = sum.cardOnly.card + sum.split.card;
   const cardBefore = sum.returnsBefore.card + sum.swapsBefore.card;
-  const paid = { cash: t("نقدي", "Cash"), card: t("بطاقة", "Card"), split: t("نقدي + بطاقة", "Cash + card") };
+  const paid = { cash: t("نقدي", "Cash"), card: t("بطاقة", "Card") };
   const title = [detail ? t("جرد الصندوق", "Cash count") : t("ملخص اليوم", "Daily summary"), department].filter(Boolean).join(" · ");
-  /** One line of the detail: what it is, a word about it, its money. */
-  const entry = (what: (string | false | undefined)[], amount: string, word = "", more = "") => `<div class="entry"><div class="line"><span>${what.filter(Boolean).join(" · ")}</span><span>${word}</span><span>${amount}</span></div>${more ? `<div class="more">${more}</div>` : ""}</div>`;
-  const hour = (at: Date) => ltr(format(at, "HH:mm"));
-
-  /** The products by their numbers: "#2 ← #58". Of one product, what changed in it: "#2 (36 ← 37)". */
-  const swapText = ({ from, to }: DaySummary["swapped"][number]) => {
-    const arrow = t("←", "→"), times = (n: number) => (n > 1 ? ` ${ltr(`×${n}`)}` : ""), number = (p: SwapSide) => `${ltr(`#${p.id}`)}${times(p.quantity)}`;
-    if (!to.length || to.some((p) => p.id !== from.id)) return `${number(from)} ${arrow} ${to.map(number).join(" + ") || "—"}`;
-    const sizes = to.some((p) => p.size !== from.size), colors = to.some((p) => p.color !== from.color);
-    const changed = (p: SwapSide) => [sizes && p.size ? ltr(esc(p.size)) : "", colors ? esc(p.color) : ""].filter(Boolean).join(" ") + (to.length > 1 && p !== from ? times(p.quantity) : "");
-    return `${number(from)} (${changed(from)} ${arrow} ${to.map(changed).join(" + ")})`;
-  };
-
-  const invoice = (o: SlipInvoice) => entry(
-    [ltr(esc(o.number)), hour(o.at), sum.cashiers.length > 0 && esc(o.cashier)], money(o.total), o.delivery ? t("توصيل", "Delivery") : paid[o.method],
-    o.method === "split" ? `${paid.cash} ${money(o.cash)} · ${paid.card} ${money(o.card)}` : "",
-  );
-
-  // The detail, cut where a paper is full.
-  const papers: string[][] = [[]];
-  let lines = 45;
-  const add = (html: string, height: number) => {
-    if (lines + height > linesOnPaper) {
-      papers.push([]);
-      lines = 10;
-    }
-    papers[papers.length - 1].push(html);
-    lines += height;
-  };
-  const part = <T,>(name: string, items: T[], show: (item: T) => string, height: (item: T) => number) =>
-    items.forEach((item, i) => add((i ? "" : `<div class="part">${name}</div>`) + show(item), height(item) + (i ? 0 : 2)));
-  if (detail) {
-    part(t("حسب الكاشير", "By cashier"), sum.cashiers, (c) => row(`${esc(c.name || t("بدون اسم", "No name"))} (${ltr(String(c.invoices))})`, `${paid.cash} ${money(c.cash)}${c.card ? ` · ${paid.card} ${money(c.card)}` : ""}`, "subrow wide"), () => 1.5);
-    part(t("السحوبات", "Taken out of the drawer"), sum.withdrawals, (w) => entry([hour(w.at), esc(w.name), esc(w.reason)], money(w.amount)), (w) => (w.reason.length > 20 ? 2.6 : 1.4));
-    part(t("فواتير اليوم", "Today's invoices"), sum.invoices, invoice, (o) => (o.method === "split" ? 2.6 : 1.4));
-    part(t("مرتجعات اليوم", "Came back today"), sum.returned, (r) => entry([ltr(esc(r.number)), !r.today && t("من يوم سابق", "of an earlier day")], r.amount ? signed(-r.amount) : t("توصيل", "Delivery")), () => 1.4);
-    part(t("تبديل اليوم (رقم المنتج)", "Swapped today (product no.)"), sum.swapped, (s) => `<div class="swap"><span>${swapText(s)}</span><span>${s.difference ? signed(s.difference) : ""}</span></div>`, () => 1.5);
-  }
-
-  const paper = (body: string, number = "") => `<!DOCTYPE html><html dir="${t("rtl", "ltr")}" lang="${t("ar", "en")}"><head><meta charset="UTF-8"><title>${title}</title>
-<style>
-*{margin:0;padding:0;box-sizing:border-box}
-body{font-family:'Segoe UI',Tahoma,Arial,sans-serif;padding:6px 20px 20px;max-width:340px;margin:0 auto;color:#000}
-.n{direction:ltr;unicode-bidi:isolate;display:inline-block;white-space:nowrap}
-h1{text-align:center;font-size:24px;font-weight:800;letter-spacing:3px;margin-bottom:6px}
-.title{text-align:center;font-size:18px;font-weight:800}
-.sub{text-align:center;font-size:13px;font-weight:600;color:#444;margin:2px 0 12px}
-.row,.subrow,.total-row,.swap{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
-.row>span:last-child,.subrow>span:last-child,.swap>span:last-child{flex-shrink:0;text-align:end}
-.row{padding:9px 0;border-bottom:1.5px dashed #999;font-size:16px;font-weight:600}
-.row>span:last-child{font-weight:800;font-size:17px}
-.subrow{padding:5px 0;padding-inline-start:14px;border-bottom:1px dashed #ccc;font-size:13px;font-weight:500;color:#444}
-.subrow.wide{padding-inline-start:0}
-.subrow>span:last-child{font-weight:700;color:#222}
-.box{border:2.5px solid #000;border-radius:8px;padding:10px 12px;margin:12px 0}
-.box .row{border:0;padding:2px 0;font-size:17px;font-weight:800}
-.box .row>span:last-child{font-size:22px}
-.total-row{padding:12px 0 4px;font-size:22px;font-weight:800;border-top:3px solid #000;margin-top:8px}
-.part{font-size:15px;font-weight:800;margin:18px 0 2px;padding-bottom:4px;border-bottom:2.5px solid #000}
-.entry{padding:5px 0;border-bottom:1px dashed #999;break-inside:avoid;page-break-inside:avoid;font-size:13px;font-weight:600}
-.line{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(66px,auto);gap:8px;align-items:baseline}
-.line>span:last-child{text-align:end;font-weight:800}
-.more{font-size:12px;font-weight:500;padding-top:2px}
-.swap{font-size:14px;font-weight:700;padding:5px 0;break-inside:avoid;page-break-inside:avoid}
-@media print{
-  @page{size:80mm auto;margin:0 4mm 4mm 4mm}
-  *{-webkit-print-color-adjust:exact !important;print-color-adjust:exact !important;color-adjust:exact !important}
-  body,body *{color:#000 !important;-webkit-text-stroke:0.2px #000}
-  .row,.subrow,.entry{border-color:#000 !important}
-  .more,.subrow,.sub{font-weight:700 !important}
-}
-</style></head><body>
-<h1>LUCERNE BOUTIQUE</h1>
-<div class="title">${title}${number}</div>
-<div class="sub">${ltr(sum.day)}${detail ? ` · ${ltr(format(new Date(), "HH:mm"))}${printedBy ? ` · ${esc(printedBy)}` : ""}` : ""}</div>
-${offline ? `<div class="sub">${t("بدون اتصال بالإنترنت، وقد لا يشمل مبيعات الأجهزة الأخرى", "No connection: sales on other devices may be missing")}</div>` : ""}
-${body}
-</body></html>`;
+  const part = (name: string, lines: string[]) => (lines.length ? `<div class="part">${name}</div>${lines.join("")}` : "");
+  const details = !detail ? "" :
+    part(t("حسب الكاشير", "By cashier"), sum.cashiers.map((c) => row(`${esc(c.name || t("بدون اسم", "No name"))} (${ltr(String(c.invoices))})`, `${paid.cash} ${money(c.cash)}${c.card ? ` · ${paid.card} ${money(c.card)}` : ""}`, "subrow wide"))) +
+    part(t("السحوبات", "Taken out of the drawer"), sum.withdrawals.map((w) => row([ltr(format(w.at, "HH:mm")), esc(w.name), esc(w.reason)].filter(Boolean).join(" · "), money(w.amount), "entry")));
 
   const sums = `${row(t("عدد الفواتير", "Invoices"), ltr(String(sum.invoices.length)))}
 ${row(t("قطع مباعة", "Items sold"), ltr(String(sum.pieces)))}
@@ -284,5 +204,41 @@ ${sum.otherWay.card ? row(`↳ ${sum.otherWay.card > 0 ? t("دُفع بالبط�
 ${Math.abs(cardBefore) > 0.004 ? row(`↳ ${t("مرتجعات وفروق تبديل سابقة", "Returns and swaps, earlier invoices")}`, signed(cardBefore), "subrow") : ""}
 <div class="total-row"><span>${t("مبيعات اليوم", "Sales today")}</span><span>${money(sum.total)}</span></div>
 <div class="box">${row(t("النقدي في الدرج", "Cash in the drawer"), money(sum.drawer))}</div>`;
-  return papers.map((blocks, i) => paper(`${i ? "" : sums}\n${blocks.join("\n")}`, papers.length > 1 ? ` ${ltr(`${i + 1}/${papers.length}`)}` : ""));
+  return `<!DOCTYPE html><html dir="${t("rtl", "ltr")}" lang="${t("ar", "en")}"><head><meta charset="UTF-8"><title>${title}</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Segoe UI',Tahoma,Arial,sans-serif;padding:6px 20px 20px;max-width:340px;margin:0 auto;color:#000}
+.n{direction:ltr;unicode-bidi:isolate;display:inline-block;white-space:nowrap}
+h1{text-align:center;font-size:24px;font-weight:800;letter-spacing:3px;margin-bottom:6px}
+.title{text-align:center;font-size:18px;font-weight:800}
+.sub{text-align:center;font-size:13px;font-weight:600;color:#444;margin:2px 0 12px}
+.row,.subrow,.total-row,.entry{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.row>span:last-child,.subrow>span:last-child,.entry>span:last-child{flex-shrink:0;text-align:end}
+.row{padding:9px 0;border-bottom:1.5px dashed #999;font-size:16px;font-weight:600}
+.row>span:last-child{font-weight:800;font-size:17px}
+.subrow{padding:5px 0;padding-inline-start:14px;border-bottom:1px dashed #ccc;font-size:13px;font-weight:500;color:#444}
+.subrow.wide{padding-inline-start:0}
+.subrow>span:last-child{font-weight:700;color:#222}
+.box{border:2.5px solid #000;border-radius:8px;padding:10px 12px;margin:12px 0}
+.box .row{border:0;padding:2px 0;font-size:17px;font-weight:800}
+.box .row>span:last-child{font-size:22px}
+.total-row{padding:12px 0 4px;font-size:22px;font-weight:800;border-top:3px solid #000;margin-top:8px}
+.part{font-size:15px;font-weight:800;margin:18px 0 2px;padding-bottom:4px;border-bottom:2.5px solid #000}
+.entry{padding:5px 0;border-bottom:1px dashed #999;break-inside:avoid;page-break-inside:avoid;font-size:13px;font-weight:600}
+.entry>span:last-child{font-weight:800}
+@media print{
+  @page{size:80mm auto;margin:0 4mm 4mm 4mm}
+  *{-webkit-print-color-adjust:exact !important;print-color-adjust:exact !important;color-adjust:exact !important}
+  body,body *{color:#000 !important;-webkit-text-stroke:0.2px #000}
+  .row,.subrow,.entry{border-color:#000 !important}
+  .subrow,.sub{font-weight:700 !important}
+}
+</style></head><body>
+<h1>LUCERNE BOUTIQUE</h1>
+<div class="title">${title}</div>
+<div class="sub">${ltr(sum.day)}${detail ? ` · ${ltr(format(new Date(), "HH:mm"))}${printedBy ? ` · ${esc(printedBy)}` : ""}` : ""}</div>
+${offline ? `<div class="sub">${t("بدون اتصال بالإنترنت، وقد لا يشمل مبيعات الأجهزة الأخرى", "No connection: sales on other devices may be missing")}</div>` : ""}
+${sums}
+${details}
+</body></html>`;
 }

@@ -42,7 +42,7 @@
     <div class="subtitle">قم بإدخال رابط متجرك المنشور للبدء</div>
 
     <label>رابط المتجر المنشور (Deployed URL)</label>
-    <input type="url" id="urlInput" placeholder="https://your-app.replit.app" />
+    <input type="url" id="urlInput" placeholder="https://www.lucerne-boutique.com" />
 
     <div class="error" id="errMsg">الرجاء إدخال رابط صحيح يبدأ بـ https://</div>
 
@@ -50,8 +50,7 @@
 
     <div class="note">
       مثال / Example:<br>
-      https://lucerne-boutique.replit.app<br>
-      https://lucerne.onrender.com
+      https://www.lucerne-boutique.com
     </div>
   </div>
 
@@ -75,7 +74,7 @@
       try {
         const result = await window.electronPOS.saveConfig({ url });
         if (result && result.ok === false) {
-          if (result.error === "invalid-url") fail("الرابط غير صحيح. مثال: https://lucerne-boutique.com", "That address isn't valid. Example: https://lucerne-boutique.com");
+          if (result.error === "invalid-url") fail("الرابط غير صحيح. مثال: https://www.lucerne-boutique.com", "That address isn't valid. Example: https://www.lucerne-boutique.com");
           else if (result.error === "write-failed") fail("تعذّر حفظ الإعدادات على هذا الجهاز.", "Couldn't save the settings on this computer.");
           else fail("تعذّر الحفظ. حاول مرة أخرى.", "Couldn't save. Please try again.");
         }

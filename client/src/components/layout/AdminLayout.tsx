@@ -11,6 +11,8 @@ import { useLanguage } from "@/i18n";
 import { useState } from "react";
 import { useSiteSettings } from "@/hooks/use-site-settings";
 import { AdminUndoButton } from "@/components/admin/AdminUndoButton";
+import { TillKeyboard } from "@/components/pos/OnScreenKeyboard";
+import { useReadyFields } from "@/lib/readyFields";
 import { R2UploadStatusPill } from "@/components/admin/R2UploadStatusPill";
 
 export function AdminLayout({
@@ -43,6 +45,8 @@ export function AdminLayout({
     setMobileOpen(false);
     onMenuClose?.();
   };
+
+  useReadyFields();
 
   const toggleLanguage = () => {
     setLanguage(language === "ar" ? "en" : "ar");
@@ -274,12 +278,14 @@ export function AdminLayout({
         </div>
 
         {/* (Clipped, not a scroll box of its own: what a page keeps in sight while it scrolls needs that.) */}
-        <div className="flex-1 overflow-x-clip p-4 sm:p-6 xl:p-8">
+        <div className="flex-1 overflow-x-clip p-4 sm:p-6 xl:p-8" data-room="">
           {children}
         </div>
       </main>
       {/* R2 uploads keep going on every admin page; this shows them and resumes any left from a closed page. */}
       {isAdmin && <R2UploadStatusPill />}
+      {/* (The till's own page has its keyboard, with room for it in each of its windows.) */}
+      {!location.startsWith("/admin/pos") && <TillKeyboard ar={language === "ar"} />}
     </div>
   );
 }

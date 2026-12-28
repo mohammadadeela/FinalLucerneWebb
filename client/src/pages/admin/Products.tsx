@@ -2,7 +2,8 @@ import type { SeenStock } from "@shared/stockEdit";
 import { copyText } from "@/lib/copy-text";
 import { downloadProblem, type PhotoExportMode } from "@/lib/productPhotoDownload";
 import { isProductNumber } from "@/lib/productNumber";
-import { useScannedSearch } from "@/lib/scanner";
+import { findByBarcode } from "@/lib/findByBarcode";
+import { isCode, useScanned, useScannedSearch } from "@/lib/scanner";
 import { downloadProductMedia, downloadProductPhotos, productVideoRefs } from "@/lib/productMediaDownload";
 import { ProductVideoDialog } from "@/components/admin/ProductVideoDialog";
 import { Switch } from "@/components/ui/switch";
@@ -168,12 +169,14 @@ function QuickBarcodeEditor({
   language,
   onSave,
   onSaveColor,
+  onClosed,
   buttonClassName,
 }: {
   product: { id: number; barcode?: string | null; colorVariants?: ColorVariant[] | null };
   language: string;
   onSave: (id: number, barcode: string) => void;
   onSaveColor?: (id: number, colorName: string, barcode: string) => void;
+  onClosed: () => void;
   buttonClassName?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -213,6 +216,7 @@ function QuickBarcodeEditor({
         setOpen(o);
         setScanTarget(null);
         setValue("");
+        if (!o) onClosed();
       }}
     >
       <PopoverTrigger asChild>
@@ -298,6 +302,8 @@ function QuickBarcodeEditor({
                 ? "أو اكتب يدوياً ثم Enter"
                 : "Or type manually + Enter"
           }
+          inputMode="numeric"
+          data-barcode=""
           data-testid={`input-quick-barcode-${product.id}`}
         />
 
@@ -466,11 +472,8 @@ function printBarcodeLabels(
     price?: string | number | null;
     discountPrice?: string | number | null;
     colorVariants?: { name: string; barcode?: string }[];
-    // Used only for the group header lines between labels.
-    category?: string | null;
-    subcategory?: string | null;
   }[],
-  opts: { dividers?: boolean; showPrice?: boolean } = {},
+  opts: { showPrice?: boolean } = {},
 ) {
   const showPrice = opts.showPrice !== false;
   const win = window.open("", "_blank", "width=900,height=700");
@@ -479,33 +482,9 @@ function printBarcodeLabels(
   const escLabelHtml = (s: string) =>
     s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-  // Group headers: a full-width line at the start of every category and
-  // every subcategory (products arrive already grouped in that order) —
-  // same look as the admin products page, so the printout reads the same
-  // way: category bar, subcategory bar, then that group's labels.
-  let lastCat = "";
-  let lastSub = "";
-  const dividerFor = (p: { category?: string | null; subcategory?: string | null }) => {
-    if (!opts.dividers) return "";
-    const cat = p.category || "";
-    const sub = p.subcategory || "";
-    let out = "";
-    if (cat !== lastCat) {
-      lastCat = cat;
-      lastSub = "";
-      if (cat) out += `<div class="group-cat">${escLabelHtml(cat)}</div>`;
-    }
-    if (sub !== lastSub) {
-      lastSub = sub;
-      if (sub) out += `<div class="group-sub">${escLabelHtml(sub)}</div>`;
-    }
-    return out;
-  };
-
   const labels = products
     .filter((p) => p.barcode)
     .flatMap((p) => {
-      const divider = dividerFor(p);
       const hasDiscount = p.discountPrice && Number(p.discountPrice) > 0 && p.price;
       const displayPrice = hasDiscount
         ? Number(p.discountPrice).toFixed(0)
@@ -526,7 +505,7 @@ function printBarcodeLabels(
           ? uniqueColors.map((c) => ({ colorName: c.name, barcode: c.barcode || (p.barcode as string) }))
           : [{ colorName: null, barcode: p.barcode as string }];
 
-      return divider + copies.map(({ colorName, barcode }, i) => {
+      return copies.map(({ colorName, barcode }, i) => {
         const barcodeSvg = renderLabelBarcodeSvg(barcode, {
           height: 28,
           width: 1.4,
@@ -571,31 +550,6 @@ function printBarcodeLabels(
     page-break-inside: avoid;
     break-inside: avoid;
     overflow: visible;
-  }
-
-  /* Group header lines (full width, like the admin products page) */
-  .group-cat, .group-sub {
-    width: 100%;
-    direction: rtl;
-    font-family: "Segoe UI", Tahoma, Arial, sans-serif;
-    page-break-after: avoid;
-    break-after: avoid;
-  }
-  .group-cat {
-    background: #000;
-    color: #fff;
-    font-size: 10pt;
-    font-weight: 800;
-    padding: 3px 8px;
-    margin-top: 4px;
-  }
-  .group-sub {
-    background: #e6e6e6;
-    color: #000;
-    font-size: 8.5pt;
-    font-weight: 700;
-    padding: 2px 14px;
-    border-bottom: 1px solid #000;
   }
 
   /* Product name — centered above the brand in print/PDF.
@@ -687,8 +641,6 @@ function printBarcodeLabels(
     .grid { gap: 0; }
     * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; color-adjust: exact !important; }
     .pname, .brand, .color, .price-main, .price-original { color: #000 !important; }
-    .group-cat { background: #000 !important; color: #fff !important; }
-    .group-sub { background: #e6e6e6 !important; color: #000 !important; }
   }
 </style>
 </head>
@@ -1360,7 +1312,8 @@ export default function Products() {
   const [photoNaturalSizes, setPhotoNaturalSizes] = useState<Record<string, { w: number; h: number }>>({});
   const LOW_RES_THRESHOLD = 800; // px — below this, photos look soft on the product page's ~1200px main viewer
   const searchInputRef = useRef<HTMLInputElement>(null);
-  useScannedSearch(searchInputRef, setSearch);
+  /** Something was done with the product that was scanned: its code goes, and the search is empty for the next one. */
+  const codeDone = useScannedSearch(searchInputRef, setSearch);
   const barcodeInputRef = useRef<HTMLInputElement>(null);
   // True the moment the admin clicks the barcode preview (or focuses the
   // field) to replace it — shows the "ready, scan now" state until a
@@ -1573,11 +1526,9 @@ export default function Products() {
   const [showBarcodePreview, setShowBarcodePreview] = useState(false);
   const [barcodeSearch, setBarcodeSearch] = useState("");
   const barcodeSearchRef = useRef<HTMLInputElement>(null);
-  useScannedSearch(barcodeSearchRef, setBarcodeSearch);
+  const labelCodeDone = useScannedSearch(barcodeSearchRef, setBarcodeSearch);
   const [barcodeCategoryFilter, setBarcodeCategoryFilter] = useState<number | "">("");
   const [barcodeSubcategoryFilter, setBarcodeSubcategoryFilter] = useState<number | "">("");
-  // Print a black "group" label at the start of each category/subcategory.
-  const [printBarcodeDividers, setPrintBarcodeDividers] = useState(true);
   // Print labels with or without the price (name + brand + barcode only).
   const [printBarcodePrice, setPrintBarcodePrice] = useState(true);
   const [selectedBarcodeIds, setSelectedBarcodeIds] = useState<Set<number>>(
@@ -1607,7 +1558,7 @@ export default function Products() {
   useEffect(() => {
     try {
       localStorage.setItem("lucerne.admin.productFilters.v1", JSON.stringify({
-        search, categoryFilter, subcategoryFilter, showUncategorized, showNoSubcategory,
+        search: isCode(search) ? "" : search, categoryFilter, subcategoryFilter, showUncategorized, showNoSubcategory,
         showLowStock, lowStockCategoryFilter, lowStockSubcategoryFilter,
       }));
     } catch { /* Storage disabled: keep the current in-memory filters. */ }
@@ -2041,7 +1992,11 @@ export default function Products() {
     return ids;
   };
 
+  /** The product a whole barcode belongs to (its own, or one of its colours'): the scan shows it alone, whatever category is chosen. */
+  const scannedProduct = (text: string) => (text.trim().length >= 6 ? findByBarcode(products ?? [], text)?.product.id : undefined);
+  const scannedId = scannedProduct(search);
   const filteredProducts = products?.filter((p) => {
+    if (scannedId !== undefined) return p.id === scannedId;
     const pSubcategoryIds = getProductSubcategoryIds(p);
     if (showUncategorized) {
       if (p.categoryId || pSubcategoryIds.size > 0) return false;
@@ -2236,8 +2191,10 @@ export default function Products() {
   // filters (independent from the main table's filters above).
   const barcodeEligibleProducts = useMemo(() => {
     const q = barcodeSearch.trim().toLowerCase();
+    const scannedId = scannedProduct(barcodeSearch);
     return (products ?? []).filter((p) => {
       if (!(p as any).barcode) return false;
+      if (scannedId !== undefined) return p.id === scannedId;
       if (barcodeCategoryFilter !== "" && p.categoryId !== barcodeCategoryFilter) return false;
       if (barcodeSubcategoryFilter !== "" && !getProductSubcategoryIds(p).has(Number(barcodeSubcategoryFilter)))
         return false;
@@ -2559,6 +2516,28 @@ export default function Products() {
       prev.map((v, i) => (i === idx ? { ...v, ...updates } : v)),
     );
   };
+
+  // With the product's window open a scan is its barcode, wherever the cursor is; in a colour's field it is that colour's.
+  // A barcode that is saved is not replaced by chance: it is pressed first.
+  useScanned(
+    (scan, field) => {
+      const code = scan.trim();
+      const colour = field ? variants.findIndex((_, i) => variantBarcodeInputRefs.current[i] === field) : -1;
+      const own = !!field && field === barcodeInputRef.current;
+      if (colour >= 0) updateVariant(colour, { barcode: code });
+      else if (own || !editingId || !String(formData.barcode || "").trim()) {
+        setFormData((form: any) => ({ ...form, barcode: code }));
+        if (!own) toast({ title: language === "ar" ? `تم إدخال الباركود ${code}` : `Barcode entered: ${code}` });
+      } else {
+        toast({
+          title: language === "ar" ? "لهذا المنتج باركود محفوظ" : "This product has a saved barcode",
+          description: language === "ar" ? "لاستبداله اضغط على الباركود ثم امسح الجديد." : "To replace it, press the barcode and scan the new one.",
+        });
+      }
+      if (own || colour >= 0) field!.blur();
+    },
+    { on: isDialogOpen },
+  );
 
   const handleMediaUpload = async (
     variantIdx: number,
@@ -4037,10 +4016,17 @@ export default function Products() {
     setDuplicatingId(null);
   };
 
+  // A window opened from the list has closed: the code its product was found by has done its work.
+  const inWindow = isDialogOpen || !!stockPopup || !!colorEditPopup || !!nameEditPopup || !!priceEditPopup || !!categoryEditPopup || !!subcategoryEditPopup;
+  useEffect(() => {
+    if (!inWindow) codeDone();
+  }, [inWindow, codeDone]);
+
   const handleDelete = async (id: number) => {
     if (confirm(t.admin.confirmDelete)) {
       try {
         await deleteProduct.mutateAsync(id);
+        codeDone();
         toast({ title: t.admin.productDeleted });
       } catch (err: any) {
         toast({
@@ -4075,6 +4061,7 @@ export default function Products() {
       else next.add(id);
       return next;
     });
+    codeDone();
   };
 
   const toggleSelectAll = () => {
@@ -4395,6 +4382,8 @@ export default function Products() {
                   : `${t.admin.searchProducts}... product no. or scan barcode`
               }
               className="bg-transparent px-2.5 py-2 text-sm outline-none min-w-0 flex-1 placeholder:text-muted-foreground/60"
+              enterKeyHint="search"
+              autoComplete="off"
               data-testid="input-admin-search-products"
             />
             {search && (
@@ -4699,6 +4688,7 @@ export default function Products() {
                 >
                   <input
                     type="number"
+                    inputMode="numeric"
                     min={1}
                     max={365}
                     value={newArrivalDays}
@@ -6493,6 +6483,7 @@ export default function Products() {
                       </button>
                       <input
                         type="number"
+                        inputMode="numeric"
                         min="0"
                         value={qty}
                         onChange={(e) => {
@@ -7547,6 +7538,7 @@ export default function Products() {
                           language={language}
                           onSave={handleQuickBarcodeSave}
                           onSaveColor={handleQuickColorBarcodeSave}
+                          onClosed={codeDone}
                         />
                         <Button
                           variant="ghost"
@@ -7834,6 +7826,7 @@ export default function Products() {
                         language={language}
                         onSave={handleQuickBarcodeSave}
                         onSaveColor={handleQuickColorBarcodeSave}
+                        onClosed={codeDone}
                         buttonClassName="text-emerald-600 hover:text-emerald-800 hover:bg-emerald-50 h-8 w-8"
                       />
                       <Button
@@ -8431,7 +8424,7 @@ export default function Products() {
                         barcodeInputRef.current?.focus(),
                       );
                     }}
-                    className={`flex flex-col items-center justify-center gap-1.5 rounded-lg border-2 border-dashed px-3 py-3 cursor-pointer transition-all ${
+                    className={`flex min-h-[6.75rem] flex-col items-center justify-center gap-1.5 rounded-lg border-2 border-dashed px-3 py-3 cursor-pointer transition-all ${
                       barcodeScanMode
                         ? "border-primary bg-primary/5 ring-2 ring-primary/20"
                         : formData.barcode
@@ -8485,7 +8478,8 @@ export default function Products() {
                         setFormData({ ...formData, barcode: e.target.value })
                       }
                       onFocus={() => setBarcodeScanMode(true)}
-                      onBlur={() => setBarcodeScanMode(false)}
+                      // (A moment later: changed while the next field is being pressed, the window would take the cursor from it.)
+                      onBlur={() => setTimeout(() => setBarcodeScanMode(false), 0)}
                       onKeyDown={(e) => {
                         if (e.key === "Enter") {
                           e.preventDefault();
@@ -8493,6 +8487,8 @@ export default function Products() {
                           (e.target as HTMLInputElement).blur();
                         }
                       }}
+                      inputMode="numeric"
+                      data-barcode=""
                       className="rounded-md font-mono flex-1 text-xs"
                       placeholder={
                         language === "ar"
@@ -8864,7 +8860,7 @@ export default function Products() {
                           }
                           onFocus={() => setVariantBarcodeScanIdx(vIdx)}
                           onBlur={() =>
-                            setVariantBarcodeScanIdx((cur) => (cur === vIdx ? null : cur))
+                            setTimeout(() => setVariantBarcodeScanIdx((cur) => (cur === vIdx ? null : cur)), 0)
                           }
                           onKeyDown={(e) => {
                             if (e.key === "Enter") {
@@ -8879,6 +8875,8 @@ export default function Products() {
                               ? "أو اكتب يدوياً ثم Enter"
                               : "Or type manually + Enter"
                           }
+                          inputMode="numeric"
+                          data-barcode=""
                           data-testid={`input-variant-barcode-${vIdx}`}
                         />
                       </div>
@@ -9486,6 +9484,7 @@ export default function Products() {
                                   </button>
                                   <input
                                     type="number"
+                                    inputMode="numeric"
                                     min="0"
                                     value={row.qty}
                                     onChange={(e) =>
@@ -10648,6 +10647,9 @@ export default function Products() {
                     : "Search by barcode or product #..."
                 }
                 className="w-full ps-8 pe-3 py-1.5 text-sm bg-background border border-border rounded focus:outline-none focus:ring-1 focus:ring-ring"
+                inputMode="numeric"
+                enterKeyHint="search"
+                autoComplete="off"
                 data-testid="input-barcode-search"
               />
             </div>
@@ -10728,7 +10730,10 @@ export default function Products() {
                   <div className="flex gap-2">
                     <button
                       type="button"
-                      onClick={() => setSelectedBarcodeIds(new Set(allIds))}
+                      onClick={() => {
+                        setSelectedBarcodeIds(new Set(allIds));
+                        labelCodeDone();
+                      }}
                       className="text-[11px] underline text-muted-foreground hover:text-foreground transition-colors"
                     >
                       {language === "ar" ? "تحديد الكل" : "Select all"}
@@ -10796,6 +10801,7 @@ export default function Products() {
                           const next = new Set(selectedBarcodeIds);
                           selected ? next.delete(p.id) : next.add(p.id);
                           setSelectedBarcodeIds(next);
+                          labelCodeDone();
                         }}
                         className={`w-[calc(50%-0.3125rem)] cursor-pointer border-2 rounded-md p-2 flex flex-col items-center gap-1 transition-all select-none sm:w-[175px] ${
                           selected
@@ -10967,16 +10973,6 @@ export default function Products() {
               <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground cursor-pointer select-none">
                 <input
                   type="checkbox"
-                  checked={printBarcodeDividers}
-                  onChange={(e) => setPrintBarcodeDividers(e.target.checked)}
-                  className="accent-primary"
-                  data-testid="checkbox-print-dividers"
-                />
-                {language === "ar" ? "طباعة عناوين الفئات" : "Print category headers"}
-              </label>
-              <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground cursor-pointer select-none">
-                <input
-                  type="checkbox"
                   checked={printBarcodePrice}
                   onChange={(e) => setPrintBarcodePrice(e.target.checked)}
                   className="accent-primary"
@@ -10990,15 +10986,11 @@ export default function Products() {
                 disabled={selectedBarcodeIds.size === 0}
                 onClick={() => {
                   // Walk the grouped rows so labels come out in category →
-                  // subcategory order, and each one knows its group names.
-                  const catName = (c: any) => (c ? (language === "ar" ? c.nameAr || c.name : c.name) : null);
-                  let curCat: string | null = null;
-                  let curSub: string | null = null;
+                  // subcategory order.
                   const toPrint: Parameters<typeof printBarcodeLabels>[0] = [];
                   const selected = (products ?? []).filter((p) => selectedBarcodeIds.has(p.id));
                   for (const row of buildGroupedRows(selected)) {
-                    if (row.kind === "category") { curCat = row.label; curSub = null; continue; }
-                    if (row.kind === "subcategory") { curSub = row.label; continue; }
+                    if (row.kind === "category" || row.kind === "subcategory") continue;
                     const p = row.product;
                     toPrint.push({
                       id: p.id,
@@ -11009,11 +11001,9 @@ export default function Products() {
                       colorVariants: (
                         ((p as any).colorVariants || []) as { name: string; barcode?: string }[]
                       ).map((v) => ({ name: v.name, barcode: v.barcode })),
-                      category: curCat ?? catName((categories ?? []).find((c: any) => c.id === p.categoryId)),
-                      subcategory: curSub,
                     });
                   }
-                  printBarcodeLabels(toPrint, { dividers: printBarcodeDividers, showPrice: printBarcodePrice });
+                  printBarcodeLabels(toPrint, { showPrice: printBarcodePrice });
                 }}
                 data-testid="button-print-barcodes-confirm"
               >

@@ -598,5 +598,11 @@ html:not(.admin-theme) video:not([controls])::-webkit-media-controls-enclosure {
   }
 }
 
+/* The till's keyboard is up on an admin page (components/pos/OnScreenKeyboard.tsx; --keyboard is what it takes from the
+   bottom of the screen): the window it types into stands above it, and the page can bring its last fields up over it. */
+html[data-keyboard] { scroll-padding: 6.5rem 0 calc(var(--keyboard) + 1rem); }
+html[data-keyboard] [data-room] { padding-bottom: calc(var(--keyboard) + 1rem); }
+html[data-keyboard] [data-window] { --tw-translate-y: 0px; top: 0.75rem; max-height: calc(100dvh - var(--keyboard) - 1.5rem); }
+
 /* An order opened over the till (components/pos/OrderWindow.tsx) stands above the till's own windows, with its lists and questions */
 body.order-over > :is([role="dialog"], [role="alertdialog"], [data-state], [data-radix-popper-content-wrapper]) { z-index: 92 !important; }

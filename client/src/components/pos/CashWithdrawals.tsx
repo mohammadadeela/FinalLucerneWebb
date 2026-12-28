@@ -44,6 +44,14 @@ const DAYS: { key: Days; ar: string; en: string; has: (at: Date) => boolean }[] 
   { key: "all", ar: "الكل", en: "All", has: () => true },
 ];
 
+/** What cash is taken out for most: a press writes it in the reason, another takes it back. */
+const USUAL: { ar: string; en: string }[] = [
+  { ar: "أكل", en: "Food" },
+  { ar: "مشروبات", en: "Drinks" },
+  { ar: "بضاعة", en: "Goods" },
+  { ar: "شحن", en: "Shipping" },
+];
+
 const label = "mb-1.5 block text-xs font-semibold text-muted-foreground";
 const small = "flex h-10 shrink-0 items-center justify-center whitespace-nowrap rounded-xl border px-3 text-[13px] font-semibold transition-colors active:scale-[0.98] disabled:opacity-50";
 
@@ -135,6 +143,10 @@ export function CashWithdrawals({ ar, user, userName, lifted, onClose, onTaken }
     }
   };
 
+  // Beside what was typed, never instead of it.
+  const said = reason.split(/[،,]/).map((part) => part.trim()).filter(Boolean);
+  const pressUsual = (word: string) => setReason((said.includes(word) ? said.filter((part) => part !== word) : [...said, word]).join(ar ? "، " : ", "));
+
   const outside = useOutsidePress(() => { if (!saving && !typed) onClose(); });
 
   const row = (w: TakenOut) => {
@@ -201,17 +213,27 @@ export function CashWithdrawals({ ar, user, userName, lifted, onClose, onTaken }
                 />
               </span>
             </label>
-            <label className="block">
-              <span className={label}>{t("السبب (اختياري)", "What for (optional)")}</span>
-              <input
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-                maxLength={200}
-                autoComplete="off"
-                className="h-12 w-full rounded-xl border-2 border-border bg-background px-3.5 text-base outline-none focus:border-foreground"
-                data-testid="input-withdrawal-reason"
-              />
-            </label>
+            <div>
+              <label className="block">
+                <span className={label}>{t("السبب (اختياري)", "What for (optional)")}</span>
+                <input
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  maxLength={200}
+                  autoComplete="off"
+                  className="h-12 w-full rounded-xl border-2 border-border bg-background px-3.5 text-base outline-none focus:border-foreground"
+                  data-testid="input-withdrawal-reason"
+                />
+              </label>
+              <div className="mt-2 grid grid-cols-4 gap-1.5">
+                {USUAL.map((usual) => {
+                  const word = ar ? usual.ar : usual.en, on = said.includes(word);
+                  return (
+                    <button key={usual.en} type="button" onClick={() => pressUsual(word)} aria-pressed={on} className={`h-10 whitespace-nowrap rounded-full border text-[13px] font-semibold transition-colors active:scale-[0.98] ${on ? "border-foreground bg-foreground text-background" : "border-border bg-background hover:border-foreground/40"}`} data-testid={`button-withdrawal-usual-${usual.en.toLowerCase()}`}>{word}</button>
+                  );
+                })}
+              </div>
+            </div>
             <button type="button" onClick={() => void take()} disabled={amount === null || saving} className="flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-foreground px-5 text-base font-bold text-background transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-30" data-testid="button-withdraw">
               {saving && <Loader2 className="h-5 w-5 animate-spin" />}
               {t("تسجيل السحب", "Save")}

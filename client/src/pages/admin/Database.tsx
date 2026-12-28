@@ -407,6 +407,8 @@ export default function DatabaseAdmin() {
                         onChange={(e) => setSearch(e.target.value)}
                         placeholder={ar ? "بحث في النصوص..." : "Search text columns..."}
                         className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+                        enterKeyHint="search"
+                        autoComplete="off"
                         data-testid="input-db-search"
                       />
                       {search && (

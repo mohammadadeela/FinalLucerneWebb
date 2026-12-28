@@ -314,7 +314,7 @@ export function EmployeeSalesDialog({ user, onClose }: Props) {
             </select>
             <div className="relative w-full sm:ms-auto sm:w-auto">
               <Search className="absolute start-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
-              <Input ref={searchRef} value={search} onChange={(e) => setSearch(e.target.value)} placeholder={ar ? "رقم فاتورة / منتج / باركود" : "Invoice # / product / barcode"} className="h-10 w-full ps-8 text-sm sm:h-9 sm:w-56" data-testid="input-sales-search" />
+              <Input ref={searchRef} enterKeyHint="search" autoComplete="off" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={ar ? "رقم فاتورة / منتج / باركود" : "Invoice # / product / barcode"} className="h-10 w-full ps-8 text-sm sm:h-9 sm:w-56" data-testid="input-sales-search" />
               {search && <button onClick={() => setSearch("")} className="absolute end-2 top-1/2 -translate-y-1/2 text-muted-foreground"><X className="w-3 h-3" /></button>}
             </div>
           </div>

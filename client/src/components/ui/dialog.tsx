@@ -46,7 +46,8 @@ const DialogContent = React.forwardRef<
         inAdmin() && ADMIN_WINDOW,
         className
       )}
-      // The till's own keyboard (pages/admin/POS.tsx) stands outside the window it types into: pressing it closes nothing.
+      data-window=""
+      // The till's own keyboard (components/pos/OnScreenKeyboard.tsx) stands outside the window it types into: pressing it closes nothing.
       onInteractOutside={(e) => {
         if ((e.target as Element | null)?.closest?.("[data-osk]")) e.preventDefault();
         onInteractOutside?.(e);

@@ -403,6 +403,8 @@ export function InvoiceEditDialog({ order, products, ar, lifted, onClose, onSave
           <input
             ref={searchRef}
             data-ready=""
+            enterKeyHint="search"
+            autoComplete="off"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => {

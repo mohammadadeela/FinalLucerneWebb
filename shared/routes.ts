@@ -277,6 +277,7 @@ export const api = {
             color: z.string().nullable().optional(),
             name: z.string().nullable().optional(),
             barcode: z.string().nullable().optional(),
+            colorBarcode: z.string().nullable().optional(),
             mainImage: z.string().nullable().optional(),
             product: z.object({ categoryId: z.number().nullable(), subcategoryId: z.number().nullable(), subcategoryIds: z.array(z.number()).optional() }).nullable(),
           })).optional(),

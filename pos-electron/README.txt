@@ -13,12 +13,9 @@
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
  STEP 1 — Configure your store URL
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
- Open config.json and replace the URL with your store URL:
+ config.json already has the shop's address. Nothing to change:
 
-   "url": "https://your-store.replit.app"
-
- Example / مثال:
-   "url": "https://lucerne-boutique.replit.app"
+   "url": "https://www.lucerne-boutique.com"
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
  STEP 2 — Install dependencies
@@ -30,16 +27,20 @@
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
  STEP 3A — Run directly (no install needed)
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-   npm start
+   npm start      (or double-click START.bat)
 
- This opens the POS window immediately. Use this for daily use
- without needing to build an .exe file.
+ This opens the POS window immediately, without building an .exe file.
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
  STEP 3B — Build as installer (.exe / .dmg)
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
  For Windows (.exe installer):
-   npm run build:win
+   double-click BUILD_EXE.bat (Windows asks for permission: press Yes)
+
+ The first time an installer is opened, Windows may say "Windows protected
+ your PC" (the app isn't signed): press "More info", then "Run anyway".
+ عند فتح ملف التثبيت لأول مرة قد يعرض ويندوز رسالة حماية:
+ اضغط "مزيد من المعلومات" ثم "التشغيل على أي حال".
 
  For Mac (.dmg):
    npm run build:mac
@@ -57,7 +58,7 @@
  F11          → Toggle fullscreen / ملء الشاشة
  Alt+F4       → Quit / إغلاق (Windows)
  Cmd+Q        → Quit / إغلاق (Mac)
- POS menu     → Settings to change URL anytime
+ Settings (address, printer, paper) open from the "Cannot connect" screen.
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
  ADDING A CUSTOM ICON (optional)

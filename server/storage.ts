@@ -875,7 +875,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   private async _attachItemsToOrders(orderList: Order[]) {
-    if (orderList.length === 0) return orderList.map(o => ({ ...o, items: [] as { id: number; productId: number; quantity: number; price: string; originalPrice: string | null; size: string | null; color: string | null; name: string | null; barcode: string | null; mainImage: string | null; product: { categoryId: number | null; subcategoryId: number | null; subcategoryIds: number[] } | null }[] }));
+    if (orderList.length === 0) return orderList.map(o => ({ ...o, items: [] as { id: number; productId: number; quantity: number; price: string; originalPrice: string | null; size: string | null; color: string | null; name: string | null; barcode: string | null; colorBarcode: string | null; mainImage: string | null; product: { categoryId: number | null; subcategoryId: number | null; subcategoryIds: number[] } | null }[] }));
     const orderIds = orderList.map(o => o.id);
     const allItems = await db.select({
       id: orderItems.id,
@@ -892,6 +892,8 @@ export class DatabaseStorage implements IStorage {
       subcategoryIds: products.subcategoryIds,
       productName: products.name,
       barcode: products.barcode,
+      // The one of the colour she chose, when that colour has its own.
+      colorBarcode: sql<string | null>`jsonb_path_query_first(${products.colorVariants}, '$[*] ? (@.name == $c).barcode', jsonb_build_object('c', ${orderItems.color})) #>> '{}'`,
       mainImage: products.mainImage,
     })
       .from(orderItems)
@@ -914,6 +916,7 @@ export class DatabaseStorage implements IStorage {
         color: i.color,
         name: i.productName ?? null,
         barcode: i.barcode ?? null,
+        colorBarcode: i.colorBarcode || null,
         mainImage: i.mainImage ?? null,
         // null when the product has been deleted (leftJoin found no match)
         product: i.productDbId == null ? null : { categoryId: i.categoryId ?? null, subcategoryId: i.subcategoryId ?? null, subcategoryIds: (i.subcategoryIds ?? []) as number[] },

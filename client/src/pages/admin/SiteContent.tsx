@@ -2163,7 +2163,7 @@ function SupportPagesCard({ values, onChange }: { values: Record<string, string>
               <div className="space-y-5">
                 <div className="space-y-1">
                   <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">{tx("رقم الهاتف / WhatsApp", "Phone number / WhatsApp")}</Label>
-                  <Input value={values.contact_phone ?? ""} onChange={e => onChange("contact_phone", e.target.value)} dir="ltr" placeholder="970597314193" className="text-xs" data-testid="input-contact-phone" />
+                  <Input value={values.contact_phone ?? ""} onChange={e => onChange("contact_phone", e.target.value)} dir="ltr" placeholder="970597314193" className="text-xs" inputMode="tel" data-testid="input-contact-phone" />
                   <p className="text-[11px] text-muted-foreground">{tx("أدخل الرقم مع رمز الدولة بدون +، مثال: 970597314193", "Enter the number with the country code and no +, e.g. 970597314193")}</p>
                 </div>
                 <div>
@@ -2226,7 +2226,7 @@ function SupportPagesCard({ values, onChange }: { values: Record<string, string>
                 </div>
                 <div className="space-y-1">
                   <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">{tx("رقم الهاتف", "Phone number")}</Label>
-                  <Input value={values.location_phone ?? ""} onChange={e => onChange("location_phone", e.target.value)} dir="ltr" className="text-xs" data-testid="input-location-phone" />
+                  <Input value={values.location_phone ?? ""} onChange={e => onChange("location_phone", e.target.value)} dir="ltr" className="text-xs" inputMode="tel" data-testid="input-location-phone" />
                 </div>
                 <div>
                   <Label className="mb-2 block text-xs font-semibold text-muted-foreground uppercase tracking-wide">{tx("التوجيهات / كيف تصلين إلينا", "Directions / how to reach us")}</Label>
@@ -2823,6 +2823,8 @@ export default function SiteContent() {
             onChange={(e) => setSearch(e.target.value)}
             placeholder={tx("ابحث عن مفتاح أو صفحة… (مثل: ضيف، شحن، الأحذية، عيد)", "Search for a switch or page… (e.g. guest, shipping, shoes, Eid)")}
             className="w-full border border-border rounded-xl bg-background px-4 pe-10 py-3 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all placeholder:text-muted-foreground/60"
+            enterKeyHint="search"
+            autoComplete="off"
             data-testid="input-section-search"
           />
           {search && (

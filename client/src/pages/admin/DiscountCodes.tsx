@@ -474,6 +474,8 @@ export default function DiscountCodes() {
             onChange={e => setSearch(e.target.value)}
             placeholder={ar ? "ابحث عن كود..." : "Search codes..."}
             className="h-11 rounded-xl ps-9 sm:h-10 sm:max-w-xs"
+            enterKeyHint="search"
+            autoComplete="off"
             data-testid="input-search-codes"
           />
         </div>
@@ -900,6 +902,8 @@ export default function DiscountCodes() {
                 onChange={(e) => setEmailUserSearch(e.target.value)}
                 placeholder={ar ? "ابحث عن زبون..." : "Search customers..."}
                 className="w-full border border-border bg-background ps-9 pe-4 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-primary"
+                enterKeyHint="search"
+                autoComplete="off"
                 data-testid="input-email-user-search"
               />
             </div>
@@ -1044,6 +1048,8 @@ export default function DiscountCodes() {
                 onChange={(e) => setWaUserSearch(e.target.value)}
                 placeholder={ar ? "ابحث باسم أو هاتف..." : "Search by name or phone..."}
                 className="w-full border border-border bg-background ps-9 pe-4 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-primary"
+                enterKeyHint="search"
+                autoComplete="off"
                 data-testid="input-wa-user-search"
               />
             </div>

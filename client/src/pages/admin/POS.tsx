@@ -71,7 +71,6 @@ import {
   ChevronRight,
   LayoutGrid,
   Menu,
-  Delete,
   Footprints,
   Layers,
   Loader2,
@@ -91,7 +90,7 @@ import ExcelJS from "exceljs";
 import type { Product, Category, ColorVariant, Subcategory } from "@shared/schema";
 import { optimizeCloudinaryUrl, sortSizes } from "@/lib/utils";
 import { RECEIPT_INSTAGRAM_NAME, RECEIPT_INSTAGRAM_QR_SVG, RECEIPT_SITE_HOST, RECEIPT_SITE_QR_SVG } from "@/lib/receipt-qr";
-import { dayIsEmpty, daySummary, daySummaryPapers } from "@/lib/daySummary";
+import { dayIsEmpty, daySummary, daySummaryPaper } from "@/lib/daySummary";
 import { checkConnectionNow, ensureOnline, isNetworkError, isTimeoutError, timeoutSignal } from "@/lib/connection";
 import { applyPendingToProducts, enqueueSale, loadProductsSnapshot, newClientRef, saveProductsSnapshot, useOfflineQueue } from "@/lib/offline-pos";
 import ConnectionBanner from "@/components/ConnectionBanner";
@@ -102,7 +101,8 @@ import { WithdrawalsReport, withdrawnSum } from "@/components/pos/WithdrawalsRep
 import InvoiceSwapDialog from "@/components/pos/InvoiceSwapDialog";
 import { InvoiceEditDialog, InvoiceEditsNote } from "@/components/pos/InvoiceEdit";
 import { getPosSizeHints } from "@/components/pos/pieces";
-import { setNativeInputValue, useScanned } from "@/lib/scanner";
+import { isCode, useScanned } from "@/lib/scanner";
+import { takesNumbers } from "@/lib/readyFields";
 import { bestSellersFirst, useSoldAtTill } from "@/lib/soldAtTill";
 import { SwapTick, SwapTickAll, SwapTicked } from "@/components/pos/SwapTicks";
 import { DeliveryPickList, PieceReturnDialog, PieceReturnNote } from "@/components/pos/PieceReturn";
@@ -115,6 +115,7 @@ import { isMobileOS, isPhone } from "@/lib/device";
 import { typedAmount } from "@/lib/typedAmount";
 import { findByBarcode } from "@/lib/findByBarcode";
 import { ScanButton } from "@/components/pos/BarcodeCamera";
+import { keyboardWanted, OnScreenKeyboard, useOnScreenKeyboard, wantKeyboard } from "@/components/pos/OnScreenKeyboard";
 import { normalizeArabicDigits } from "@/lib/digits";
 import { hasExchangeInvoice, invoiceEdits, invoiceLines, invoiceRevision, standingReturns } from "@shared/posReturn";
 import { canEditInvoice } from "@shared/posEdit";
@@ -835,287 +836,6 @@ function playAddToCartSound() {
   }
 }
 
-/** Money, a phone number, an invoice's number: no letters go in these. */
-const takesNumbers = (el: HTMLInputElement | HTMLTextAreaElement) => ["number", "tel"].includes(el.type) || ["decimal", "numeric", "tel"].includes(el.inputMode);
-
-const OSK_NUMBER_ROW = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
-const OSK_ROWS_EN = [
-  ["q", "w", "e", "r", "t", "y", "u", "i", "o", "p"],
-  ["a", "s", "d", "f", "g", "h", "j", "k", "l"],
-  ["z", "x", "c", "v", "b", "n", "m"],
-];
-const OSK_ROWS_AR = [
-  ["ض", "ص", "ث", "ق", "ف", "غ", "ع", "ه", "خ", "ح", "ج"],
-  ["ش", "س", "ي", "ب", "ل", "ا", "ت", "ن", "م", "ك", "ة"],
-  ["ء", "ظ", "ط", "ذ", "د", "ز", "ر", "و", "ى"],
-];
-
-function OnScreenKeyboard({
-  targetEl,
-  ar,
-  onClose,
-  containerRef,
-}: {
-  targetEl: HTMLInputElement | HTMLTextAreaElement;
-  ar: boolean;
-  onClose: () => void;
-  containerRef: React.RefObject<HTMLDivElement>;
-}) {
-  const [layout, setLayout] = useState<"en" | "ar">(ar ? "ar" : "en");
-  const [shift, setShift] = useState(false);
-
-  const typeText = (text: string) => {
-    const el = targetEl;
-    const start = el.selectionStart ?? el.value.length;
-    const end = el.selectionEnd ?? el.value.length;
-    const next = el.value.slice(0, start) + text + el.value.slice(end);
-    setNativeInputValue(el, next);
-    const pos = start + text.length;
-    requestAnimationFrame(() => {
-      try {
-        el.setSelectionRange(pos, pos);
-      } catch {}
-    });
-    if (shift) setShift(false);
-  };
-
-  const backspace = () => {
-    const el = targetEl;
-    const start = el.selectionStart ?? el.value.length;
-    const end = el.selectionEnd ?? el.value.length;
-    let next: string;
-    let pos: number;
-    if (start !== end) {
-      next = el.value.slice(0, start) + el.value.slice(end);
-      pos = start;
-    } else if (start > 0) {
-      next = el.value.slice(0, start - 1) + el.value.slice(start);
-      pos = start - 1;
-    } else {
-      return;
-    }
-    setNativeInputValue(el, next);
-    requestAnimationFrame(() => {
-      try {
-        el.setSelectionRange(pos, pos);
-      } catch {}
-    });
-  };
-
-  const pressEnter = () => {
-    const el = targetEl;
-    // Real KeyboardEvent so every existing onKeyDown={...Enter...} handler
-    // (exchange search, etc.) fires exactly as if a physical Enter key had
-    // been pressed.
-    el.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true, cancelable: true }),
-    );
-    el.dispatchEvent(
-      new KeyboardEvent("keyup", { key: "Enter", code: "Enter", bubbles: true, cancelable: true }),
-    );
-    // Less than the total was entered: the keyboard stays, to put it right.
-    if (el.getAttribute("aria-invalid") === "true") return;
-    if (el.tagName === "TEXTAREA") {
-      typeText("\n");
-    } else {
-      // Enter means "done" for a single-line field — close the keyboard
-      // instead of leaving it sitting open over the screen.
-      onClose();
-    }
-  };
-
-  const rows = layout === "ar" ? OSK_ROWS_AR : OSK_ROWS_EN;
-  const keyBtn =
-    "h-12 min-w-0 flex-1 rounded-lg bg-white/70 dark:bg-neutral-700/60 backdrop-blur-sm border border-white/60 dark:border-white/10 shadow-sm text-base font-medium active:bg-white/90 dark:active:bg-neutral-700/90 flex items-center justify-center select-none";
-
-  // Prevent every tap on the keyboard from stealing focus away from the
-  // field being typed into — this is what keeps the cursor/selection alive.
-  const holdFocus = (e: React.MouseEvent | React.TouchEvent) => e.preventDefault();
-
-  // A field that takes nothing but numbers gets a number pad, beside the invoice when it is one of its fields.
-  if (takesNumbers(targetEl)) {
-    const point = targetEl.type === "number" || targetEl.inputMode === "decimal";
-    const key = "flex h-[3.75rem] items-center justify-center rounded-xl bg-background text-2xl font-bold shadow-[0_1px_2px_rgba(0,0,0,0.12)] select-none transition-[transform,background-color] duration-75 active:scale-95 active:bg-foreground active:text-background";
-    const press = { type: "button" as const, tabIndex: -1, onMouseDown: holdFocus };
-    const digit = (text: string) => <button key={text} {...press} onClick={() => typeText(text)} className={key} data-testid={`button-pad-${text === "." ? "point" : text}`}>{text}</button>;
-    return (
-      <div className={`fixed inset-x-0 bottom-3 z-[200] flex justify-center px-3 pointer-events-none sm:bottom-6 ${targetEl.closest('[data-testid="pos-cart-panel"]') ? "md:justify-end md:pe-[22.5rem] xl:pe-[27.5rem]" : targetEl.closest('[data-pad="end"]') ? "md:justify-end md:pe-[max(1.5rem,calc((100vw-55rem)/2))]" : targetEl.closest('[data-pad="start"]') ? "md:justify-start md:ps-[max(1.5rem,calc((100vw-55rem)/2))]" : ""}`}>
-        <div ref={containerRef} data-osk onMouseDown={holdFocus} dir="ltr" className="pointer-events-auto w-full max-w-[21rem] rounded-3xl border border-border bg-muted p-2.5 shadow-[0_18px_50px_rgba(0,0,0,0.3)]" data-testid="onscreen-keyboard" data-kind="numbers">
-          <div className="mb-1.5 flex justify-end">
-            <button {...press} onClick={onClose} dir={ar ? "rtl" : "ltr"} className="flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-semibold text-muted-foreground active:bg-background" data-testid="button-osk-close"><ChevronDown className="h-4 w-4" />{ar ? "إخفاء" : "Hide"}</button>
-          </div>
-          <div className="grid grid-cols-4 gap-2">
-            {["1", "2", "3"].map(digit)}
-            <button {...press} onClick={backspace} className={key} aria-label={ar ? "حذف رقم" : "Delete"} data-testid="button-osk-backspace"><Delete className="h-6 w-6" /></button>
-            {["4", "5", "6"].map(digit)}
-            <button {...press} onClick={() => setNativeInputValue(targetEl, "")} className={`${key} !text-base`} data-testid="button-pad-clear">{ar ? "مسح" : "Clear"}</button>
-            {["7", "8", "9"].map(digit)}
-            <button {...press} onClick={pressEnter} className={`${key} row-span-2 !h-auto !bg-foreground !text-lg !text-background active:opacity-80`} data-testid="button-osk-enter">{ar ? "إدخال" : "Enter"}</button>
-            {digit("00")}
-            {digit("0")}
-            {point ? digit(".") : <span />}
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    // Outer layer only centers/positions the panel — it doesn't intercept
-    // clicks itself, so tapping the cart/products peeking out around the
-    // floating keyboard still works normally. For a field of the invoice (discount, cash received)
-    // it stands over the products, so the field, the total and the pay buttons stay in sight.
-    <div
-      className={`fixed inset-x-0 bottom-3 z-[200] flex justify-center px-2 pointer-events-none sm:bottom-6 ${
-        targetEl.closest('[data-testid="pos-cart-panel"]') ? "md:pe-[22rem] xl:pe-[27rem]" : ""
-      }`}
-    >
-      <div
-        ref={containerRef}
-        data-osk
-        onMouseDown={holdFocus}
-        data-testid="onscreen-keyboard"
-        className="pointer-events-auto w-full max-w-xl rounded-2xl border border-white/40 dark:border-white/10 bg-white/25 dark:bg-neutral-900/35 backdrop-blur-xl shadow-[0_8px_32px_rgba(0,0,0,0.25)] px-2.5 pt-2 pb-2.5"
-      >
-        <div className="flex items-center justify-between mb-1 px-1">
-          <button
-            type="button"
-            tabIndex={-1}
-            onMouseDown={holdFocus}
-            onClick={() => setLayout((l) => (l === "ar" ? "en" : "ar"))}
-            className="text-xs font-semibold px-2.5 py-1 rounded-md bg-white/70 dark:bg-neutral-700/60 backdrop-blur-sm border border-white/60 dark:border-white/10"
-            data-testid="button-osk-lang"
-          >
-            {layout === "ar" ? "EN" : "ع"}
-          </button>
-          <button
-            type="button"
-            tabIndex={-1}
-            onMouseDown={holdFocus}
-            onClick={onClose}
-            className="flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-md bg-white/70 dark:bg-neutral-700/60 backdrop-blur-sm border border-white/60 dark:border-white/10 text-muted-foreground"
-            data-testid="button-osk-close"
-          >
-            <ChevronDown className="w-3.5 h-3.5" />
-            {ar ? "إخفاء" : "Hide"}
-          </button>
-        </div>
-
-        {/* Numbers always stay Western digits (1 2 3…), never Arabic-Indic,
-            regardless of which letter layout is active. */}
-        <div className="flex gap-1 mb-1 justify-center" dir="ltr">
-          {OSK_NUMBER_ROW.map((k) => (
-            <button
-              key={k}
-              type="button"
-              tabIndex={-1}
-              onMouseDown={holdFocus}
-              onClick={() => typeText(k)}
-              className={keyBtn}
-            >
-              {k}
-            </button>
-          ))}
-        </div>
-
-        <div dir="ltr">
-          {rows.map((row, ri) => (
-            <div key={ri} className="flex gap-1 mb-1 justify-center">
-              {row.map((k) => {
-                const label = layout === "en" && shift ? k.toUpperCase() : k;
-                return (
-                  <button
-                    key={k}
-                    type="button"
-                    tabIndex={-1}
-                    onMouseDown={holdFocus}
-                    onClick={() => typeText(label)}
-                    className={keyBtn}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
-          ))}
-
-          <div className="flex gap-1 mb-1 justify-center">
-            {[".", ",", "-", "@"].map((sym) => (
-              <button
-                key={sym}
-                type="button"
-                tabIndex={-1}
-                onMouseDown={holdFocus}
-                onClick={() => typeText(sym)}
-                className={keyBtn}
-              >
-                {sym}
-              </button>
-            ))}
-            <button
-              type="button"
-              tabIndex={-1}
-              onMouseDown={holdFocus}
-              onClick={backspace}
-              className={keyBtn}
-              data-testid="button-osk-backspace"
-            >
-              <Delete className="w-4 h-4" />
-            </button>
-          </div>
-
-          <div className="flex gap-1">
-            {layout === "en" && (
-              <button
-                type="button"
-                tabIndex={-1}
-                onMouseDown={holdFocus}
-                onClick={() => setShift((s) => !s)}
-                className={`${keyBtn} !flex-[1.4] ${shift ? "!bg-foreground/90 !text-background" : ""}`}
-                data-testid="button-osk-shift"
-              >
-                ⇧
-              </button>
-            )}
-            <button
-              type="button"
-              tabIndex={-1}
-              onMouseDown={holdFocus}
-              onClick={() => typeText("/")}
-              className={`${keyBtn} !flex-[1.4]`}
-              data-testid="button-osk-slash"
-            >
-              /
-            </button>
-            <button
-              type="button"
-              tabIndex={-1}
-              onMouseDown={holdFocus}
-              onClick={() => typeText(" ")}
-              className={`${keyBtn} !flex-[4]`}
-              data-testid="button-osk-space"
-            >
-              {ar ? "مسافة" : "space"}
-            </button>
-            {/* Bigger, taller, solid Enter key — the primary "done" action,
-                so it should stand out clearly from the rest of the keys. */}
-            <button
-              type="button"
-              tabIndex={-1}
-              onMouseDown={holdFocus}
-              onClick={pressEnter}
-              className="!h-14 flex-[2.4] rounded-lg bg-foreground text-background text-base font-bold shadow-md active:opacity-80 flex items-center justify-center select-none"
-              data-testid="button-osk-enter"
-            >
-              {ar ? "إدخال" : "Enter"}
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 interface PosReportDateFilterProps {
   ar: boolean;
   /** Of its buttons, where a page has more than one. */
@@ -1396,6 +1116,9 @@ interface PosInvoicesColumnProps {
   onDeleteSelected: () => void;
   reprintOrder: (order: any) => void;
   onView: (order: any) => void;
+  /** Swaps a piece of the invoice: an exchange, where the edit is a correction. */
+  canSwap?: (order: any) => boolean;
+  onSwap?: (order: any) => void;
   /** Putting an invoice right after the sale (the admin's). */
   onEdit?: (order: any) => void;
   onDelete: (order: any) => void;
@@ -1420,6 +1143,8 @@ function PosInvoicesColumn({
   onDeleteSelected,
   reprintOrder,
   onView,
+  canSwap,
+  onSwap,
   onEdit,
   onDelete,
   allowTransferStatus = false,
@@ -1838,6 +1563,20 @@ function PosInvoicesColumn({
                   >
                     <Eye className="w-3.5 h-3.5" />
                   </button>
+                  {onSwap && canSwap?.(order) && (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSwap(order);
+                      }}
+                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-blue-200 bg-blue-50 text-blue-700 transition-colors hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/30 dark:text-blue-300 sm:h-8 sm:w-8"
+                      title={ar ? "تبديل" : "Exchange"}
+                      aria-label={ar ? "تبديل منتج من الفاتورة" : "Exchange a product on the invoice"}
+                      data-testid={`button-swap-order-${testIdPrefix}-${order.id}`}
+                    >
+                      <ArrowLeftRight className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                   {onEdit && typeof order.id === "number" && canEditInvoice(order) && (
                     <button
                       onClick={(e) => {
@@ -1985,17 +1724,12 @@ export default function POS() {
   const [toolsOpen, setToolsOpen] = useState(false);
 
   /* On-screen touch keyboard (a phone or a tablet brings its own) */
-  const [oskEnabled, setOskEnabled] = useState(() => {
-    if (mobileOS) return false;
-    try {
-      const stored = localStorage.getItem("pos_osk_enabled");
-      return stored === null ? true : stored === "1";
-    } catch {
-      return true;
-    }
-  });
-  const [oskTarget, setOskTarget] = useState<HTMLInputElement | HTMLTextAreaElement | null>(null);
-  const oskContainerRef = useRef<HTMLDivElement | null>(null);
+  const [oskEnabled, setOskEnabled] = useState(() => !mobileOS && keyboardWanted() !== false);
+  const { target: oskTarget, close: closeKeyboard, panel: keyboardPanel } = useOnScreenKeyboard(oskEnabled);
+  // A till: the admin's other pages have the keyboard on this device too.
+  useEffect(() => {
+    if (oskEnabled && keyboardWanted() === null) wantKeyboard(true);
+  }, [oskEnabled]);
 
   /* Product picker modal */
   const [pickerProduct, setPickerProduct] = useState<Product | null>(null);
@@ -2044,7 +1778,7 @@ export default function POS() {
   const [exchangeOverride, setExchangeOverride] = useState(false);
   const [dressOverrideItems, setDressOverrideItems] = useState<Set<number>>(new Set());
 
-  /* Delivery invoices — swap a piece directly on the invoice (admin only).
+  /* Swap a piece directly on the invoice.
      The dialog reads scanned barcodes itself, so the POS scanner capture
      below stands down while it is open (swapOpenRef). */
   const [swapTarget, setSwapTarget] = useState<{ order: any; itemIndexes: number[]; override?: boolean } | null>(null);
@@ -2359,9 +2093,16 @@ export default function POS() {
   );
 
   // The pieces swapped on an invoice (shown on the invoice and in the exchange window).
-  /** The lines of a delivery's invoice that can be swapped from the invoice itself (by the admin). */
+  /** The lines of an invoice that can be swapped from the invoice itself, as an exchange (by the admin): what is still with the customer. */
   const swappableLines = (order: any): number[] =>
-    isAdmin && isDeliverySale(order) && !isPosCancelled(order) && Number.isInteger(Number(order?.id)) ? invoiceLines(order).filter((l) => l.out > 0).map((l) => l.index) : [];
+    isAdmin && !isPosCancelled(order) && Number.isInteger(Number(order?.id)) && !isExchangeOrder(order.note) ? invoiceLines(order).filter((l) => l.out > 0).map((l) => l.index) : [];
+
+  /** From the admin's list: a single piece goes straight to its swap, of several he presses the one he wants on the invoice. */
+  const swapOnInvoice = (order: any) => {
+    const lines = swappableLines(order);
+    if (lines.length === 1) setSwapTarget({ order, itemIndexes: lines });
+    else setExpandedOrder(order);
+  };
 
   const renderSwapHistory = (history: any, margin: string, testId: string) => {
     const groups = swapsTogether<any>(history);
@@ -2987,117 +2728,8 @@ export default function POS() {
      Does not touch fullscreen/kiosk sizing in any way. */
   const setOskEnabledPersist = useCallback((v: boolean) => {
     setOskEnabled(v);
-    try {
-      localStorage.setItem("pos_osk_enabled", v ? "1" : "0");
-    } catch {}
+    wantKeyboard(v);
   }, []);
-
-  useEffect(() => {
-    if (!oskEnabled) {
-      setOskTarget(null);
-      return;
-    }
-    const isEditable = (el: Element | null): el is HTMLInputElement | HTMLTextAreaElement => {
-      if (!el) return false;
-      const tag = el.tagName;
-      if (tag !== "INPUT" && tag !== "TEXTAREA") return false;
-      const field = el as HTMLInputElement;
-      if (field.readOnly || field.disabled) return false;
-      const type = (field.type || "text").toLowerCase();
-      const excluded = [
-        "button", "checkbox", "radio", "range", "color",
-        "file", "submit", "reset", "hidden", "date", "month", "week", "time",
-      ];
-      return !excluded.includes(type);
-    };
-    // The barcode field is driven by a physical scanner and is kept
-    // focused almost constantly by the app itself (after every add-to-cart,
-    // every checkout, tab switches, etc.) — none of that is the cashier
-    // asking to type, so the keyboard must never auto-open for it.
-    const isBarcodeField = (el: Element | null) => !!el && el === barcodeRef.current;
-    // A search that a window opens with the cursor in it, ready for the scanner: its keyboard comes when it is pressed.
-    const isReadyField = (el: Element) => (el as HTMLElement).dataset.ready !== undefined;
-
-    // A press closes the keyboard when it is over, not when it starts: a window that was lifted above
-    // the keyboard comes down as it goes, and a button that moves away under the finger is never
-    // clicked (every button in the returns and exchange windows needed two presses).
-    let pressing = false;
-    let openedByPress = false;
-    let pressTimer: number | undefined;
-    const pressDone = () => {
-      window.clearTimeout(pressTimer);
-      if (pressing && !openedByPress) setOskTarget(null);
-      pressing = false;
-      openedByPress = false;
-    };
-
-    const open = (t: HTMLInputElement | HTMLTextAreaElement) => {
-      openedByPress = pressing;
-      setOskTarget(t);
-      // Let the keyboard finish rendering first, then bring the field
-      // (and whatever modal/section it's in — exchange, return, etc.)
-      // up above it instead of leaving it hidden behind the keyboard.
-      requestAnimationFrame(() => {
-        setTimeout(() => {
-          t.scrollIntoView({ behavior: "smooth", block: "center" });
-        }, 80);
-      });
-    };
-    const onFocusIn = (e: FocusEvent) => {
-      const t = e.target as Element;
-      if (isBarcodeField(t)) return;
-      if (isReadyField(t)) setOskTarget(null);
-      else if (isEditable(t)) open(t);
-    };
-    const onFocusOut = () => {
-      // Give focus a tick to land on whatever's next — another field
-      // keeps the keyboard open, nothing editable closes it. Keyboard
-      // buttons never actually take focus (tabIndex=-1 + preventDefault
-      // on mousedown), so this never fires just from tapping a key.
-      setTimeout(() => {
-        const active = document.activeElement;
-        if (!pressing && (isBarcodeField(active) || !isEditable(active))) setOskTarget(null);
-      }, 0);
-    };
-    // Belt-and-braces: clicking anything that isn't a text field and isn't
-    // the keyboard itself (product cards, buttons, empty space — none of
-    // which necessarily steal DOM focus the way a real field does) closes
-    // the keyboard as soon as the click is made, so it never lingers over the screen.
-    const onPointerDown = (e: PointerEvent) => {
-      const target = e.target as Element;
-      if (oskContainerRef.current?.contains(target)) return;
-      if (isBarcodeField(target)) return;
-      if (isEditable(target)) return;
-      window.clearTimeout(pressTimer);
-      pressing = true;
-      openedByPress = false;
-    };
-    // The click comes after the finger lifts (on a touch screen a moment after); a press that ends in
-    // no click at all (a scroll) is over a moment later.
-    const onPointerEnd = () => {
-      if (pressing) pressTimer = window.setTimeout(pressDone, 350);
-    };
-    const onClick = (e: MouseEvent) => {
-      const t = e.target as Element;
-      if (isEditable(t) && isReadyField(t)) open(t);
-      if (pressing) setTimeout(pressDone, 0);
-    };
-    document.addEventListener("focusin", onFocusIn);
-    document.addEventListener("focusout", onFocusOut);
-    document.addEventListener("pointerdown", onPointerDown, true);
-    document.addEventListener("pointerup", onPointerEnd, true);
-    document.addEventListener("pointercancel", onPointerEnd, true);
-    document.addEventListener("click", onClick, true);
-    return () => {
-      window.clearTimeout(pressTimer);
-      document.removeEventListener("focusin", onFocusIn);
-      document.removeEventListener("focusout", onFocusOut);
-      document.removeEventListener("pointerdown", onPointerDown, true);
-      document.removeEventListener("pointerup", onPointerEnd, true);
-      document.removeEventListener("pointercancel", onPointerEnd, true);
-      document.removeEventListener("click", onClick, true);
-    };
-  }, [oskEnabled]);
 
   /* ── Stock helpers ─────────────────────────────────────────────────── */
   const getAvailableStock = useCallback(
@@ -3496,7 +3128,7 @@ export default function POS() {
 
   /** The barcode or the number a piece was found by has done its work once the piece is on the invoice: the search is
       empty for the next one. A name stays, with what it found. */
-  const dropCode = () => setSearch((was) => (/^[\d\s#-]+$/.test(normalizeArabicDigits(was)) || findByBarcode(products, was) ? "" : was));
+  const dropCode = () => setSearch((was) => (isCode(was) || findByBarcode(products, was) ? "" : was));
   /** The cursor to the barcode field, and the keyboard away from the window that opens. */
   const toScanner = () => {
     (document.activeElement as HTMLElement | null)?.blur();
@@ -4024,8 +3656,8 @@ ${noteHtml}
     return true;
   };
 
-  /* ── The day on paper: everything, the shoes alone, or the other departments alone. `detail`: with every
-     piece sold (the cash count of the till's bar) ── */
+  /* ── The day on paper: everything, the shoes alone, or the other departments alone. `detail`: with each cashier's
+     money and what was taken out of the drawer (the cash count of the till's bar) ── */
   const [printingDay, setPrintingDay] = useState(false);
   const { list: takenOut, loading: takenLoading, failed: takenFailed, refetch: refetchWithdrawals } = useWithdrawals();
   const printDay = async (scope: "all" | "shoes" | "other", detail = false) => {
@@ -4056,11 +3688,8 @@ ${noteHtml}
         toast({ title: ar ? "لا توجد مبيعات اليوم بعد" : "No sales today yet" });
         return;
       }
-      // The browser cuts a long page itself; the till's printer gets one paper after the other.
-      const inApp = !!(window as any).electronPOS?.printReceipt;
       const department = scope === "shoes" ? (ar ? "قسم الأحذية" : "Shoes") : scope === "other" ? (ar ? "باقي الأقسام" : "Other departments") : "";
-      const papers = daySummaryPapers(day, { ar, detail, department, offline: !online, ...(detail ? { printedBy: (currentUser?.fullName || "").trim() } : {}), ...(inApp ? {} : { linesOnPaper: Infinity }) });
-      for (const html of papers) if (!(await printPage(html))) return;
+      await printPage(daySummaryPaper(day, { ar, detail, department, offline: !online, ...(detail ? { printedBy: (currentUser?.fullName || "").trim() } : {}) }));
     } finally {
       setPrintingDay(false);
     }
@@ -4573,6 +4202,12 @@ ${noteHtml}
     if (/^\d{1,7}$/.test(code)) void refetchOrders().then(({ data }) => { const now = data?.find(isIt); if (now) open(now); });
   };
 
+  /** An invoice was chosen from the list: the number or the barcode it was found by has done its work, as in the sale. */
+  const invoiceChosen = !!expandedOrder || !!swapTarget || !!editTarget || !!pieceReturn || !!exchangeOrder;
+  useEffect(() => {
+    if (invoiceChosen) setInvoiceQuery((was) => (isCode(was) || findByBarcode(products, was) ? "" : was));
+  }, [invoiceChosen, products]);
+
   // The POS month by month: cash and card taken in the shop, and the delivery orders (paid to
   // the courier) on their own, so the three add up to the month's total. Newest month first.
   const [monthsOpen, setMonthsOpen] = useState(false);
@@ -4828,7 +4463,7 @@ ${noteHtml}
       ? [{ key: "returns", label: ar ? "مرتجعات" : "Returns", icon: Undo2, onClick: () => setReturnMode(true), look: "orange" as const, testId: "button-return-mode" }]
       : []),
     { key: "exchange", label: ar ? "تبديل" : "Exchange", icon: ArrowLeftRight, onClick: () => setExchangeMode(true), look: "blue", testId: "button-exchange-mode" },
-    // The drawer is counted at the end of the day, by the employee or the admin: everything sold today, and the cash it should hold.
+    // The drawer is counted at the end of the day, by the employee or the admin: the day's money, and the cash it should hold.
     {
       key: "cashcount",
       label: ar ? "جرد الصندوق" : "Cash count",
@@ -4836,7 +4471,7 @@ ${noteHtml}
       onClick: () => void printDay("all", true),
       look: "green",
       testId: "button-cash-count",
-      title: ar ? "طباعة فواتير اليوم والسحوبات والمبلغ المفترض وجوده في الدرج" : "Prints today's invoices, the cash taken out and what should be in the drawer",
+      title: ar ? "طباعة مجموع مبيعات اليوم والسحوبات والمبلغ المفترض وجوده في الدرج" : "Prints today's sums, the cash taken out and what should be in the drawer",
     },
     { key: "withdraw", label: ar ? "سحوبات" : "Withdrawals", icon: HandCoins, onClick: () => setCashOpen(true), look: "rose", testId: "button-withdrawals" },
     {
@@ -5285,6 +4920,8 @@ ${noteHtml}
                 <input
                   type="text"
                   inputMode="search"
+                  enterKeyHint="search"
+                  autoComplete="off"
                   value={invoiceQuery}
                   onChange={(e) => setInvoiceQuery(e.target.value)}
                   onFocus={() => setInvoiceSearchFocused(true)}
@@ -5363,6 +5000,8 @@ ${noteHtml}
                     onDeleteSelected={() => setDeleteSelectedConfirmOpen(true)}
                     reprintOrder={reprintOrder}
                     onView={setExpandedOrder}
+                    canSwap={(order) => swappableLines(order).length > 0}
+                    onSwap={swapOnInvoice}
                     onEdit={isAdmin ? setEditTarget : undefined}
                     onDelete={setDeleteOrderConfirm}
                     allowTransferStatus
@@ -5388,6 +5027,8 @@ ${noteHtml}
                     onDeleteSelected={() => setDeleteSelectedConfirmOpen(true)}
                     reprintOrder={reprintOrder}
                     onView={setExpandedOrder}
+                    canSwap={(order) => swappableLines(order).length > 0}
+                    onSwap={swapOnInvoice}
                     onEdit={isAdmin ? setEditTarget : undefined}
                     onDelete={setDeleteOrderConfirm}
                   />
@@ -5409,6 +5050,8 @@ ${noteHtml}
                 onDeleteSelected={() => setDeleteSelectedConfirmOpen(true)}
                 reprintOrder={reprintOrder}
                 onView={setExpandedOrder}
+                canSwap={(order) => swappableLines(order).length > 0}
+                onSwap={swapOnInvoice}
                 onEdit={isAdmin ? setEditTarget : undefined}
                 onDelete={setDeleteOrderConfirm}
               />
@@ -5451,7 +5094,10 @@ ${noteHtml}
                   onKeyDown={handleBarcodeEnter}
                   placeholder={ar ? "باركود أو رقم المنتج..." : "Barcode or product no..."}
                   className="bg-transparent px-2 py-3.5 text-base font-mono outline-none w-full placeholder:text-muted-foreground/60"
+                  inputMode="numeric"
+                  enterKeyHint="search"
                   data-codes=""
+                  data-ready=""
                   data-testid="input-barcode-pos"
                 />
               </div>
@@ -7331,7 +6977,7 @@ ${noteHtml}
         </div>
       )}
 
-      {/* ── Delivery invoice: swap a piece on the invoice itself ──────── */}
+      {/* ── Swap a piece on the invoice itself ─────────────────────────── */}
       {swapTarget && (
         <InvoiceSwapDialog
           key={`${swapTarget.order.id}-${swapTarget.itemIndexes.join("-")}`}
@@ -8089,17 +7735,7 @@ ${noteHtml}
         }}
       />
 
-      {oskEnabled && oskTarget && (
-        <OnScreenKeyboard
-          targetEl={oskTarget}
-          ar={ar}
-          containerRef={oskContainerRef}
-          onClose={() => {
-            oskTarget.blur();
-            setOskTarget(null);
-          }}
-        />
-      )}
+      {oskEnabled && oskTarget && <OnScreenKeyboard targetEl={oskTarget} ar={ar} containerRef={keyboardPanel} onClose={closeKeyboard} />}
       {/* Choose which color labels to print for a multi-color product */}
       {barcodePick && (
         <div

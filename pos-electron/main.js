@@ -2,6 +2,24 @@ const { app, BrowserWindow, Menu, nativeImage, shell, dialog, ipcMain, screen, n
 const path = require("path");
 const fs = require("fs");
 
+// ── Safety nets ─────────────────────────────────────────────────────────────
+// Without these, an unexpected error in the main process pops up Electron's
+// raw "A JavaScript error occurred in the main process" dialog in front of
+// the cashier. Log it instead and keep the POS running.
+process.on("uncaughtException", (err) => console.error("[main] uncaughtException:", err));
+process.on("unhandledRejection", (reason) => console.error("[main] unhandledRejection:", reason));
+
+// The app opened twice (a second press on its icon while it starts) would fight itself over its own saved files: the
+// one that is open comes to the front instead.
+const isOnlyOne = app.requestSingleInstanceLock();
+if (!isOnlyOne) app.exit(0);
+app.on("second-instance", () => {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+});
+
 // ── Load config ────────────────────────────────────────────────────────────
 // The config.json shipped with the app holds the defaults (the store address).
 // Inside an installed app that file is read-only, so changes are saved to a copy
@@ -9,9 +27,13 @@ const fs = require("fs");
 const bundledConfigPath = path.join(__dirname, "config.json");
 const configPath = path.join(app.getPath("userData"), "config.json");
 let config = { url: "", posPath: "/admin/pos", fullscreen: true, kiosk: false, printerName: "", paperWidthMm: 80 };
+// An address saved by an old copy of the app, from before the shop had its own domain, gives way to the shipped one.
+const OLD_ADDRESS = /replit\.(app|dev)|repl\.co|onrender\.com|YOUR-APP-URL/i;
 for (const p of [bundledConfigPath, configPath]) {
   try {
-    config = { ...config, ...JSON.parse(fs.readFileSync(p, "utf8")) };
+    const saved = JSON.parse(fs.readFileSync(p, "utf8"));
+    if (p === configPath && (!saved.url || OLD_ADDRESS.test(String(saved.url)))) delete saved.url;
+    config = { ...config, ...saved };
   } catch (e) {
     if (p === bundledConfigPath) console.error("Could not read config.json:", e.message);
   }
@@ -233,14 +255,15 @@ function createWindow() {
     mainWindow.loadFile(path.join(__dirname, "setup.html"));
   } else {
     loadStore();
-    // Open the customer display and auto-enlarge the POS view every time
-    // the page (re)loads — first launch, F5 reload, or after a settings
-    // change — not just the very first load.
-    mainWindow.webContents.on("did-finish-load", () => {
-      openCustomerWindow(CUSTOMER_URL);
-      enlargePosView();
-    });
   }
+  // Open the customer display and auto-enlarge the POS view every time
+  // the page (re)loads — first launch, F5 reload, or after a settings
+  // change — not just the very first load. (The app's own screens are not the till.)
+  mainWindow.webContents.on("did-finish-load", () => {
+    if (!mainWindow || mainWindow.webContents.getURL().startsWith("file:")) return;
+    openCustomerWindow(CUSTOMER_URL);
+    enlargePosView();
+  });
 
   // Show the friendly error page only when the MAIN page itself fails to load.
   // This event also fires for failed sub-resources/frames and for harmless
@@ -395,7 +418,9 @@ function buildMenu() {
 function openSettings() {
   const win = new BrowserWindow({
     width: 500,
-    height: 340,
+    // Tall enough to show every setting; a small screen gets a shorter window that scrolls.
+    height: Math.min(560, screen.getPrimaryDisplay().workAreaSize.height - 40),
+    useContentSize: true,
     title: "Settings — Lucerne POS",
     modal: true,
     parent: mainWindow,
@@ -661,13 +686,6 @@ ipcMain.handle("get-printers", async () => {
   }
 });
 
-// ── Safety nets ─────────────────────────────────────────────────────────────
-// Without these, an unexpected error in the main process pops up Electron's
-// raw "A JavaScript error occurred in the main process" dialog in front of
-// the cashier. Log it instead and keep the POS running.
-process.on("uncaughtException", (err) => console.error("[main] uncaughtException:", err));
-process.on("unhandledRejection", (reason) => console.error("[main] unhandledRejection:", reason));
-
 // ── App lifecycle ────────────────────────────────────────────────────────────
 // Windows groups the taskbar button by this id and shows the app's own icon
 // (the Lucerne logo) instead of the default Electron icon.
@@ -678,6 +696,7 @@ app.commandLine.appendSwitch("disable-renderer-backgrounding");
 app.commandLine.appendSwitch("disable-background-timer-throttling");
 
 app.whenReady().then(() => {
+  if (!isOnlyOne) return;
   // No spell-checking anywhere in the till (and no dictionary downloads for it).
   try { require("electron").session.defaultSession.setSpellCheckerEnabled(false); } catch {}
   createWindow();

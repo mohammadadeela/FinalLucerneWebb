@@ -3,7 +3,9 @@
 // with filters, per-staff summaries, and a "needs attention" panel.
 
 import { itemName } from "@/lib/productNames";
-import { useMemo, useState } from "react";
+import { matchesSmart } from "@/lib/adminSearch";
+import { useScannedSearch } from "@/lib/scanner";
+import { useMemo, useState, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { format, startOfDay, endOfDay, subDays, isSameDay, formatDistanceToNowStrict } from "date-fns";
 import { ar as arLocale, enUS } from "date-fns/locale";
@@ -165,6 +167,8 @@ export default function Dashboard() {
   const [userFilter, setUserFilter] = useState<number | "all">("all");
   const [groupFilter, setGroupFilter] = useState<Group | "all" | "attention">("all");
   const [search, setSearch] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
+  useScannedSearch(searchRef, setSearch);
   const [expanded, setExpanded] = useState<number | null>(null);
 
   const range = useMemo(() => {
@@ -212,8 +216,8 @@ export default function Dashboard() {
       else if (groupFilter !== "all" && ACTIONS[a].group !== groupFilter) return false;
       if (q) {
         const label = ar ? ACTIONS[a].ar : ACTIONS[a].en;
-        const hay = [r.user_name, r.entity_name, r.path, label, JSON.stringify(r.details || {})].join(" ").toLowerCase();
-        if (!hay.includes(q)) return false;
+        // Smart: words in any order, Arabic spelling variants, typos, invoice numbers.
+        if (!matchesSmart(search, { ids: [r.entity_id], text: [r.user_name, r.entity_name, r.path, label, ACTIONS[a].ar, ACTIONS[a].en, JSON.stringify(r.details || {})] })) return false;
       }
       return true;
     });
@@ -413,7 +417,7 @@ export default function Dashboard() {
         </select>
         <div className="relative col-span-2 sm:ms-auto">
           <Search className="absolute start-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
-          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={ar ? "ابحث: اسم، فاتورة، منتج…" : "Search: name, invoice, product…"} className="h-10 w-full ps-8 text-sm sm:h-9 sm:w-64" data-testid="input-activity-search" />
+          <Input ref={searchRef} enterKeyHint="search" autoComplete="off" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={ar ? "ابحث: اسم، فاتورة، منتج…" : "Search: name, invoice, product…"} className="h-10 w-full ps-8 text-sm sm:h-9 sm:w-64" data-testid="input-activity-search" />
           {search && <button onClick={() => setSearch("")} className="absolute end-0 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center text-muted-foreground" aria-label={ar ? "مسح" : "Clear"}><X className="w-3.5 h-3.5" /></button>}
         </div>
         <span className="text-xs text-muted-foreground ltr-num">{filtered.length} / {rows.length}</span>

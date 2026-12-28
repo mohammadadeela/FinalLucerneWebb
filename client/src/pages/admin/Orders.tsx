@@ -78,7 +78,9 @@ import { escapeHtml } from "@/lib/escapeHtml";
 import { apiRequest } from "@/lib/queryClient";
 import { describePrintFailure } from "@/lib/print-errors";
 import { printPage } from "@/lib/printPage";
-import { useScanned } from "@/lib/scanner";
+import { smartSearch } from "@/lib/adminSearch";
+import { normalizeArabicDigits } from "@/lib/digits";
+import { useScanned, useScannedSearch } from "@/lib/scanner";
 import { isTillApp } from "@/lib/till";
 import { printedByHand } from "@/lib/tillOrders";
 
@@ -325,6 +327,9 @@ function OrdersPage({ only, onClose }: { only?: number; onClose?: () => void }) 
     return map;
   }, [siteSettings, isAr]);
   const [search, setSearch] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
+  /** An order was opened or ticked: the code or the number it was found by goes, and the search is empty for the next one. */
+  const codeDone = useScannedSearch(searchRef, setSearch);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("All");
   const [dateFilter, setDateFilter] = useState("");
   const queryClient = useQueryClient();
@@ -620,6 +625,7 @@ function OrdersPage({ only, onClose }: { only?: number; onClose?: () => void }) 
   };
 
   const handleViewDetails = (orderId: number) => {
+    codeDone();
     setSelectedOrderId(orderId);
     setShowDetails(true);
   };
@@ -713,7 +719,7 @@ function OrdersPage({ only, onClose }: { only?: number; onClose?: () => void }) 
   }, [orders]);
 
   const filteredOrders = useMemo(() => {
-    return orders?.filter((o) => {
+    const shown = orders?.filter((o) => {
       if (statusFilter !== "All" && o.status !== statusFilter) return false;
       if (dateFilter) {
         const orderDate = o.createdAt
@@ -721,25 +727,20 @@ function OrdersPage({ only, onClose }: { only?: number; onClose?: () => void }) 
           : "";
         if (!orderDate.includes(dateFilter)) return false;
       }
-      const q = search.toLowerCase().replace(/^#/, "").trim();
-      if (!q) return true;
-      const isNumericQuery = /^\d+$/.test(q);
-      const orderNumPadded = o.id.toString().padStart(6, "0");
-      const orderIdRaw = o.id.toString();
-      if (isNumericQuery) {
-        return (
-          orderNumPadded === q.padStart(6, "0") ||
-          orderIdRaw === q ||
-          (q.length >= 5 && (o.phone || "").startsWith(q))
-        );
-      }
-      return (
-      (o.fullName || "").toLowerCase().includes(q) ||
-      (o.city || "").toLowerCase().includes(q) ||
-      // Staff type the pickup code a customer shows at the counter.
-      (o.pickupCode || "").toLowerCase() === q
-      );
+      return true;
       });
+      // Smart search: the order number first ("30" finds #000030 before #000300), phones typed any
+      // way, the pickup code, and words in any order from the name, city, address and pieces.
+      // A barcode of one of its pieces (it is on the order's paper) finds the order too.
+      const byBarcode = normalizeArabicDigits(search).replace(/\D/g, "").length >= 6;
+      return smartSearch(shown, search, (o: any) => ({
+        ids: [o.id, o.pickupCode],
+        phones: [o.phone, o.phone2],
+        text: [
+          o.fullName, o.city, o.address, o.region, o.guestEmail, o.pickupCode, o.note, o.paymentMethod,
+          ...(Array.isArray(o.items) ? o.items.flatMap((it: any) => [it?.name, it?.product?.name, it?.size, it?.color, ...(byBarcode ? [it?.barcode, it?.colorBarcode] : [])]) : []),
+        ],
+      }));
       }, [orders, search, statusFilter, dateFilter]);
 
   const filteredIds = filteredOrders?.map((o) => o.id) || [];
@@ -791,8 +792,9 @@ function OrdersPage({ only, onClose }: { only?: number; onClose?: () => void }) 
         });
         lastClickedIndexRef.current = index;
       }
+      codeDone();
     },
-    [filteredOrders],
+    [filteredOrders, codeDone],
   );
 
   useEffect(() => {
@@ -1468,7 +1470,10 @@ function OrdersPage({ only, onClose }: { only?: number; onClose?: () => void }) 
         <div className="relative flex-1 min-w-[180px]">
           <Search className="w-4 h-4 absolute start-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <input
+            ref={searchRef}
             type="text"
+            enterKeyHint="search"
+            autoComplete="off"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={t.admin.searchOrders}

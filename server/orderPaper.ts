@@ -2,7 +2,6 @@ import type { Express } from "express";
 import { storage } from "./storage";
 import { allSettings, shippingZones } from "./checkout";
 import { orderSlipPaper } from "./orderSlipPaper";
-import { slipPhoto } from "./slipPhoto";
 
 /** The paper of an order as it is now, ready to print. Null when there is no such order. */
 export async function orderPaper(id: number): Promise<string | null> {
@@ -13,16 +12,13 @@ export async function orderPaper(id: number): Promise<string | null> {
   return orderSlipPaper({
     ...order,
     zone: zone?.nameAr,
-    items: await Promise.all(items.map(async (item) => {
-      const color = item.product?.colorVariants?.find((v) => v.name === item.color);
-      return {
-        ...item,
-        number: item.productId,
-        name: item.product?.name || "منتج محذوف",
-        brand: item.product?.brand,
-        barcode: color?.barcode?.trim() || item.product?.barcode,
-        photo: await slipPhoto(color?.mainImage || color?.images?.[0] || item.product?.mainImage),
-      };
+    items: items.map((item) => ({
+      ...item,
+      number: item.productId,
+      name: item.product?.name || "منتج محذوف",
+      brand: item.product?.brand,
+      // A colour that has its own barcode is scanned by it.
+      barcode: item.product?.colorVariants?.find((v) => v.name === item.color)?.barcode?.trim() || item.product?.barcode,
     })),
   });
 }

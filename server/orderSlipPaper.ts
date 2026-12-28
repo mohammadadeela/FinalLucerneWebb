@@ -1,10 +1,11 @@
 import { orderDiscounts, type DiscountOrderInput } from "@shared/orderDiscounts";
 import { paymentText } from "@shared/orderMoney";
 import { localPhone, samePhone } from "@shared/phone";
+import { barcodeBars } from "./barcodeBars";
 
 /* The paper of a website order, for the till's printer (80 mm). An employee packs the order from it: the pieces
-   first, each with everything that tells it from another, then the money, then who it goes to. It is kept short,
-   and everything on it is read at a glance. Checked by script/test-order-slip.ts. */
+   first, each with everything that tells it from another and its barcode for the scanner, then the money, then who
+   it goes to and where. It is kept short, and everything on it is read at a glance. Checked by script/test-order-slip.ts. */
 
 export type SlipItem = {
   /** The product's number, as in the dashboard: #0012. */
@@ -18,8 +19,6 @@ export type SlipItem = {
   price: string;
   /** The regular price of a piece sold at its sale price. */
   originalPrice?: string | null;
-  /** The photo of the colour she chose, ready for the printer (slipPhoto.ts). */
-  photo?: string | null;
 };
 export type SlipOrder = DiscountOrderInput & {
   id: number;
@@ -70,10 +69,12 @@ function pieceHtml(item: SlipItem): string {
     item.brand ? box("الماركة", esc(item.brand)) : "",
   ].join("");
   const each = [several ? `سعر القطعة ${money(price)}` : "", regular > price ? `بدلاً من ${crossedOut(regular)}` : ""].filter(Boolean).join(" ");
+  const code = item.barcode?.trim(), bars = code ? barcodeBars(code) : null;
   return `<div class="piece">
-<div class="what">${item.photo ? `<img src="${esc(item.photo)}" alt="">` : ""}<div><div class="name">${esc(item.name)}</div><div class="boxes">${boxes}</div></div></div>
-<div class="line codes"><span>${ltr(`#${String(item.number).padStart(4, "0")}`)}${item.barcode ? ` · باركود ${ltr(esc(item.barcode))}` : ""}</span><span class="price">${money(price * item.quantity)}</span></div>
+<div class="line"><span class="name">${esc(item.name)}</span><span class="price">${money(price * item.quantity)}</span></div>
 ${each ? `<div class="each">${each}</div>` : ""}
+<div class="boxes">${boxes}</div>
+<div class="codes"><span>${ltr(`#${String(item.number).padStart(4, "0")}`)}</span>${code ? `<span class="code">${bars ?? ""}<span>${bars ? "" : "باركود "}${ltr(esc(code))}</span></span>` : ""}</div>
 </div>`;
 }
 
@@ -93,10 +94,19 @@ export function orderSlipPaper(order: SlipOrder): string {
     pickup ? "" : line("التوصيل", d.shipping > 0 ? `${d.shippingDiscount > 0 ? `${crossedOut(d.shippingFull)} ` : ""}${money(d.shipping)}` : "مجاني"),
   ].join("");
 
-  const phones = [order.phone, ...(order.phone2 && !samePhone(order.phone, order.phone2) ? [order.phone2] : [])].map(dialled).join("");
+  const phones = [order.phone, ...(order.phone2 && !samePhone(order.phone, order.phone2) ? [order.phone2] : [])].map(dialled).join(" ");
   const zone = order.zone && order.zone.trim() !== order.city.trim() ? ` (${esc(order.zone)})` : "";
   // The gift stands with the pieces, so the notes are what the customer wrote.
   const notes = (d.notes || "").replace(/\[عرض السلة:[^\]]*\]/g, "").trim();
+  const said = (label: string, value: string, look = "") => (value ? `<dt>${label}</dt><dd${look}>${value}</dd>` : "");
+  const who = [
+    said("الاسم", esc(order.fullName)),
+    said("الهاتف", phones, ` class="phones"`),
+    ...(pickup
+      ? [said("الاستلام", `من المتجر${order.pickupCode ? ` · الرمز ${ltr(esc(order.pickupCode))}` : ""}`)]
+      : [said("المدينة", `${esc(order.city)}${zone}`), said("العنوان", esc(order.address))]),
+    said("ملاحظات", esc(notes).replace(/[#₪]\d[\d.,]*/g, ltr)),
+  ].join("");
 
   return `<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="UTF-8"><title>طلب ${order.id}</title>
 <style>
@@ -109,24 +119,25 @@ body{font-family:'Segoe UI',Tahoma,Arial,sans-serif;max-width:80mm;margin:0 auto
 .head .n{font-size:19px}
 .sub{padding-bottom:5px;border-bottom:2px solid #000}
 .piece{padding:7px 0 6px;border-bottom:1px dashed #000;break-inside:avoid}
-.what{display:flex;gap:8px;align-items:center}
-.what>div{min-width:0;flex:1}
-.what img{width:15mm;height:15mm;flex-shrink:0;image-rendering:pixelated}
-.name{font-size:14px;line-height:1.3;overflow-wrap:anywhere}
+.name{font-size:14px;line-height:1.3;min-width:0;overflow-wrap:anywhere}
 .boxes{display:flex;flex-wrap:wrap;gap:3px;margin-top:4px}
 .box{border:1.3px solid #000;border-radius:4px;padding:0 3px;font-size:10px;line-height:1.6}
 .box b{font-size:13.5px}
 .several{background:#000;color:#fff}
-.codes{margin-top:4px;font-size:11px}
-.price{font-size:13px}
+/* The bars keep clear space on both sides: the scanner needs it. */
+.codes{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:2px 4mm;margin-top:7px;font-size:13px}
+.code{margin-inline-start:auto;text-align:center;font-size:12.5px;letter-spacing:.6px}
+.code svg{display:block;height:9mm;margin-bottom:1px}
+.price{font-size:14px}
 .each{font-size:11px;text-align:left}
 .gift{padding:6px 0;border-bottom:1px dashed #000;font-size:13px}
 .sums{padding-top:5px}
 .total{margin-top:4px;padding:5px 7px;border:2px solid #000;border-radius:6px;font-size:12.5px;align-items:center}
 .total .n{font-size:20px;line-height:1.2}
-.who{padding-top:8px;font-size:13px;overflow-wrap:anywhere}
-.phones{display:flex;flex-wrap:wrap;column-gap:14px;font-size:15px}
-.notes{margin-top:5px;padding-inline-start:7px;border-inline-start:3px solid #000;font-size:12px;white-space:pre-wrap}
+.who{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 9px;align-items:baseline;padding-top:9px;font-size:13.5px}
+.who dt{font-size:11px;white-space:nowrap}
+.who dd{overflow-wrap:anywhere;white-space:pre-wrap}
+.who .phones{display:flex;flex-wrap:wrap;column-gap:14px;font-size:15px}
 *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 /* The sides are the body's own, so the page is laid out the same when the till measures it and when it prints it. */
 @page{margin:0}
@@ -137,11 +148,6 @@ ${order.items.map(pieceHtml).join("\n")}
 ${d.gift ? `<div class="gift">هدية مع الطلب: ${esc(d.gift)}</div>` : ""}
 <div class="sums">${sums}</div>
 <div class="line total"><span>${toCollect ? "المطلوب عند التسليم" : `الإجمالي<br>${esc(paymentText(order.paymentMethod, "ar"))}`}</span>${money(Number(order.totalAmount) || 0)}</div>
-<div class="who">
-<div class="name">${esc(order.fullName)}</div>
-<div class="phones">${phones}</div>
-${pickup ? `<div>استلام من المتجر${order.pickupCode ? ` · رمز الاستلام ${ltr(esc(order.pickupCode))}` : ""}</div>` : `<div>${esc(order.city)}${zone}</div><div>${esc(order.address)}</div>`}
-${notes ? `<div class="notes">ملاحظات: ${esc(notes).replace(/[#₪]\d[\d.,]*/g, ltr)}</div>` : ""}
-</div>
+<dl class="who">${who}</dl>
 </body></html>`;
 }
