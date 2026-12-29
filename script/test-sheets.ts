@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { paperFor } from "../server/tillApp";
+import { longerThanASheet } from "../shared/tillPaper";
 const { pageLength } = createRequire(import.meta.url)("../pos-electron/sheets.js") as { pageLength: (sheets: Sheet[] | null, content: number, roomy: number) => number };
 
 type Sheet = { asked: number; length: number; width: number };
@@ -42,7 +43,11 @@ assert.equal(page(null, 358), 358 * 1.15 + 25);
 
 // A till app from before 1.0.6 gets its papers longer than the sheet; a newer one, and any browser, as they are.
 const asked = (app: string) => paperFor({ get: () => `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ${app} Safari/537.36` } as any, "<html><head></head><body></body></html>");
-for (const app of ["lucerne-pos/1.0.3 Chrome/122.0.6261.156 Electron/29.4.6", "lucerne-pos/1.0.5 Chrome/122.0.6261.156 Electron/29.4.6"]) assert.ok(asked(app).includes("min-height:250mm") && asked(app).includes("replace(/([\\d.]+)(px|mm)/g"), app);
+for (const app of ["lucerne-pos/1.0.3 Chrome/122.0.6261.156 Electron/29.4.6", "lucerne-pos/1.0.5 Chrome/122.0.6261.156 Electron/29.4.6"]) assert.ok(asked(app).includes("min-height:250mm") && asked(app).includes("k=200/"), app);
 for (const app of ["lucerne-pos/1.0.6 Chrome/122.0.6261.156 Electron/29.4.6", "lucerne-pos/1.1.0 Electron/30.0.0", "Chrome/131.0.0.0"]) assert.equal(asked(app), "<html><head></head><body></body></html>", app);
+
+// The till's page hands on what the server has already made longer as it is.
+const once = longerThanASheet("<html><head></head><body></body></html>", 200);
+assert.equal(longerThanASheet(once), once);
 
 console.log("the till's sheets: ok");
