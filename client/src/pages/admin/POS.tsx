@@ -1525,7 +1525,7 @@ function PosInvoicesColumn({
                   )}
                 </div>
                 <div className="flex w-full flex-shrink-0 items-center gap-2 sm:w-auto">
-                  <div className="me-auto ps-[5.25rem] sm:me-0 sm:ps-0 sm:text-end">
+                  <div className="me-auto min-w-0 sm:me-0 sm:text-end">
                     {getColumnDiscount(order) > 0 && !isCancelled && (
                       <p className="mx-1 text-[9px] text-muted-foreground line-through ltr-num">
                         ₪
@@ -1540,7 +1540,7 @@ function PosInvoicesColumn({
                     {method === "split" && !isCancelled && (() => {
                       const { cash, card } = getColumnSplit(order);
                       return (
-                        <p className="text-[9px] text-muted-foreground ltr-num flex items-center gap-1 sm:justify-end mt-0.5">
+                        <p className="text-[9px] text-muted-foreground ltr-num flex flex-wrap items-center gap-1 sm:justify-end mt-0.5">
                           <Banknote className="w-2.5 h-2.5" /> ₪{cash.toFixed(2)}
                           <span className="mx-0.5">·</span>
                           <CreditCard className="w-2.5 h-2.5" /> ₪{card.toFixed(2)}

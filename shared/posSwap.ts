@@ -9,6 +9,7 @@
    These are the rules, with no database in them: the server and the checks (script/test-pos-swap.ts)
    go by them. What an invoice is worth is in posMath.ts, its money and the stock in posReturn.ts. */
 
+import { invoicePaid, posMethod } from "./posMath";
 import { invoiceLines, isDeliverySale, isPosCancelled, movedTotals, putBack, takeOut, type PaidBy, type StockSheet } from "./posReturn";
 
 /** A product's size and colour, and how many. */
@@ -38,6 +39,9 @@ export type SwapEvent = {
   priceDifference: string;
   /** How the difference was paid or given back, when the till was told. */
   paidBy?: PaidBy;
+  /** What really moved, on the first of the pieces swapped together, when it isn't their difference the way the invoice was
+      paid: of one paid both ways, what its cash doesn't cover goes back to the card. */
+  moved?: { cash: string; card: string };
   byUserId?: number;
   byName?: string;
   byRole?: string;
@@ -196,13 +200,17 @@ export function planSwap(
       byRole: by.role,
     };
   });
+  const totals = { items, ...movedTotals(order, difference, paidBy), ...(subtotal != null ? { subtotalAmount: money(Math.max(0, cents(subtotal) + difference)) } : {}) };
+  if (!isDeliverySale(order)) {
+    const before = invoicePaid(order), after = invoicePaid({ ...order, ...totals });
+    const cash = cents(after.cash - before.cash), card = cents(after.card - before.card), byCard = (paidBy ?? posMethod(order)) === "card";
+    if (card !== (byCard ? difference : 0) || cash !== (byCard ? 0 : difference)) events.forEach((event, i) => { event.moved = i ? { cash: "0.00", card: "0.00" } : { cash: (cash / 100).toFixed(2), card: (card / 100).toFixed(2) }; });
+  }
   return {
     events,
     difference: difference / 100,
     set: {
-      items,
-      ...movedTotals(order, difference, paidBy),
-      ...(subtotal != null ? { subtotalAmount: money(Math.max(0, cents(subtotal) + difference)) } : {}),
+      ...totals,
       swapHistory: [...(Array.isArray(order?.swapHistory ?? order?.swap_history) ? (order.swapHistory ?? order.swap_history) : []), ...events],
     },
   };

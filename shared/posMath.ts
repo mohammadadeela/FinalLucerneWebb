@@ -235,8 +235,9 @@ export function laterMoves(order: Any): LaterMove[] {
   }
   for (const event of list(order?.returnHistory, order?.return_history)) add(event?.returnedAt, "return", list(event?.items), 0 - amount(event?.amount));
   for (const event of list(order?.swapHistory, order?.swap_history)) {
-    const difference = amount(event?.priceDifference);
-    add(event?.swappedAt, "swap", [event?.from], difference, event?.paidBy ? (event.paidBy === "card" ? difference : 0) : undefined);
+    const difference = amount(event?.priceDifference), moved = event?.moved;
+    if (moved) add(event?.swappedAt, "swap", [event?.from], amount(moved.cash) + amount(moved.card), amount(moved.card));
+    else add(event?.swappedAt, "swap", [event?.from], difference, event?.paidBy ? (event.paidBy === "card" ? difference : 0) : undefined);
   }
   return moves.sort((a, b) => a.at.localeCompare(b.at));
 }

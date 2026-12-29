@@ -32,6 +32,21 @@ const run = (order: any, swaps: SwapRequest[], paidBy?: "cash" | "card", product
 };
 const short = (items: any[]) => items.map((it) => `${it.productId}/${it.size ?? "-"}/${it.color ?? "-"} ×${it.quantity} ₪${it.price}`);
 
+// Paid both ways, and swapped for a cheaper one: what its cash doesn't cover goes back to the card, and the drawer hears so.
+{
+  const order = sale([line(2, 200, "38", "بني")], { paymentMethod: "split", cashAmount: "20.00", cardAmount: "180.00" });
+  const r = run(order, [ask(order, 0, [{ productId: 1, size: "38", color: "أسود" }])]);
+  assert.deepEqual([r.difference, invoicePaid(r.order)], [-100, { cash: 0, card: 100 }]);
+  assert.deepEqual(laterMoves(r.order).map((m) => [m.cash, m.card]), [[-20, -80]]);
+  // Two at once: said once.
+  const two = sale([line(2, 200, "38", "بني"), line(4, 60)], { paymentMethod: "split", cashAmount: "20.00", cardAmount: "240.00" }), t = run(two, [ask(two, 0, [{ productId: 1, size: "38", color: "أسود" }]), ask(two, 1, [{ productId: 3, size: "36", color: "وردي" }])]);
+  assert.deepEqual(laterMoves(t.order).map((m) => [m.cash, m.card]), [[-20, -60]]);
+  // Enough cash on it: the way it was.
+  const plenty = sale([line(2, 200, "38", "بني")], { paymentMethod: "split", cashAmount: "150.00", cardAmount: "50.00" }), p = run(plenty, [ask(plenty, 0, [{ productId: 1, size: "38", color: "أسود" }])]);
+  assert.equal(p.events[0].moved, undefined);
+  assert.deepEqual(laterMoves(p.order).map((m) => [m.cash, m.card]), [[-100, 0]]);
+}
+
 // One piece for another size: she pays what she paid, and only the stock moves.
 {
   const order = sale([line(1, 90, "37", "أسود"), line(3, 80, "36", "وردي")]);
