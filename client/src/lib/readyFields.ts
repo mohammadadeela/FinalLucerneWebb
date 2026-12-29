@@ -33,11 +33,12 @@ export function useReadyFields() {
       begun = field;
       if (startsAgain(field) && !window.getSelection()?.toString()) field.select();
     };
-    // Enter ends a code or a name: the next one stands in its place, from a scanner of any speed.
+    // Enter ends a code or a name: the next one stands in its place, from a scanner of any speed. (Where the page took the
+    // cursor out of the field, for what was found, it stays out: selecting would bring it back, and the keyboard with it.)
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Enter" || !isField(e.target)) return;
       again();
-      if (isSearch(e.target)) e.target.select();
+      if (isSearch(e.target) && e.target === document.activeElement) e.target.select();
     };
     document.addEventListener("focusin", again);
     window.addEventListener(SCANNED, again);
