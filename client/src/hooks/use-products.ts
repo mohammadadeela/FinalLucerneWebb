@@ -6,6 +6,7 @@ import type { SeenStock } from "@shared/stockEdit";
 import { optimizeCloudinaryUrl } from "@/lib/utils";
 import { unwrapApiResponse } from "@/lib/queryClient";
 import { refreshGuestCart } from "@/store/use-cart";
+import { tx } from "@/i18n";
 
 // Tracks URLs already loaded into the browser image cache to avoid duplicates
 const _preloaded = new Set<string>();
@@ -306,6 +307,14 @@ export function useUpdateProduct() {
   });
 }
 
+/** Why a product was not deleted: the orders that have it. */
+function inOrders(id: number, orders: number[]): string {
+  const name = String(id).padStart(4, "0"), some = orders.slice(0, 3).map((order) => String(order).padStart(6, "0")), more = orders.length > some.length;
+  return orders.length === 1
+    ? tx(`لا يمكن حذف المنتج ${name} لأنه ضمن الطلب ${some[0]}. يمكن حذفه بعد إلغاء الطلب.`, `Product ${name} can't be deleted: order ${some[0]} has it. It can be once the order is cancelled.`)
+    : tx(`لا يمكن حذف المنتج ${name} لأنه ضمن الطلبات ${some.join("، ")}${more ? " وغيرها" : ""}. يمكن حذفه بعد إلغائها.`, `Product ${name} can't be deleted: orders ${some.join(", ")}${more ? " and others" : ""} have it. It can be once they are cancelled.`);
+}
+
 export function useDeleteProduct() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -326,6 +335,7 @@ export function useDeleteProduct() {
 
       if (!res.ok) {
         const message =
+          (Array.isArray(json?.orders) && json.orders.length > 0 && inOrders(id, json.orders)) ||
           json?.message ||
           json?.error?.message ||
           `Failed to delete product (${res.status})`;

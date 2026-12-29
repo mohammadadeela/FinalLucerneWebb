@@ -1,6 +1,7 @@
 import type { Express, Request, Response } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
+import { freeBarcodes } from "./barcodes";
 import { isDuplicate } from "./dbErrors";
 import { hideCost, mayChangeCost, registerProductCostRoutes, savedCostUsd } from "./productCost";
 import { parseCostUsd, priceAfterPercent, sellingPrice } from "@shared/pricing";
@@ -2374,8 +2375,9 @@ export async function registerRoutes(
       if (!Number.isInteger(productId) || productId <= 0) {
         return failureResponse(res, 400, "Invalid product ID");
       }
-      const success = await storage.deleteProduct(productId);
-      if (!success) return failureResponse(res, 404, "Not found");
+      const { deleted, orders: having } = await storage.deleteProduct(productId);
+      if (having.length > 0) return failureResponse(res, 409, "product_in_orders", undefined, { orders: having });
+      if (!deleted) return failureResponse(res, 404, "Not found");
 
       // NOTE: We intentionally do NOT delete media from Cloudinary here.
       // The same photos are reused across several projects, so removing a
@@ -2476,14 +2478,7 @@ export async function registerRoutes(
       const normalizedUpdates = Object.keys(cleanUpdates).length > 0
         ? await normalizeProductPayload(cleanUpdates, { partial: true, deriveCategory: false })
         : {};
-      // Numeric-only barcode (no letter prefix) so it prints/scans cleanly
-      // on any standard barcode scanner or label. Format: 8-digit timestamp
-      // tail + 4-digit random suffix = 12 digits total.
-      const genBarcode = () => {
-        const ts = Date.now().toString().slice(-8);
-        const rnd = Math.floor(Math.random() * 10000).toString().padStart(4, "0");
-        return `${ts}${rnd}`;
-      };
+      const barcodes = regenerateBarcode ? await freeBarcodes(productIds.length) : [];
       const shouldKeepExistingSubcategories =
         keepExistingSubcategories === true &&
         Array.isArray(normalizedUpdates.subcategoryIds) &&
@@ -2529,7 +2524,7 @@ export async function registerRoutes(
           rowUpdates.subcategoryIds = resolved.subcategoryIds;
           rowUpdates.subcategoryId = resolved.subcategoryId;
         }
-        if (regenerateBarcode) rowUpdates.barcode = genBarcode();
+        if (regenerateBarcode) rowUpdates.barcode = barcodes[productIds.indexOf(id)];
         return storage.updateProduct(id, rowUpdates as any);
       }));
       const result = { updated: productIds.length, categorySet: categorySetCount };

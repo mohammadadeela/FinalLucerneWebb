@@ -1,6 +1,7 @@
 import { users, categories, subcategories, products, orders, orderItems, wishlist, cartItems, reviews, discountCodes, siteSettings, posOrders, productEvents, exchangeRequests, notifications, pendingPayments, productGroups, type User, type InsertUser, type Category, type InsertCategory, type Subcategory, type InsertSubcategory, type Product, type InsertProduct, type Order, type InsertOrder, type OrderItem, type InsertOrderItem, type Wishlist, type InsertWishlist, type CartItemRow, type InsertCartItem, type Review, type InsertReview, type DiscountCode, type InsertDiscountCode, type SiteSetting, type PosOrder, type InsertPosOrder, type InsertProductEvent, type ExchangeRequest, type InsertExchangeRequest, type Notification, type InsertNotification, type ProductGroup } from "@shared/schema";
 import { discountCoversProduct } from "@shared/discountCodes";
 import { db } from "./db";
+import { freeBarcodes } from "./barcodes";
 import { colorFamiliesOf } from "../client/src/lib/colorFamilies";
 import { saleOriginalPrice } from "@shared/orderDiscounts";
 import { invoiceRevision, isDeliverySale, isPosCancelled, movedTotals, pieceReturnsOf, planReturn, planReturnUndo, putBack, stockFields, stockSheet, takeOut, type PaidBy, type PieceReturn, type ReturnRequest, type StockSheet } from "@shared/posReturn";
@@ -378,7 +379,7 @@ export interface IStorage {
   createProduct(product: InsertProduct): Promise<Product>;
   updateProduct(id: number, product: Partial<InsertProduct>, seen?: SeenStock[]): Promise<Product | undefined>;
   setSizes(id: number, colour: string | null, sent: Record<string, number>, seen?: Record<string, number>): Promise<Product | undefined>;
-  deleteProduct(id: number): Promise<boolean>;
+  deleteProduct(id: number): Promise<{ deleted: boolean; orders: number[] }>;
 
   // Order
   getOrders(): Promise<(Order & { items: { id: number; productId: number; product: { categoryId: number | null; subcategoryId: number | null; subcategoryIds: number[] } | null }[] })[]>;
@@ -761,6 +762,8 @@ export class DatabaseStorage implements IStorage {
   async createProduct(product: InsertProduct): Promise<Product> {
     const cleanProduct = sanitizeProductMedia(product as any) as InsertProduct;
     if (cleanProduct.discountPrice != null && salePriceOf(cleanProduct) === null) cleanProduct.discountPrice = null;
+    // However it is added, a product has a barcode from the start.
+    if (!cleanProduct.barcode?.trim()) [cleanProduct.barcode] = await freeBarcodes(1);
     const [newProduct] = await db.insert(products).values(cleanProduct).returning();
     return asProduct(newProduct);
   }
@@ -809,10 +812,17 @@ export class DatabaseStorage implements IStorage {
     return saved ? asProduct(saved) : undefined;
   }
 
-  async deleteProduct(id: number): Promise<boolean> {
+  /**
+   * Deletes a product. Not while an order has it: the order would lose what was bought. A cancelled order sold
+   * nothing, so its line goes with the product. `orders`: the ones that still have it.
+   */
+  async deleteProduct(id: number): Promise<{ deleted: boolean; orders: number[] }> {
     return await db.transaction(async (tx) => {
       const [existing] = await tx.select({ id: products.id }).from(products).where(eq(products.id, id));
-      if (!existing) return false;
+      if (!existing) return { deleted: false, orders: [] };
+      const having = await tx.selectDistinct({ id: orders.id }).from(orderItems).innerJoin(orders, eq(orders.id, orderItems.orderId))
+        .where(and(eq(orderItems.productId, id), ne(orders.status, "Cancelled"))).orderBy(orders.id);
+      if (having.length > 0) return { deleted: false, orders: having.map((o) => o.id) };
 
       // Schema introspection is cached after the first delete, so subsequent
       // deletes skip all the table-existence + foreign-key discovery queries
@@ -827,17 +837,8 @@ export class DatabaseStorage implements IStorage {
 
       // Delete exchange requests before order_items because exchange_requests can
       // reference the same product both directly and through order_item_id.
-      let productOrderItemIds: number[] = [];
-      if (existingTables.has("order_items")) {
-        const orderItemRows = await tx.execute(sql`SELECT id FROM order_items WHERE product_id = ${id}`);
-        productOrderItemIds = (((orderItemRows as any).rows ?? []) as Array<{ id: number }>).map((item) => Number(item.id));
-      }
-
       if (existingTables.has("exchange_requests")) {
-        await tx.execute(sql`DELETE FROM exchange_requests WHERE product_id = ${id}`);
-        if (productOrderItemIds.length > 0) {
-          await tx.execute(sql`DELETE FROM exchange_requests WHERE order_item_id = ANY(${productOrderItemIds})`);
-        }
+        await tx.execute(sql`DELETE FROM exchange_requests WHERE product_id = ${id} OR order_item_id IN (SELECT id FROM order_items WHERE product_id = ${id})`);
       }
 
       // Known application tables.
@@ -874,8 +875,8 @@ export class DatabaseStorage implements IStorage {
         }
       }
 
-      const [deleted] = await tx.delete(products).where(eq(products.id, id)).returning({ id: products.id });
-      return !!deleted;
+      const [gone] = await tx.delete(products).where(eq(products.id, id)).returning({ id: products.id });
+      return { deleted: !!gone, orders: [] };
     });
   }
 

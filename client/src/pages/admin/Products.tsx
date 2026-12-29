@@ -1,4 +1,5 @@
 import type { SeenStock } from "@shared/stockEdit";
+import { newBarcode } from "@shared/newBarcode";
 import { copyText } from "@/lib/copy-text";
 import { downloadProblem, type PhotoExportMode } from "@/lib/productPhotoDownload";
 import { isProductNumber } from "@/lib/productNumber";
@@ -439,16 +440,6 @@ function getSizeSuggestions(existingSizes: string[]): string[] {
   }
 
   return [];
-}
-
-function generateBarcode(): string {
-  // Numeric-only barcode — no letter prefix — so it always prints and
-  // scans cleanly. 8-digit timestamp tail + 4-digit random suffix.
-  const ts = Date.now().toString().slice(-8);
-  const rnd = Math.floor(Math.random() * 10000)
-    .toString()
-    .padStart(4, "0");
-  return `${ts}${rnd}`;
 }
 
 // A barcode has to be unique — POS and the quick-scan editor both look a
@@ -1122,7 +1113,7 @@ export default function Products() {
     isNewArrival: false,
     isBestSeller: false,
     brand: "",
-    barcode: generateBarcode(),
+    barcode: newBarcode(),
     videoUrl: "",
   };
   const [formData, setFormData] = useState(initialForm);
@@ -3877,24 +3868,16 @@ export default function Products() {
         ? `هل تريد حذف ${selectedIds.size} منتج؟`
         : `Delete ${selectedIds.size} product(s)?`;
     if (!confirm(msg)) return;
-    try {
-      await Promise.all(
-        Array.from(selectedIds).map((id) => deleteProduct.mutateAsync(id)),
-      );
-      toast({
-        title:
-          language === "ar"
-            ? `تم حذف ${selectedIds.size} منتج`
-            : `${selectedIds.size} product(s) deleted`,
-      });
-      setSelectedIds(new Set());
-    } catch (err: any) {
-      toast({
-        title: t.auth.error,
-        description: err.message,
-        variant: "destructive",
-      });
-    }
+    const ids = Array.from(selectedIds);
+    const results = await Promise.allSettled(ids.map((id) => deleteProduct.mutateAsync(id)));
+    const refused = results.find((result): result is PromiseRejectedResult => result.status === "rejected");
+    // What could not be deleted stays selected.
+    setSelectedIds(new Set(ids.filter((_, i) => results[i].status === "rejected")));
+    toast(
+      refused
+        ? { title: t.auth.error, description: refused.reason?.message, variant: "destructive" }
+        : { title: language === "ar" ? `تم حذف ${ids.length} منتج` : `${ids.length} product(s) deleted` },
+    );
   };
 
   const handleBulkEdit = async () => {
@@ -8264,7 +8247,7 @@ export default function Products() {
                     <button
                       type="button"
                       onClick={() =>
-                        setFormData({ ...formData, barcode: generateBarcode() })
+                        setFormData({ ...formData, barcode: newBarcode() })
                       }
                       className="px-2.5 border border-input bg-background hover:bg-muted text-muted-foreground transition-colors rounded-md"
                       title={
