@@ -152,7 +152,11 @@ function CheckoutItemImage({ src, alt, onClick, testId }: { src: string; alt: st
 }
 
 export default function Checkout() {
-  const { items, clearCart, removeFromCart, updateQuantity, isLoading: cartLoading } = useCart();
+  const { items: cart, clearCart, removeFromCart, updateQuantity, isLoading: cartLoading } = useCart();
+  // The server empties the cart as soon as it has the order, and an empty cart sends her from here to the shop: until the
+  // order's own page opens, this one goes on with what she ordered.
+  const [ordered, setOrdered] = useState<typeof cart | null>(null);
+  const items = ordered && cart.length === 0 ? ordered : cart;
   const [soldOutItems, setSoldOutItems] = useState<Array<{productId: number; name: string; color?: string | null; size?: string | null; image?: string}>>([]);
   const soldOutBannerRef = useRef<HTMLDivElement>(null);
   // The order list scrolls when it is long; this tells the customer there is more below.
@@ -226,7 +230,6 @@ export default function Checkout() {
   if (orderInFlight) sceneStartRef.current = Date.now();
   }, [orderInFlight]);
   const holdScene = async () => {
-  setSceneHold(true);
   const wait = Math.max(0, SCENE_MIN_MS - (Date.now() - sceneStartRef.current));
   await new Promise((r) => setTimeout(r, wait));
   setSceneDone(true);
@@ -239,6 +242,7 @@ export default function Checkout() {
       setCardBusy(false);
       setSceneHold(false);
       setSceneDone(false);
+      setOrdered(null);
     };
     window.addEventListener("pageshow", back);
     return () => window.removeEventListener("pageshow", back);
@@ -889,6 +893,8 @@ export default function Checkout() {
     const sent = { ...body, clientRef: lastTry.current.ref, expectedTotal: Math.max(total, toldTotal.current) };
 
     if (byCard) setCardBusy(true);
+    setOrdered(items);
+    setSceneHold(true); // from the press, or the scene starts over when the answer comes
     try {
       const made: any = byCard ? await payByCard(sent) : await createOrder.mutateAsync(sent);
       await holdScene();
@@ -905,6 +911,9 @@ export default function Checkout() {
       setLocation(made.guestToken ? `/order-confirmation/${id}?t=${made.guestToken}` : `/order-confirmation/${id}`);
     } catch (err: any) {
       setCardBusy(false);
+      setSceneHold(false);
+      // (With no answer the order may have been made all the same: pressing again opens its page.)
+      if (!(err instanceof TypeError)) setOrdered(null);
       handleOrderError(err);
     }
   };
