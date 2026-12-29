@@ -1,3 +1,4 @@
+import { isPhoneWriting, localPhone, phoneMatchesSearch } from "@shared/phone";
 import { itemName, productLabel } from "@/lib/productNames";
 import { AdminLayout } from "@/components/layout/AdminLayout";
 import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
@@ -726,14 +727,15 @@ function OrdersPage({ only, onClose }: { only?: number; onClose?: () => void }) 
       }
       const q = search.toLowerCase().replace(/^#/, "").trim();
       if (!q) return true;
+      // Her phone, however it was typed or copied ("59-493-3472", "+972 59 493 3472").
+      if (isPhoneWriting(search) && localPhone(search).length >= 5 && phoneMatchesSearch(search, o.phone)) return true;
       const isNumericQuery = /^\d+$/.test(q);
       const orderNumPadded = o.id.toString().padStart(6, "0");
       const orderIdRaw = o.id.toString();
       if (isNumericQuery) {
         return (
           orderNumPadded === q.padStart(6, "0") ||
-          orderIdRaw === q ||
-          (q.length >= 5 && (o.phone || "").startsWith(q))
+          orderIdRaw === q
         );
       }
       return (
