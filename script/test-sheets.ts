@@ -13,7 +13,7 @@ const page = (sheets: Sheet[] | null, mm: number) => pageLength(sheets, mm * 1.1
 /** The blank at the top: the page is put in the middle of a sheet that is longer than it. */
 const blank = (sheet: number, asked: number) => Math.max(0, (sheet - asked) / 2);
 
-const PAPERS = { "an order of one piece": 89, "an order of three": 184, "the cash count": 150, "an invoice of one piece": 248, "an invoice of nine": 358 };
+const PAPERS = { "an order of one piece": 89, "an order of three": 184, "the cash count": 150, "an invoice of one piece": 136, "an invoice of nine": 199, "an invoice of twenty": 358 };
 
 for (const sheet of [297, 210, 279.4, 3276]) {
   const only = driver(() => sheet);

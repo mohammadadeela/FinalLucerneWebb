@@ -3383,7 +3383,7 @@ export default function POS() {
       .map(
         (item) => `
       <tr>
-        <td class="td-name">${escHtml(item.product.name)}${item.size || item.color ? `<span class="variant">${escHtml([item.size, item.color].filter(Boolean).join(" · "))}</span>` : ""}</td>
+        <td class="td-name">${escHtml(item.product.name)}${item.size || item.color ? ` <span class="variant">(${escHtml([item.size, item.color].filter(Boolean).join(" · "))})</span>` : ""}</td>
         <td class="td-qty" style="direction:ltr;unicode-bidi:isolate;">${item.quantity}</td>
         <td class="td-price" style="direction:ltr;unicode-bidi:isolate;">₪${(item.unitPrice * item.quantity).toFixed(2)}</td>
       </tr>`,
@@ -3404,90 +3404,90 @@ export default function POS() {
         : "";
     const receiptHtml = `<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="UTF-8"><title>${isExchangeInvoice ? "فاتورة تبديل" : "فاتورة"} #${order.id}</title>
 <style>
-  *{margin:0;padding:0;box-sizing:border-box}body{font-family:'Segoe UI',Tahoma,Arial,sans-serif;background:#fff;color:#1a1a1a;max-width:360px;margin:0 auto;padding:0 20px 20px;font-size:13px}
-  .hdr{text-align:center;padding-bottom:18px}.hdr-bar{height:3px;background:linear-gradient(90deg,#e8d5b7,#1a1a1a 40%,#e8d5b7);margin-bottom:6px;border-radius:2px}
-  .hdr-logo{font-size:26px;font-weight:800;letter-spacing:8px;text-transform:uppercase;color:#111;line-height:1}
-  .hdr-sub{font-size:10px;letter-spacing:5px;text-transform:uppercase;color:#888;margin-top:4px}
-  .hdr-city{font-size:11px;color:#aaa;margin-top:6px;letter-spacing:1px}
-  .hdr-bar-bottom{height:1px;background:linear-gradient(90deg,transparent,#ccc,transparent);margin-top:14px}
-  .meta{display:flex;justify-content:space-between;align-items:center;margin:14px 0;padding:10px 12px;background:#f7f5f2;border-radius:6px}
-  .meta-inv{font-size:13px;font-weight:700;color:#111}.meta-date{font-size:11px;color:#666}.meta-time{font-size:10px;color:#aaa}
-  .cashier{text-align:right;margin:-6px 0 12px;padding:0 12px;font-size:11px;color:#555}.cashier b{color:#111}
-  .exchange-badge{display:flex;align-items:center;justify-content:center;gap:6px;background:#1c3d7a;color:#fff;font-size:12px;font-weight:800;letter-spacing:1px;padding:8px 10px;border-radius:6px;margin-top:12px;text-transform:uppercase}
-  .order-note{background:#fffbe6;border:1px solid #ffe58f;border-radius:5px;padding:7px 10px;margin-bottom:12px;font-size:11px;color:#7a6000;white-space:pre-wrap;line-height:1.6}
-  .order-note.exchange-note{background:#eef4ff;border:1.5px solid #b6cdfb;color:#1c3d7a;font-size:11px;font-weight:600}
-  table{width:100%;border-collapse:collapse;margin-top:4px}thead tr{border-bottom:2px solid #1a1a1a}
-  th{padding:7px 6px;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:#555}
+  *{margin:0;padding:0;box-sizing:border-box}body{font-family:'Segoe UI',Tahoma,Arial,sans-serif;background:#fff;color:#1a1a1a;max-width:320px;margin:0 auto;padding:0 8px 8px;font-size:12px;line-height:1.3}
+  .hdr{text-align:center;padding:6px 0 5px}
+  .hdr-logo{font-size:22px;font-weight:800;letter-spacing:7px;margin-inline-start:7px;direction:ltr;color:#111;line-height:1.05}
+  .hdr-sub{font-size:9.5px;letter-spacing:3px;color:#888;line-height:1.3}
+  .hdr-city{font-size:10px;color:#777}
+  .exchange-badge{background:#1c3d7a;color:#fff;font-size:11.5px;font-weight:800;padding:3px 8px;border-radius:4px;margin-top:4px}
+  .meta{display:flex;justify-content:space-between;align-items:baseline;border-top:1.5px solid #1a1a1a;padding:4px 4px 0}
+  .meta-inv{font-size:12.5px;font-weight:700;color:#111}.meta-date{font-size:10.5px;color:#666}
+  .cashier{padding:0 4px;font-size:10.5px;color:#555}.cashier b{color:#111}
+  .order-note{background:#fffbe6;border:1px solid #ffe58f;border-radius:4px;padding:3px 7px;margin-top:4px;font-size:10.5px;color:#7a6000;white-space:pre-wrap;line-height:1.4}
+  .order-note.exchange-note{background:#eef4ff;border-color:#b6cdfb;color:#1c3d7a;font-weight:600}
+  table{width:100%;border-collapse:collapse;margin-top:3px}thead tr{border-bottom:1.5px solid #1a1a1a}
+  th{padding:2px 4px;font-size:10px;font-weight:700;color:#555}
   th:first-child{text-align:right}th:nth-child(2){text-align:center}th:last-child{text-align:left}
-  td{padding:9px 6px;vertical-align:top;border-bottom:1px dashed #e0dcd6}
-  .td-name{text-align:right;font-size:12px;font-weight:500;line-height:1.4}.td-qty{text-align:center;font-size:12px;color:#555}
+  td{padding:3px 4px;vertical-align:top;border-bottom:1px dashed #e0dcd6}
+  tr:last-child td{border-bottom:0}
+  .td-name{text-align:right;font-size:12px;font-weight:500}.td-qty{text-align:center;font-size:12px;color:#555}
   .td-price{text-align:left;font-size:12px;font-weight:600;white-space:nowrap}
-  .variant{display:block;font-size:10px;color:#999;margin-top:2px;font-weight:400}
-  .totals{margin-top:6px}.totals-row{display:flex;justify-content:space-between;align-items:center;padding:5px 6px;font-size:12px;color:#555}
-  .totals-row.discount{color:#cc3333}.totals-divider{height:1px;background:#e0dcd6;margin:4px 0}
-  .totals-final{display:flex;justify-content:space-between;align-items:center;padding:12px 6px 10px;border-top:2px solid #1a1a1a;margin-top:2px}
-  .totals-final .label{font-size:14px;font-weight:700}.totals-final .amount{font-size:20px;font-weight:800;letter-spacing:-0.5px}
-  .cash-row{display:flex;justify-content:space-between;padding:6px 8px;font-size:12px;color:#555;background:#fafaf8;border-radius:4px;margin-top:4px}
-  .change-row{display:flex;justify-content:space-between;padding:10px 8px;background:#f0faf0;border:1px solid #c3e6c3;border-radius:6px;margin-top:6px}
-  .change-row .label{font-size:13px;font-weight:700;color:#1a6b1a}.change-row .amount{font-size:15px;font-weight:800;color:#1a6b1a}
-  .ftr{text-align:center;margin-top:22px;padding-top:16px}.ftr-dots{letter-spacing:3px;color:#ccc;font-size:14px;margin-bottom:10px}
-  .ftr-thanks{font-size:14px;font-weight:600;color:#333;margin-bottom:4px}.ftr-brand{font-size:10px;letter-spacing:4px;text-transform:uppercase;color:#bbb}
-  .ftr-policy{font-size:10px;color:#888;margin-top:6px;line-height:1.5;border-top:1px dashed #e0dcd6;padding-top:8px}
-  .ftr-policy:first-of-type{margin-top:10px}
-  .ftr-policy.strong{color:#555;font-weight:700}
-  .ftr-policy.exchange-lock{color:#111;font-weight:800;border:1.5px solid #111;border-radius:5px;padding:8px 6px;margin-top:8px}
-  .ftr-qr{margin-top:14px;padding-top:12px;border-top:1px dashed #e0dcd6;text-align:center}
-  .ftr-qr-title{font-size:13px;font-weight:800;color:#111}
-  .ftr-qr-row{display:flex;justify-content:center;align-items:flex-start;gap:3mm;margin-top:6px}
-  .ftr-qr-item{flex:1 1 0;min-width:0;max-width:33mm}
-  .ftr-qr-code svg{display:block;width:100%;height:auto}
-  .ftr-qr-name{font-size:11px;font-weight:700;color:#222;margin-top:3px;line-height:1.4}
-  .ftr-qr-url{font-size:10px;font-weight:700;color:#333;margin-top:1px;direction:ltr;unicode-bidi:isolate;overflow-wrap:anywhere}
-  .inv-barcode{display:flex;justify-content:center;width:100%;margin-top:16px}
-  .inv-barcode svg{max-width:100%;height:auto}
+  .variant{display:inline-block;font-size:10.5px;color:#777;font-weight:400}
+  .totals-row,.cash-row{display:flex;justify-content:space-between;align-items:baseline;padding:1px 4px;font-size:11.5px;color:#555}
+  .totals-row.discount{color:#cc3333}
+  .totals-final{display:flex;justify-content:space-between;align-items:baseline;padding:3px 4px 2px;border-top:1.5px solid #1a1a1a;margin-top:1px}
+  .totals-final .label{font-size:14px;font-weight:700}.totals-final .amount{font-size:18px;font-weight:800;line-height:1.15}
+  .change-row{display:flex;justify-content:space-between;align-items:baseline;padding:1px 4px;font-size:13px;font-weight:800;color:#1a6b1a}
+  .inv-barcode{display:flex;justify-content:center;width:100%;margin-top:6px}
+  .inv-barcode svg{display:block;max-width:100%;height:auto}
+  .ftr{text-align:center;margin-top:4px}
+  .ftr-thanks{font-size:12.5px;font-weight:700;color:#222}.ftr-brand{font-size:9.5px;letter-spacing:2.5px;color:#888}
+  .ftr-policy{font-size:9.5px;color:#777;line-height:1.4}
+  .ftr-policy:first-of-type,.ftr-brand+.ftr-policy{margin-top:3px}
+  .ftr-policy span{white-space:nowrap}
+  .ftr-policy.strong{color:#444;font-weight:700}
+  .ftr-policy.exchange-lock{color:#111;font-weight:800;border:1.5px solid #111;border-radius:4px;padding:3px 6px;margin:4px 0 3px}
+  .ftr-qr{margin-top:5px;padding-top:4px;border-top:1px dashed #e0dcd6;text-align:center}
+  .ftr-qr-row{display:flex;justify-content:space-between;align-items:flex-start}
+  .ftr-qr-item{width:28mm}
+  .ftr-qr-code svg{display:block;width:23mm;height:auto;margin:0 auto}
+  .ftr-qr-title{align-self:center;font-size:11px;font-weight:800;color:#111;line-height:1.35;padding-bottom:8mm}
+  .ftr-qr-name{font-size:9.5px;font-weight:700;color:#222;white-space:nowrap}
+  .ftr-qr-url{font-size:9px;font-weight:700;color:#333;direction:ltr;unicode-bidi:isolate;white-space:nowrap}
   @media print{
     body{min-height:unset}
     @page{size:80mm auto;margin:0 4mm 4mm 4mm}
     /* Force full black ink + bold weight so receipt/thermal printers render everything crisply */
     *{-webkit-print-color-adjust:exact !important;print-color-adjust:exact !important;color-adjust:exact !important;}
-    body,.hdr-logo,.hdr-sub,.hdr-city,.meta-inv,.meta-date,.meta-time,.order-note,
+    body,.hdr-logo,.hdr-sub,.hdr-city,.meta-inv,.meta-date,.order-note,
     th,.td-name,.td-qty,.td-price,.variant,
     .totals-row,.totals-row.discount,.totals-final .label,.totals-final .amount,
-    .cash-row,.change-row .label,.change-row .amount,
-    .ftr-thanks,.ftr-brand,.ftr-policy,.ftr-dots,
+    .cash-row,.change-row,
+    .ftr-thanks,.ftr-brand,.ftr-policy,
     .ftr-qr-title,.ftr-qr-name,.ftr-qr-url{
       color:#000 !important;
       font-weight:700 !important;
       -webkit-text-stroke:0.2px #000;
     }
     .cashier,.cashier b{color:#000 !important;font-weight:700 !important;-webkit-text-stroke:0.2px #000;}
-    .hdr-bar,.hdr-bar-bottom,thead tr,table,.totals-final,td,.change-row,.order-note,.ftr-qr{
+    .meta,thead tr,table,.totals-final,td,.order-note,.ftr-qr{
       border-color:#000 !important;
       background:#fff !important;
     }
     .exchange-badge{
       background:#000 !important;
       color:#fff !important;
+      -webkit-text-stroke:0;
       border:1.5px solid #000 !important;
     }
     svg path{fill:#000 !important;}
     .inv-barcode svg text{fill:#000 !important;}
   }
 </style></head><body>
-<div class="hdr"><div class="hdr-bar"></div><svg style="width:60px;height:46px;margin:0 auto 2px;display:block;" version="1.0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 393 297"><g transform="translate(0,297) scale(0.1,-0.1)" fill="#000" stroke="#000" stroke-width="6"><path d="M2685 2594 c-179 -27 -296 -59 -490 -136 -259 -103 -609 -284 -965 -501 -126 -77 -160 -104 -160 -124 0 -26 34 -12 158 65 434 269 823 464 1138 571 167 57 252 73 379 75 100 1 115 -1 160 -25 105 -53 147 -157 126 -310 -15 -115 -53 -252 -108 -389 -114 -287 -230 -468 -408 -638 -133 -127 -246 -199 -407 -257 -76 -27 -77 -27 -101 -9 -113 89 -164 123 -242 160 -128 61 -190 76 -342 81 -115 5 -141 3 -201 -16 -114 -34 -167 -103 -125 -159 11 -15 37 -37 59 -49 52 -30 240 -89 334 -105 102 -17 356 -17 449 1 l74 15 49 -55 c67 -75 133 -175 176 -267 33 -70 37 -85 37 -163 0 -78 -2 -89 -27 -122 -16 -20 -53 -48 -85 -64 -55 -27 -64 -28 -198 -28 -145 0 -184 8 -345 66 -194 71 -407 241 -518 414 -151 234 -171 410 -152 1340 4 223 3 256 -13 301 -37 107 -122 196 -225 235 -71 26 -176 37 -187 19 -12 -19 23 -40 64 -40 69 0 161 -41 217 -96 57 -57 104 -160 104 -227 0 -39 -17 -49 -39 -24 -6 8 -35 19 -64 26 -103 23 -199 -28 -248 -133 -59 -124 -18 -252 87 -274 60 -13 151 6 196 40 18 14 37 26 42 27 6 0 10 -131 11 -337 2 -555 40 -725 211 -949 208 -272 589 -458 899 -440 163 10 250 52 298 146 64 128 4 322 -165 534 -32 39 -58 75 -58 80 0 4 10 12 23 17 12 5 56 23 99 40 222 90 465 318 620 583 130 221 234 512 257 716 20 186 -46 322 -179 366 -48 16 -166 26 -215 19z m-1854 -495 c30 -12 55 -50 64 -99 9 -50 -36 -135 -92 -174 -34 -23 -53 -29 -102 -30 -53 -1 -64 2 -87 26 -38 37 -44 107 -14 175 45 104 128 141 231 102z m759 -1010 c92 -23 220 -84 294 -139 100 -73 76 -85 -169 -85 -189 1 -281 15 -424 66 -113 39 -145 59 -149 91 -5 38 38 61 173 92 38 9 200 -6 275 -25z"/></g></svg><div class="hdr-logo">LUCERNE</div><div class="hdr-sub">B O U T I Q U E</div><div class="hdr-city">رام الله</div><div class="hdr-bar-bottom"></div>${isExchangeInvoice ? `<div class="exchange-badge">🔄 فاتورة تبديل &nbsp;·&nbsp; EXCHANGE INVOICE</div>` : ""}</div>
-<div class="meta"><div class="meta-inv">${isExchangeInvoice ? "فاتورة تبديل" : "فاتورة"} &nbsp;<span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">#${order.id}</span></div><div style="text-align:left;"><div class="meta-date" style="direction:ltr;unicode-bidi:isolate;">${dateStr}</div><div class="meta-time" style="direction:ltr;unicode-bidi:isolate;">${timeStr}</div></div></div>
+<div class="hdr"><svg style="width:50px;height:38px;margin:0 auto 1px;display:block;" version="1.0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 393 297"><g transform="translate(0,297) scale(0.1,-0.1)" fill="#000" stroke="#000" stroke-width="6"><path d="M2685 2594 c-179 -27 -296 -59 -490 -136 -259 -103 -609 -284 -965 -501 -126 -77 -160 -104 -160 -124 0 -26 34 -12 158 65 434 269 823 464 1138 571 167 57 252 73 379 75 100 1 115 -1 160 -25 105 -53 147 -157 126 -310 -15 -115 -53 -252 -108 -389 -114 -287 -230 -468 -408 -638 -133 -127 -246 -199 -407 -257 -76 -27 -77 -27 -101 -9 -113 89 -164 123 -242 160 -128 61 -190 76 -342 81 -115 5 -141 3 -201 -16 -114 -34 -167 -103 -125 -159 11 -15 37 -37 59 -49 52 -30 240 -89 334 -105 102 -17 356 -17 449 1 l74 15 49 -55 c67 -75 133 -175 176 -267 33 -70 37 -85 37 -163 0 -78 -2 -89 -27 -122 -16 -20 -53 -48 -85 -64 -55 -27 -64 -28 -198 -28 -145 0 -184 8 -345 66 -194 71 -407 241 -518 414 -151 234 -171 410 -152 1340 4 223 3 256 -13 301 -37 107 -122 196 -225 235 -71 26 -176 37 -187 19 -12 -19 23 -40 64 -40 69 0 161 -41 217 -96 57 -57 104 -160 104 -227 0 -39 -17 -49 -39 -24 -6 8 -35 19 -64 26 -103 23 -199 -28 -248 -133 -59 -124 -18 -252 87 -274 60 -13 151 6 196 40 18 14 37 26 42 27 6 0 10 -131 11 -337 2 -555 40 -725 211 -949 208 -272 589 -458 899 -440 163 10 250 52 298 146 64 128 4 322 -165 534 -32 39 -58 75 -58 80 0 4 10 12 23 17 12 5 56 23 99 40 222 90 465 318 620 583 130 221 234 512 257 716 20 186 -46 322 -179 366 -48 16 -166 26 -215 19z m-1854 -495 c30 -12 55 -50 64 -99 9 -50 -36 -135 -92 -174 -34 -23 -53 -29 -102 -30 -53 -1 -64 2 -87 26 -38 37 -44 107 -14 175 45 104 128 141 231 102z m759 -1010 c92 -23 220 -84 294 -139 100 -73 76 -85 -169 -85 -189 1 -281 15 -424 66 -113 39 -145 59 -149 91 -5 38 38 61 173 92 38 9 200 -6 275 -25z"/></g></svg><div class="hdr-logo">LUCERNE</div><div class="hdr-sub">B O U T I Q U E</div><div class="hdr-city">رام الله</div>${isExchangeInvoice ? `<div class="exchange-badge">🔄 فاتورة تبديل &nbsp;·&nbsp; EXCHANGE INVOICE</div>` : ""}</div>
+<div class="meta"><span class="meta-inv">${isExchangeInvoice ? "فاتورة تبديل" : "فاتورة"} <bdi dir="ltr">#${order.id}</bdi></span><bdi dir="ltr" class="meta-date">${dateStr} &nbsp;${timeStr}</bdi></div>
 ${sellerHtml}
 ${noteHtml}
 <table><thead><tr><th>المنتج</th><th>الكمية</th><th>المجموع</th></tr></thead><tbody>${itemsHtml}</tbody></table>
 <div class="totals">
-  ${order.discountAmount > 0 ? `<div class="totals-divider"></div><div class="totals-row"><span>المجموع الفرعي</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${order.subtotal.toFixed(2)}</span></div><div class="totals-row discount"><span>خصم</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">- ₪${order.discountAmount.toFixed(2)}</span></div>` : ""}
+  ${order.discountAmount > 0 ? `<div class="totals-row"><span>المجموع الفرعي</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${order.subtotal.toFixed(2)}</span></div><div class="totals-row discount"><span>خصم</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">- ₪${order.discountAmount.toFixed(2)}</span></div>` : ""}
   <div class="totals-final"><span class="label">الإجمالي</span><span class="amount" style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${order.total.toFixed(2)}</span></div>
   ${splitHtml}
-  ${order.paymentMethod === "cash" && order.cashReceived > 0 ? `<div class="cash-row"><span>المبلغ المدفوع</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${order.cashReceived.toFixed(2)}</span></div><div class="change-row"><span class="label">الباقي للزبون</span><span class="amount" style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${order.change.toFixed(2)}</span></div>` : ""}
+  ${order.paymentMethod === "cash" && order.cashReceived > 0 ? `<div class="cash-row"><span>المبلغ المدفوع</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${order.cashReceived.toFixed(2)}</span></div><div class="change-row"><span>الباقي للزبون</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${order.change.toFixed(2)}</span></div>` : ""}
 </div>
-<div class="inv-barcode">${renderBarcodeSvg(String(order.id), { height: 40, width: INVOICE_BAR, fontSize: 12 })}</div>
-<div class="ftr"><div class="ftr-dots">· · · · · · · · · · · ·</div><div class="ftr-thanks">شكراً لتسوقكم</div><div class="ftr-brand">LUCERNE BOUTIQUE</div>${isExchangeInvoice ? `<div class="ftr-policy exchange-lock">أي منتج في فاتورة التبديل هذه لا يمكن تبديله مرة أخرى</div>` : `<div class="ftr-policy strong">يجب إحضار هذه الفاتورة لإتمام أي عملية تبديل</div><div class="ftr-policy">مدة التبديل: يومان (٤٨ ساعة) من تاريخ الشراء فقط</div>`}<div class="ftr-policy">القطع الرسمية لا تُبدَّل &nbsp;·&nbsp; الفساتين لا تُبدَّل &nbsp;·&nbsp; العبايات لا تُبدَّل &nbsp;·&nbsp; لا يوجد إرجاع لجميع القطع</div></div>
-<div class="ftr-qr"><div class="ftr-qr-title">امسح الرمز</div><div class="ftr-qr-row"><div class="ftr-qr-item"><div class="ftr-qr-code">${RECEIPT_SITE_QR_SVG}</div><div class="ftr-qr-name">موقعنا الإلكتروني</div><div class="ftr-qr-url">${RECEIPT_SITE_HOST}</div></div><div class="ftr-qr-item"><div class="ftr-qr-code">${RECEIPT_INSTAGRAM_QR_SVG}</div><div class="ftr-qr-name">انستغرام</div><div class="ftr-qr-url">${RECEIPT_INSTAGRAM_NAME}</div></div></div></div>
+<div class="inv-barcode">${renderBarcodeSvg(String(order.id), { height: 30, width: INVOICE_BAR, fontSize: 11 })}</div>
+<div class="ftr"><div class="ftr-thanks">شكراً لتسوقكم</div><div class="ftr-brand">LUCERNE BOUTIQUE</div>${isExchangeInvoice ? `<div class="ftr-policy exchange-lock">أي منتج في فاتورة التبديل هذه لا يمكن تبديله مرة أخرى</div>` : `<div class="ftr-policy strong">يجب إحضار هذه الفاتورة لإتمام أي عملية تبديل</div><div class="ftr-policy">مدة التبديل: يومان (٤٨ ساعة) من تاريخ الشراء فقط</div>`}<div class="ftr-policy"><span>القطع الرسمية لا تُبدَّل</span> · <span>الفساتين لا تُبدَّل</span> · <span>العبايات لا تُبدَّل</span> · <span>لا يوجد إرجاع لجميع القطع</span></div></div>
+<div class="ftr-qr"><div class="ftr-qr-row"><div class="ftr-qr-item"><div class="ftr-qr-code">${RECEIPT_SITE_QR_SVG}</div><div class="ftr-qr-name">موقعنا الإلكتروني</div><div class="ftr-qr-url">${RECEIPT_SITE_HOST}</div></div><div class="ftr-qr-title">امسح<br>الرمز</div><div class="ftr-qr-item"><div class="ftr-qr-code">${RECEIPT_INSTAGRAM_QR_SVG}</div><div class="ftr-qr-name">انستغرام</div><div class="ftr-qr-url">${RECEIPT_INSTAGRAM_NAME}</div></div></div></div>
 </body></html>`;
 
     void printPage(receiptHtml, true);
