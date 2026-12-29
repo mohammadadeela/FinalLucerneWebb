@@ -69,6 +69,10 @@ jobs:
         run: node_modules/.bin/tsx script/test-sheets.ts
       - name: A barcode label for every piece of a colour
         run: node_modules/.bin/tsx script/test-labels.ts
+      - name: The bulk upload's products follow the photos' groups
+        run: node_modules/.bin/tsx script/test-bulk-cards.ts
+      - name: Work saved as it is done, on several devices at once
+        run: node_modules/.bin/tsx script/test-drafts.ts
       - name: What a website order comes to (placed, changed, cancelled)
         run: node_modules/.bin/tsx script/test-order-money.ts
       - name: What comes back to the till (stock, invoice, reports)

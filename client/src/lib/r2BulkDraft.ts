@@ -16,6 +16,8 @@ export const r2BulkDraft = createDraftStore("r2-bulk", {
   autoGroup: false,
   dimGrouped: false,
   products: [],
+  /** What was filled in for each photo that has a product, by itself. */
+  answers: {},
   /** The AI run in progress: the photos asked for, and the results already back (paid for). */
   aiRun: null,
   aiCount: { done: 0, total: 0 },
@@ -25,7 +27,7 @@ export const r2BulkDraft = createDraftStore("r2-bulk", {
   globalCost: "",
   sizeOverrides: {},
   publishResults: null,
-});
+}, ["step"]);
 
 /** How many products (and photos still waiting for the AI) are saved in the R2 upload, for its button. */
 export function r2DraftPendingCount(): number {

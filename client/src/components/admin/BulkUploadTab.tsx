@@ -56,6 +56,7 @@ import { cn, optimizeCloudinaryUrl } from "@/lib/utils";
 import { R2MediaUploader } from "@/components/admin/R2MediaUploader";
 import { useDraftState } from "@/lib/adminDraft";
 import { r2BulkDraft } from "@/lib/r2BulkDraft";
+import { cardsByGroups, colorsSaidAgain, photosWithCards, withGroups, without, withoutColor } from "@/lib/bulkCards";
 import { FullCostIls } from "@/components/admin/SuggestedPrice";
 import { VideoPreviewDialog } from "@/components/admin/R2VideoPicker";
 import { parseCostUsd, suggestedPriceIls } from "@shared/pricing";
@@ -350,191 +351,12 @@ function CategorySizeEditor({
   );
 }
 
-/* ── Same-product grouping ──────────────────────────────────────────────
-   Merge photos that are clearly the SAME garment in a different colour into
-   ONE product carrying several colour variants. High accuracy on purpose:
-   we only merge when the AI's structural styleKey matches very strongly AND
-   the products share a category — never on colour or name alone. The merged
-   result still shows as editable cards before publishing, so any rare wrong
-   merge can be split by hand. */
-const COLOR_WORDS = new Set([
-  "black","white","red","blue","green","yellow","pink","purple","orange","brown",
-  "grey","gray","beige","cream","ivory","navy","gold","silver","maroon","burgundy",
-  "teal","turquoise","olive","mint","coral","peach","lavender","violet","khaki",
-  "tan","nude","wine","rose","light","dark","bright","pale","deep","neon","pastel",
-  "color","colour","colored","coloured","shade","tone",
-]);
-function styleTokens(s: string): string[] {
-  return (s || "")
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, " ")
-    .split(/\s+/)
-    .filter((w) => w.length > 2 && !COLOR_WORDS.has(w));
-}
-function tokenSimilarity(a: string[], b: string[]): number {
-  if (!a.length || !b.length) return 0;
-  const sa = new Set(a);
-  const sb = new Set(b);
-  let inter = 0;
-  sa.forEach((x) => { if (sb.has(x)) inter++; });
-  return inter / (sa.size + sb.size - inter);
-}
-// Fold the colour variants + photos of `members` into the `base` product.
-function mergeInto(base: GeneratedProduct, members: GeneratedProduct[]) {
-  const extra: string[] = base.extraImages ? [...base.extraImages] : [];
-  for (const m of members) {
-    for (const v of m.variants) {
-      if (!base.variants.some((bv) => bv.colorCode.toLowerCase() === v.colorCode.toLowerCase())) {
-        base.variants.push(v);
-      }
-    }
-    extra.push(m.imageUrl);
-  }
-  if (extra.length) base.extraImages = extra;
-}
-
-// Apply index groups (from the AI visual grouping pass) to the product list.
-// Each group's first index becomes the product; the rest fold into it.
 // A real product rarely ships in more than ~10 colors. An AI cluster bigger than
 // this almost certainly means the model over-merged distinct products.
 const MAX_AI_GROUP = 10;
 
-function applyGroups(items: GeneratedProduct[], groups: number[][], trusted = false): GeneratedProduct[] {
-  // Safety gate: refuse oversized AI clusters and keep those photos separate
-  // instead of collapsing distinct products. `trusted` groups (admin's manual
-  // links, or already-guarded AI groups) bypass the gate — they're explicit.
-  const out: GeneratedProduct[] = [];
-  const taken = new Set<number>();
-  for (const g of groups) {
-    let valid = g.filter((i) => Number.isInteger(i) && i >= 0 && i < items.length && !taken.has(i));
-    if (!valid.length) continue;
-    if (!trusted && valid.length > MAX_AI_GROUP) {
-      // Suspicious over-merge → treat every member as its own product.
-      valid.forEach((i) => { taken.add(i); out.push(items[i]); });
-      continue;
-    }
-    valid.forEach((i) => taken.add(i));
-    const base = items[valid[0]];
-    const members = valid.slice(1).map((i) => items[i]);
-    if (members.length) mergeInto(base, members);
-    out.push(base);
-  }
-  // Safety net: any item the AI never mentioned stays on its own.
-  for (let i = 0; i < items.length; i++) if (!taken.has(i)) out.push(items[i]);
-  return out;
-}
-
-// Merge several index-group sets (e.g. manual links + AI visual groups) into one
-// consistent set of components via union-find, so both sources are honored.
-function combineIndexGroups(n: number, sources: number[][][]): number[][] {
-  const parent = Array.from({ length: n }, (_, i) => i);
-  const find = (x: number): number => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
-  const union = (a: number, b: number) => { const ra = find(a), rb = find(b); if (ra !== rb) parent[ra] = rb; };
-  for (const groups of sources)
-    for (const g of groups)
-      for (let k = 1; k < g.length; k++)
-        if (g[0] >= 0 && g[0] < n && g[k] >= 0 && g[k] < n) union(g[0], g[k]);
-  const byRoot = new Map<number, number[]>();
-  for (let i = 0; i < n; i++) { const r = find(i); if (!byRoot.has(r)) byRoot.set(r, []); byRoot.get(r)!.push(i); }
-  return Array.from(byRoot.values());
-}
-
 // A distinct, stable color per manual group id (for the thumbnail badges).
 function groupColor(id: number): string { return `hsl(${(id * 67) % 360} 72% 45%)`; }
-
-// ── Problem 2: Multi-color caption helpers ──────────────────────────────────
-const ARABIC_COLOR_WORDS = [
-  // Basic colors
-  "أحمر","أسود","أبيض","أزرق","أخضر","أصفر","وردي","بنفسجي","برتقالي",
-  "بيج","رمادي","ذهبي","فضي","بني","زيتي","كحلي","تركواز","كريمي",
-  // Extended fashion colors
-  "خمري","عنابي","نيلي","قرمزي","مشمشي","فيروزي","ليلكي","بلاتيني",
-  "نحاسي","برونزي","خردلي","زهري","سلمون","فحمي","ترابي","سماوي",
-  "رصاصي","قهوي","توتي","عقيقي","لبني","قرنفلي","ليموني","موف",
-  "مارون","لافندر","بيرل","شامبين","أوف وايت","أوف-وايت","تيفاني",
-  "صدئ","خوخي","أرجواني","نعناعي","كاراميل","شوكولاتي","طوبي","دموي",
-];
-function extractArabicColors(text: string): string[] {
-  return ARABIC_COLOR_WORDS.filter(c => text.includes(c));
-}
-function stripArabicColors(text: string): string {
-  // Sort longest first so compound words like "أوف وايت" are removed before "أبيض"
-  const sorted = [...ARABIC_COLOR_WORDS].sort((a, b) => b.length - a.length);
-  let result = text || "";
-  for (const c of sorted) result = result.split(c).join("");
-  return result.replace(/\s{2,}/g, " ").trim();
-}
-function injectColorsAfterNWords(text: string, colors: string[], n = 12): string {
-  if (!colors.length || !text) return text;
-  const words = text.split(/\s+/);
-  const phrase = `متوفر باللون ${colors.join(" و")}`;
-  if (words.length <= n) return text + " " + phrase;
-  words.splice(n, 0, phrase);
-  return words.join(" ");
-}
-function applyMultiColorFix(products: GeneratedProduct[]): GeneratedProduct[] {
-  return products.map(p => {
-    if (p.variants.length < 2) return p;
-    // Collect colors from variant names AND from the product name itself
-    const allColors: string[] = [];
-    const scanTargets = [
-      ...p.variants.map(v => v.name || ""),
-      p.name || "",
-      p.nameAr || "",
-    ];
-    for (const text of scanTargets) {
-      for (const c of extractArabicColors(text)) {
-        if (!allColors.includes(c)) allColors.push(c);
-      }
-    }
-    // Always strip colors from name/nameAr for multi-variant products;
-    // only inject color list into description when we found actual colors.
-    const stripped = {
-      ...p,
-      name: stripArabicColors(p.name),
-      nameAr: stripArabicColors(p.nameAr),
-    };
-    if (!allColors.length) return stripped;
-    return {
-      ...stripped,
-      description: injectColorsAfterNWords(p.description, allColors),
-    };
-  });
-}
-
-// Text-only fallback grouping (used when the visual pass is unavailable).
-// Merges only on the AI's structural styleKey — never on name — to stay safe.
-function groupSameProducts(items: GeneratedProduct[]): GeneratedProduct[] {
-  const SIM_THRESHOLD = 0.85; // strict — avoids merging different products
-  const MIN_TOKENS = 4;       // need enough structural signal to be confident
-  const used = new Array(items.length).fill(false);
-  const out: GeneratedProduct[] = [];
-
-  for (let i = 0; i < items.length; i++) {
-    if (used[i]) continue;
-    used[i] = true;
-    const base = items[i];
-    const baseTokens = styleTokens(base.styleKey || "");
-    out.push(base);
-    // Not enough structural signal → keep this product on its own.
-    if (!base.aiGenerated || !base.styleKey || baseTokens.length < MIN_TOKENS) continue;
-
-    const members: GeneratedProduct[] = [];
-    for (let j = i + 1; j < items.length; j++) {
-      if (used[j]) continue;
-      const cand = items[j];
-      if (!cand.aiGenerated || !cand.styleKey) continue;
-      if (String(cand.categoryId) !== String(base.categoryId)) continue;
-      const candTokens = styleTokens(cand.styleKey || "");
-      if (candTokens.length < MIN_TOKENS) continue;
-      if (tokenSimilarity(baseTokens, candTokens) < SIM_THRESHOLD) continue;
-      used[j] = true;
-      members.push(cand);
-    }
-    if (members.length) mergeInto(base, members);
-  }
-  return out;
-}
 
 /* ══════════════════════════════════════════════
    MediaPickerDialog — attach EXTRA photos + a video to a product.
@@ -844,9 +666,6 @@ function Lightbox({ images, index, setIndex, onClose }: {
   );
 }
 
-/** Every photo that already has a product card here (its AI work is done and saved). */
-const photosWithCards = (list: GeneratedProduct[]) =>
-  new Set(list.flatMap(p => [p.imageUrl, ...p.variants.map(v => v.mainImage || ""), ...(p.extraImages || [])]).filter(Boolean));
 /** «3 منتجات»; after a verb («تم حذف…») two of them are «منتجين». */
 const countOfProducts = (n: number, after = false) =>
   tx(n > 10 || n === 0 ? `${n} ${n ? "منتجًا" : "منتج"}` : counted(n, "منتج واحد", after ? "منتجين" : "منتجان", "منتجات"), `${n} ${n === 1 ? "product" : "products"}`);
@@ -862,8 +681,10 @@ const TickBox = ({ on, some = false }: { on: boolean; some?: boolean }) => (
     {on ? <Check className="h-3.5 w-3.5" strokeWidth={3.5} /> : some ? <span className="h-0.5 w-2.5 rounded-full bg-current" /> : null}
   </span>
 );
+/** Its main photo was changed while its details were open: they stay open. */
+let openAgain = "";
 const ProductRow = memo(function ProductRow({
-  product, idx, categories, subcategories, chosen, onUpdate, onChoose, onRemove, onPhoto,
+  product, idx, categories, subcategories, chosen, onUpdate, onRemoveColor, onPhotos, onChoose, onRemove, onPhoto,
   usedImageUrls, usedVideoUrls, getSizesForCategory,
 }: {
   product: GeneratedProduct;
@@ -871,7 +692,9 @@ const ProductRow = memo(function ProductRow({
   categories: any[];
   subcategories: any[];
   chosen: boolean;
-  onUpdate: (idx: number, patch: Partial<GeneratedProduct>) => void;
+  onUpdate: (imageUrl: string, patch: Partial<GeneratedProduct>) => void;
+  onRemoveColor: (imageUrl: string, color: number) => void;
+  onPhotos: (imageUrl: string, media: Pick<GeneratedProduct, "extraImages" | "videoUrl">) => void;
   /** A product is known by its photo. */
   onChoose: (imageUrl: string) => void;
   onRemove: (imageUrls: string[]) => void;
@@ -881,23 +704,23 @@ const ProductRow = memo(function ProductRow({
   getSizesForCategory: (catId: string | number) => SizeRow[];
 }) {
   const isAr = useLanguage().language === "ar";
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(product.imageUrl === openAgain);
+  useEffect(() => { openAgain = ""; }, []);
   const [paletteOpen, setPaletteOpen] = useState<string | null>(null);
   const [mediaOpen, setMediaOpen] = useState(false);
   const [videoPreviewOpen, setVideoPreviewOpen] = useState(false);
   const noName = !product.name.trim(), noPrice = !(Number(product.price) > 0);
 
   const updV = (vIdx: number, patch: Partial<ColorVariant>) =>
-    onUpdate(idx, { variants: product.variants.map((v, i) => i === vIdx ? { ...v, ...patch } : v) });
-  const removeV = (vIdx: number) =>
-    onUpdate(idx, { variants: product.variants.filter((_, i) => i !== vIdx) });
+    onUpdate(product.imageUrl, { variants: product.variants.map((v, i) => i === vIdx ? { ...v, ...patch } : v) });
+  const setColors = (variants: ColorVariant[]) => onUpdate(product.imageUrl, { variants, description: colorsSaidAgain({ ...product, variants }) });
   const addVariantFromPalette = (member: ColorMember) => {
     if (product.variants.some(v => isColorNamed(v.name, member))) return;
     const family = resolveColorFamily(member.hex, member.nameEn);
-    onUpdate(idx, { variants: [
+    setColors([
       ...product.variants,
       { name: member.nameAr, colorCode: member.hex, colorTags: family ? [family.key] : [], sizeRows: getSizesForCategory(product.categoryId), newSizeName: "" },
-    ] });
+    ]);
     setPaletteOpen(null);
   };
   const cost = parseCostUsd(product.costPrice), suggested = cost === null ? null : suggestedPriceIls(cost);
@@ -968,11 +791,11 @@ const ProductRow = memo(function ProductRow({
 
         <div className="max-lg:order-1 max-lg:col-span-3">
           <div className="flex gap-2 lg:flex-col lg:gap-1.5 2xl:flex-row 2xl:gap-3">
-            {moneyField(tx("التكلفة", "Cost"), "$", product.costPrice || "", costPrice => onUpdate(idx, { costPrice }), `input-bulk-cost-${idx}`)}
-            {moneyField(tx("السعر", "Price"), "₪", product.price, price => onUpdate(idx, { price }), `input-bulk-price-${idx}`, noPrice)}
+            {moneyField(tx("التكلفة", "Cost"), "$", product.costPrice || "", costPrice => onUpdate(product.imageUrl, { costPrice }), `input-bulk-cost-${idx}`)}
+            {moneyField(tx("السعر", "Price"), "₪", product.price, price => onUpdate(product.imageUrl, { price }), `input-bulk-price-${idx}`, noPrice)}
           </div>
           {suggested !== null && Number(product.price) !== suggested && (
-            <button type="button" tabIndex={-1} onClick={() => onUpdate(idx, { price: String(suggested) })} className="mt-1.5 block w-full text-end text-xs text-muted-foreground transition-colors hover:text-foreground" data-testid={`button-bulk-suggested-price-${idx}`}>
+            <button type="button" tabIndex={-1} onClick={() => onUpdate(product.imageUrl, { price: String(suggested) })} className="mt-1.5 block w-full text-end text-xs text-muted-foreground transition-colors hover:text-foreground" data-testid={`button-bulk-suggested-price-${idx}`}>
               {tx("السعر المقترح", "Suggested price")} <span className="font-bold text-foreground underline underline-offset-4" dir="ltr">₪{suggested}</span>
             </button>
           )}
@@ -985,22 +808,22 @@ const ProductRow = memo(function ProductRow({
             <div>
               <label className={fieldLabel}>{tx("الاسم بالعربية", "Name in Arabic")}</label>
               <Input className="h-10 text-right text-sm max-lg:text-base" dir="rtl" value={product.name}
-                onChange={e => onUpdate(idx, { name: e.target.value, nameAr: e.target.value })} data-testid={`input-bulk-name-ar-${idx}`} />
+                onChange={e => onUpdate(product.imageUrl, { name: e.target.value, nameAr: e.target.value })} data-testid={`input-bulk-name-ar-${idx}`} />
             </div>
             <div>
               <label className={fieldLabel}>{tx("الاسم بالإنجليزية", "Name in English")}</label>
               <Input className="h-10 text-sm max-lg:text-base" dir="ltr" value={product.nameEn || ""}
-                onChange={e => onUpdate(idx, { nameEn: e.target.value })} data-testid={`input-bulk-name-en-${idx}`} />
+                onChange={e => onUpdate(product.imageUrl, { nameEn: e.target.value })} data-testid={`input-bulk-name-en-${idx}`} />
             </div>
             <div>
               <label className={fieldLabel}>{tx("الوصف بالعربية", "Description in Arabic")}</label>
               <textarea className="block min-h-[5.5rem] w-full resize-none rounded-md border border-input bg-background p-2.5 text-sm focus:outline-none max-lg:text-base focus:ring-2 focus:ring-ring" dir="rtl"
-                value={product.description} onChange={e => onUpdate(idx, { description: e.target.value })} data-testid={`input-bulk-description-${idx}`} />
+                value={product.description} onChange={e => onUpdate(product.imageUrl, { description: e.target.value })} data-testid={`input-bulk-description-${idx}`} />
             </div>
             <div>
               <label className={fieldLabel}>{tx("الوصف بالإنجليزية", "Description in English")}</label>
               <textarea className="block min-h-[5.5rem] w-full resize-none rounded-md border border-input bg-background p-2.5 text-sm focus:outline-none max-lg:text-base focus:ring-2 focus:ring-ring" dir="ltr"
-                value={product.descriptionEn || ""} onChange={e => onUpdate(idx, { descriptionEn: e.target.value })} data-testid={`input-bulk-description-en-${idx}`} />
+                value={product.descriptionEn || ""} onChange={e => onUpdate(product.imageUrl, { descriptionEn: e.target.value })} data-testid={`input-bulk-description-en-${idx}`} />
             </div>
           </div>
 
@@ -1013,7 +836,7 @@ const ProductRow = memo(function ProductRow({
                   value={product.categoryId} data-testid={`select-bulk-category-${idx}`}
                   onChange={e => {
                     const categoryId = e.target.value;
-                    onUpdate(idx, { categoryId, subcategoryId: "", variants: product.variants.map(v => ({ ...v, sizeRows: getSizesForCategory(categoryId) })) });
+                    onUpdate(product.imageUrl, { categoryId, subcategoryId: "", variants: product.variants.map(v => ({ ...v, sizeRows: getSizesForCategory(categoryId) })) });
                   }}>
                   <option value="">{tx("بدون فئة", "None")}</option>
                   {categories.map((c: any) => <option key={c.id} value={c.id}>{catLabel(c)}</option>)}
@@ -1025,7 +848,7 @@ const ProductRow = memo(function ProductRow({
                 <label className={fieldLabel}>{tx("الفئة الفرعية", "Subcategory")}</label>
                 <span className="relative block">
                 <select className="h-10 w-full appearance-none rounded-md border border-input bg-background pe-9 ps-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-50"
-                  value={product.subcategoryId} disabled={!product.categoryId} onChange={e => onUpdate(idx, { subcategoryId: e.target.value })} data-testid={`select-bulk-subcategory-${idx}`}>
+                  value={product.subcategoryId} disabled={!product.categoryId} onChange={e => onUpdate(product.imageUrl, { subcategoryId: e.target.value })} data-testid={`select-bulk-subcategory-${idx}`}>
                   <option value="">{tx("بدون فئة فرعية", "None")}</option>
                   {subcategories.filter((s: any) => String(s.categoryId) === String(product.categoryId)).map((s: any) => <option key={s.id} value={s.id}>{subLabel(s)}</option>)}
                 </select>
@@ -1036,7 +859,7 @@ const ProductRow = memo(function ProductRow({
             </div>
             <div className="flex flex-wrap gap-2">
               {([["isNewArrival", "وصل حديثًا", "New arrival"], ["isFeatured", "مميز", "Featured"], ["isBestSeller", "الأكثر مبيعًا", "Best seller"]] as const).map(([flag, ar, en]) => (
-                <button key={flag} type="button" aria-pressed={Boolean(product[flag])} onClick={() => onUpdate(idx, { [flag]: !product[flag] })}
+                <button key={flag} type="button" aria-pressed={Boolean(product[flag])} onClick={() => onUpdate(product.imageUrl, { [flag]: !product[flag] })}
                   className={cn("flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors", product[flag] ? "border-foreground bg-foreground text-background" : "border-border bg-background text-muted-foreground hover:border-foreground")} data-testid={`button-bulk-${flag}-${idx}`}>
                   {product[flag] && <Check className="h-3.5 w-3.5" />}{tx(ar, en)}
                 </button>
@@ -1054,14 +877,14 @@ const ProductRow = memo(function ProductRow({
                       className="absolute inset-0 flex items-center justify-center bg-black/10 transition-colors hover:bg-black/30" data-testid={`button-bulk-play-attached-video-${idx}`}>
                       <Play className="h-4 w-4 fill-white text-white" />
                     </button>
-                    <button type="button" aria-label={tx("إزالة", "Remove")} onClick={() => onUpdate(idx, { videoUrl: undefined })}
+                    <button type="button" aria-label={tx("إزالة", "Remove")} onClick={() => onUpdate(product.imageUrl, { videoUrl: undefined })}
                       className="absolute right-0 top-0 flex h-5 w-5 items-center justify-center rounded-bl bg-black/70 text-white"><X className="h-3 w-3" /></button>
                   </span>
                 )}
                 {(product.extraImages || []).map((u, i) => (
                   <span key={i} className="relative h-14 w-14 overflow-hidden rounded-lg border border-border">
                     <img src={optimizeCloudinaryUrl(u, 120) || u} alt="" className="h-full w-full object-cover" />
-                    <button type="button" aria-label={tx("إزالة", "Remove")} onClick={() => onUpdate(idx, { extraImages: (product.extraImages || []).filter((_, j) => j !== i) })}
+                    <button type="button" aria-label={tx("إزالة", "Remove")} onClick={() => onPhotos(product.imageUrl, { extraImages: (product.extraImages || []).filter(x => x !== u) })}
                       className="absolute right-0 top-0 flex h-5 w-5 items-center justify-center rounded-bl bg-black/70 text-white"><X className="h-3 w-3" /></button>
                   </span>
                 ))}
@@ -1079,9 +902,9 @@ const ProductRow = memo(function ProductRow({
                   <div className="flex items-center gap-2">
                     <input type="color" value={variant.colorCode} onChange={e => updV(vIdx, { colorCode: e.target.value })} aria-label={tx("درجة اللون", "Colour code")}
                       className="h-10 w-10 shrink-0 cursor-pointer rounded-md border border-border p-0.5" />
-                    <Input className="h-10 min-w-0 flex-1 text-sm" value={variant.name} onChange={e => updV(vIdx, { name: e.target.value })} placeholder={tx("اسم اللون", "Colour name")} data-testid={`input-bulk-color-${idx}-${vIdx}`} />
+                    <Input className="h-10 min-w-0 flex-1 text-sm" value={variant.name} onChange={e => updV(vIdx, { name: e.target.value })} onBlur={() => { if (colorsSaidAgain(product) !== product.description) setColors(product.variants); }} placeholder={tx("اسم اللون", "Colour name")} data-testid={`input-bulk-color-${idx}-${vIdx}`} />
                     <Input className="h-10 w-28 shrink-0 font-mono text-xs" dir="ltr" value={variant.colorCode} onChange={e => { if (e.target.value.length <= 7) updV(vIdx, { colorCode: e.target.value }); }} />
-                    <button type="button" onClick={() => removeV(vIdx)} aria-label={tx("حذف اللون", "Remove the colour")} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive" data-testid={`button-bulk-remove-color-${idx}-${vIdx}`}><Trash2 className="h-4 w-4" /></button>
+                    <button type="button" onClick={() => onRemoveColor(product.imageUrl, vIdx)} aria-label={tx("حذف اللون", "Remove the colour")} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive" data-testid={`button-bulk-remove-color-${idx}-${vIdx}`}><Trash2 className="h-4 w-4" /></button>
                   </div>
                   <ColorFilterChips variant={variant} ar={isAr} testId={`bulk-${idx}-${vIdx}`} onChange={patch => updV(vIdx, patch)} small />
                 </div>
@@ -1095,7 +918,7 @@ const ProductRow = memo(function ProductRow({
                       className={cn("h-8 w-8 rounded-full border-2 transition-transform hover:scale-110", isLight(family.hex) ? "border-gray-300" : "border-transparent", paletteOpen === family.key && "ring-2 ring-foreground ring-offset-2")}
                       style={{ backgroundColor: family.hex }} />
                   ))}
-                  <button type="button" onClick={() => onUpdate(idx, { variants: [...product.variants, makeVariant("#000000", product.categoryId, getSizesForCategory(product.categoryId))] })}
+                  <button type="button" onClick={() => setColors([...product.variants, makeVariant("#000000", product.categoryId, getSizesForCategory(product.categoryId))])}
                     aria-label={tx("لون آخر", "Another colour")} className="flex h-8 w-8 items-center justify-center rounded-full border border-dashed border-foreground/30 text-muted-foreground transition-colors hover:border-foreground hover:text-foreground" data-testid={`button-bulk-add-color-${idx}`}><Plus className="h-4 w-4" /></button>
                 </div>
                 {(() => {
@@ -1126,7 +949,7 @@ const ProductRow = memo(function ProductRow({
         mainImage={product.imageUrl}
         initialPhotos={product.extraImages || []}
         initialVideo={product.videoUrl}
-        onSave={(photos, video) => onUpdate(idx, { extraImages: photos, videoUrl: video })}
+        onSave={(photos, video) => onPhotos(product.imageUrl, { extraImages: photos, videoUrl: video })}
         usedImageUrls={usedImageUrls}
         usedVideoUrls={usedVideoUrls}
       />
@@ -1169,6 +992,8 @@ export function BulkUploadTab() {
   const [autoGroup, setAutoGroup] = useDraftState<boolean>(r2BulkDraft, "autoGroup");
   const [dimGrouped, setDimGrouped] = useDraftState<boolean>(r2BulkDraft, "dimGrouped");
   const [generatedProducts, setGeneratedProducts] = useDraftState<GeneratedProduct[]>(r2BulkDraft, "products");
+  /** What was filled in for each photo that has a product, by itself: when the groups change, nothing is asked of the AI again. */
+  const [, setAnswers] = useDraftState<Record<string, GeneratedProduct>>(r2BulkDraft, "answers");
   /** Only for building the AI kit download. */
   const [aiProgress, setAiProgress] = useState(0);
   const [aiCount, setAiCount] = useDraftState<{ done: number; total: number }>(r2BulkDraft, "aiCount");
@@ -1182,8 +1007,17 @@ export function BulkUploadTab() {
   const [globalCategory, setGlobalCategory] = useDraftState<string>(r2BulkDraft, "globalCategory");
   const [globalSubcategory, setGlobalSubcategory] = useDraftState<string>(r2BulkDraft, "globalSubcategory");
   const [confirmStartOver, setConfirmStartOver] = useState(false);
-  // The copy saved on the server (from another device, or after this browser lost its own) comes in.
-  useEffect(() => { void r2BulkDraft.sync(); }, []);
+  // The copy saved on the server (from another device, or after this browser lost its own) comes in, and what another
+  // device changes while this page is open.
+  useEffect(() => {
+    void r2BulkDraft.sync();
+    return r2BulkDraft.watch();
+  }, []);
+  // Nothing left to review (here, or emptied from another device): back to choosing photos.
+  const nothingLeft = step === 4 && !generatedProducts.length && !publishResults;
+  useEffect(() => {
+    if (nothingLeft) setStep(r2BulkDraft.get<any[]>("images").length ? 2 : 1);
+  }, [nothingLeft]);
   // Admin adjustments are kept separately per category for this import session.
   // If untouched, use exactly the same defaults as Add Product.
   const [categorySizeOverrides, setCategorySizeOverrides] = useDraftState<Record<string, SizeRow[]>>(r2BulkDraft, "sizeOverrides");
@@ -1259,7 +1093,10 @@ export function BulkUploadTab() {
     const n = parseInt(fetchCountInput) || 30;
     setFetchCount(n);
     setR2Images([]); setSelectedImages(new Set()); setNextCursor(null);
-    setImageGroups({}); setNextGroupId(1);
+    // (The groups of the photos that have a product stay with it.)
+    const made = photosWithCards(generatedProducts);
+    setImageGroups(prev => Object.fromEntries(Object.entries(prev).filter(([u]) => made.has(u))));
+    if (!Object.keys(imageGroups).some(u => made.has(u))) setNextGroupId(1);
     fetchImages(); setStep(2);
   };
   const toggleImage = (url: string) =>
@@ -1386,11 +1223,17 @@ export function BulkUploadTab() {
     setGroupPopoverUrl(url);
   };
 
-  // Manual groups (size ≥ 2) as index sets into the given url order.
-  const manualGroupsFor = (urls: string[]): number[][] => {
-    const byG = new Map<number, number[]>();
-    urls.forEach((u, i) => { const g = imageGroups[u]; if (g) { if (!byG.has(g)) byG.set(g, []); byG.get(g)!.push(i); } });
-    return Array.from(byG.values()).filter(g => g.length > 1);
+  /** The products, made of the photos as they are grouped now; `fresh`, the photos that have none yet, join them. */
+  const followGroups = (fresh: GeneratedProduct[]): boolean => {
+    const groups = r2BulkDraft.get<Record<string, number>>("groups");
+    const answers = { ...r2BulkDraft.get<Record<string, GeneratedProduct>>("answers"), ...Object.fromEntries(fresh.map(p => [p.imageUrl, p])) };
+    const before = r2BulkDraft.get<GeneratedProduct[]>("products");
+    if (fresh.length) setAnswers(prev => ({ ...prev, ...Object.fromEntries(fresh.map(p => [p.imageUrl, p])) }));
+    setGeneratedProducts(prev => {
+      const have = photosWithCards(prev);
+      return cardsByGroups(prev, fresh.filter(p => !have.has(p.imageUrl)), groups, answers);
+    });
+    return r2BulkDraft.get<GeneratedProduct[]>("products") !== before;
   };
 
   const makeBlank = (url: string): GeneratedProduct => ({
@@ -1440,36 +1283,29 @@ export function BulkUploadTab() {
     // Same order as the photos were chosen, so the groups (index sets) line up.
     const byUrl = new Map(run.raw.map(p => [p.imageUrl, p]));
     const items: GeneratedProduct[] = JSON.parse(JSON.stringify(doneUrls.map(u => byUrl.get(u)).filter(Boolean)));
-    const itemUrls = items.map(p => p.imageUrl);
-    const manualGroups = manualGroupsFor(itemUrls);
-    let grouped: GeneratedProduct[];
     if (run.autoGroup && items.length > 1) {
-      // Opt-in: also let the AI visually compare photos, then UNION its result
-      // with the admin's manual links so both are honored.
-      let visualGroups: number[][] = [];
+      // Opt-in: also let the AI visually compare photos. What it sees as one product joins the admin's own groups.
+      let seen: number[][] = [];
       try {
         const gRes = await fetch("/api/admin/ai-group", {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ imageUrls: itemUrls }),
+          body: JSON.stringify({ imageUrls: items.map(p => p.imageUrl) }),
         });
         if (gRes.ok) {
           const gData = await gRes.json();
-          if (Array.isArray(gData?.groups)) visualGroups = gData.groups;
+          if (Array.isArray(gData?.groups)) seen = gData.groups;
         }
-      } catch { /* manual groups still apply */ }
-      const guardedVisual = visualGroups.filter(g => Array.isArray(g) && g.length <= MAX_AI_GROUP);
-      grouped = applyGroups(items, combineIndexGroups(items.length, [manualGroups, guardedVisual]), /* trusted */ true);
-    } else {
-      // Default: trust ONLY the admin's manual links — never auto-merge.
-      grouped = applyGroups(items, manualGroups, /* trusted */ true);
+      } catch { /* the admin's groups still apply */ }
+      const sets = seen.filter(g => Array.isArray(g) && g.length <= MAX_AI_GROUP).map(g => g.map(i => items[i]?.imageUrl).filter(Boolean));
+      const from = r2BulkDraft.get<number>("nextGroupId"), { nextId } = withGroups(r2BulkDraft.get<Record<string, number>>("groups"), sets, from);
+      setImageGroups(prev => withGroups(prev, sets, from).groups);
+      setNextGroupId(nextId);
     }
-    const mergedCount = items.length - grouped.length;
-    const fresh = applyMultiColorFix(grouped);
     // Added to the products already here: AI work done before is never replaced.
-    setGeneratedProducts(prev => {
-      const have = photosWithCards(prev);
-      return [...prev, ...fresh.filter(p => !have.has(p.imageUrl))];
-    });
+    followGroups(items);
+    const photos = new Set(items.map(p => p.imageUrl));
+    const grouped = r2BulkDraft.get<GeneratedProduct[]>("products").filter(p => Array.from(photosWithCards([p])).some(u => photos.has(u)));
+    const mergedCount = items.length - grouped.length;
     setAiRun(null);
     setStep(4);
     if (mergedCount > 0) {
@@ -1487,7 +1323,8 @@ export function BulkUploadTab() {
       const urls = Array.from(selectedImages).filter(u => !have.has(u));
       if (!urls.length) {
         if (selectedImages.size) {
-          toast({
+          if (followGroups([])) toast({ title: tx("تم تعديل المنتجات حسب المجموعات", "The products now follow the groups") });
+          else toast({
             title: tx("هذه الصور لها منتجات جاهزة", "These photos already have products"),
             description: tx("لم يُرسل شيء للذكاء الاصطناعي من جديد. لإعادة صورة، احذف بطاقتها ثم اختر الصورة من جديد.", "Nothing was sent to the AI again. To redo a photo, remove its card, then choose the photo again."),
           });
@@ -1599,10 +1436,8 @@ export function BulkUploadTab() {
     // Photos that already have a card keep it; the others get empty cards, added to the rest.
     const have = photosWithCards(generatedProducts);
     const urls = Array.from(selectedImages).filter(u => !have.has(u));
-    const blanks = urls.map(makeBlank);
     // Honor manual links even when skipping AI, so same-product photos share one card.
-    const fresh = applyMultiColorFix(applyGroups(blanks, manualGroupsFor(urls), /* trusted */ true));
-    setGeneratedProducts(prev => [...prev, ...fresh]);
+    followGroups(urls.map(makeBlank));
     setStep(4);
   };
 
@@ -1755,10 +1590,9 @@ export function BulkUploadTab() {
   const handlePublish = async () => {
     // A product still without a category is published in the category chosen in the bar
     // (set in the first or the last step), never silently without one.
-    const ready = globalCategory && generatedProducts.some(p => !p.categoryId)
-      ? generatedProducts.map(p => (p.categoryId ? p : withCategory(p, globalCategory, globalSubcategory, true)))
-      : generatedProducts;
-    if (ready !== generatedProducts) setGeneratedProducts(ready);
+    const inCategory = (p: GeneratedProduct) => (p.categoryId ? p : withCategory(p, globalCategory, globalSubcategory, true));
+    const ready = globalCategory && generatedProducts.some(p => !p.categoryId) ? generatedProducts.map(inCategory) : generatedProducts;
+    if (ready !== generatedProducts) setGeneratedProducts(prev => prev.map(inCategory));
     const toPublish = ready.filter(isReady);
     if (!toPublish.length) {
       toast({ title: tx("لا يوجد ما يُنشر", "Nothing to publish"), description: tx("أدخل اسم كل منتج وسعره أولاً.", "Fill in a name and a price first."), variant: "destructive" }); return;
@@ -1867,8 +1701,9 @@ export function BulkUploadTab() {
       // Published cards leave the list, so the saved session can never publish them twice;
       // the ones that failed (or still need a name and price) stay to be fixed.
       const failedIndexes = new Set(result.errors.map((e: any) => Number(e?.index)));
-      const published = new Set(toPublish.filter((_, index) => !failedIndexes.has(index)).map(p => p.imageUrl));
+      const inShop = toPublish.filter((_, index) => !failedIndexes.has(index)), published = new Set(inShop.map(p => p.imageUrl));
       setGeneratedProducts(prev => prev.filter(p => !published.has(p.imageUrl)));
+      freePhotos(photosWithCards(inShop));
       toast({ title: tx(`تم نشر ${countOfProducts(result.created, true)}`, `${result.created} products published`), description: result.errors.length ? tx(`لم يُنشر ${countOfProducts(result.errors.length)}، وبقي في القائمة.`, `${result.errors.length} failed and stay in the list.`) : undefined });
     } catch (err: any) {
       toast({ title: tx("تعذّر النشر", "Publish failed"), description: err.message, variant: "destructive" });
@@ -1910,8 +1745,31 @@ export function BulkUploadTab() {
   };
 
   // The same functions from one drawing to the next, so typing in one row does not draw the others again.
-  const updateProduct = useCallback((idx: number, patch: Partial<GeneratedProduct>) =>
-    setGeneratedProducts(prev => prev.map((p,i) => i===idx ? {...p,...patch} : p)), [setGeneratedProducts]);
+  const updateProduct = useCallback((imageUrl: string, patch: Partial<GeneratedProduct>) =>
+    setGeneratedProducts(prev => prev.map(p => p.imageUrl === imageUrl ? { ...p, ...patch } : p)), [setGeneratedProducts]);
+  /** Photos taken off a product. Those that are on none any more are not chosen, in no group, and nothing is kept of them: chosen again, they start over. */
+  const freePhotos = useCallback((photos: Iterable<string>) => {
+    const have = photosWithCards(r2BulkDraft.get<GeneratedProduct[]>("products"));
+    const free = new Set(Array.from(photos).filter(u => !have.has(u)));
+    if (!free.size) return;
+    setSelectedImages(prev => new Set(Array.from(prev).filter(u => !free.has(u))));
+    setImageGroups(prev => without(prev, free));
+    setAnswers(prev => without(prev, free));
+  }, [setSelectedImages, setImageGroups, setAnswers]);
+  /** A colour goes with its photos. */
+  const removeColor = useCallback((imageUrl: string, color: number) => {
+    const product = r2BulkDraft.get<GeneratedProduct[]>("products").find(p => p.imageUrl === imageUrl);
+    if (!product) return;
+    const { card, gone } = withoutColor(product, color, r2BulkDraft.get<Record<string, GeneratedProduct>>("answers"));
+    if (card.imageUrl !== imageUrl) openAgain = card.imageUrl;
+    updateProduct(imageUrl, { imageUrl: card.imageUrl, variants: card.variants, extraImages: card.extraImages, description: card.description });
+    freePhotos(gone);
+  }, [updateProduct, freePhotos]);
+  const changePhotos = useCallback((imageUrl: string, media: Pick<GeneratedProduct, "extraImages" | "videoUrl">) => {
+    const had = r2BulkDraft.get<GeneratedProduct[]>("products").find(p => p.imageUrl === imageUrl)?.extraImages || [];
+    updateProduct(imageUrl, media);
+    freePhotos(had);
+  }, [updateProduct, freePhotos]);
 
   /* A product stays in the list until it is published or taken off it. What was taken off can be put back for a few seconds. */
   const [chosen, setChosen] = useState<Set<string>>(new Set());
@@ -1925,17 +1783,15 @@ export function BulkUploadTab() {
     const gone = new Set(imageUrls);
     const taken = r2BulkDraft.get<GeneratedProduct[]>("products").map((product, at) => ({ product, at })).filter(({ product }) => gone.has(product.imageUrl));
     if (!taken.length) return;
-    // Its photos are no longer chosen either: the next photos sent to the AI never bring it back.
+    // Its photos are no longer chosen or grouped either: chosen again, they never bring back the product that was made of them.
     const photos = photosWithCards(taken.map(t => t.product));
     const photosChosen = Array.from(r2BulkDraft.get<Set<string>>("selected")).filter(u => photos.has(u));
+    const theirs = <T,>(all: Record<string, T>) => Object.fromEntries(Object.entries(all).filter(([u]) => photos.has(u)));
+    const theirGroups = theirs(r2BulkDraft.get<Record<string, number>>("groups")), theirAnswers = theirs(r2BulkDraft.get<Record<string, GeneratedProduct>>("answers"));
     setGeneratedProducts(prev => prev.filter(p => !gone.has(p.imageUrl)));
-    setSelectedImages(prev => new Set(Array.from(prev).filter(u => !photos.has(u))));
+    freePhotos(photos);
     setChosen(prev => new Set(Array.from(prev).filter(u => !gone.has(u))));
-    if (!r2BulkDraft.get<GeneratedProduct[]>("products").length) {
-      // Nothing left to review: back to choosing photos.
-      setPublishResults(null);
-      setStep(r2BulkDraft.get<any[]>("images").length ? 2 : 1);
-    }
+    if (!r2BulkDraft.get<GeneratedProduct[]>("products").length) setPublishResults(null);
     const putBack = () => {
       setGeneratedProducts(prev => {
         const next = prev.slice(), have = new Set(prev.map(p => p.imageUrl));
@@ -1943,6 +1799,8 @@ export function BulkUploadTab() {
         return next;
       });
       setSelectedImages(prev => new Set([...Array.from(prev), ...photosChosen]));
+      setImageGroups(prev => ({ ...prev, ...theirGroups }));
+      setAnswers(prev => ({ ...prev, ...theirAnswers }));
       setStep(4);
     };
     toast({
@@ -1950,7 +1808,7 @@ export function BulkUploadTab() {
       action: <ToastAction altText={tx("تراجع", "Undo")} onClick={putBack} className="h-10 rounded-xl px-4 font-bold" data-testid="button-bulk-put-back">{tx("تراجع", "Undo")}</ToastAction>,
       duration: 10_000,
     });
-  }, [setGeneratedProducts, setSelectedImages, setPublishResults, setStep, toast]);
+  }, [setGeneratedProducts, setSelectedImages, setImageGroups, setAnswers, freePhotos, setPublishResults, setStep, toast]);
   const latestSizes = useRef(getSizesForCategory);
   latestSizes.current = getSizesForCategory;
   const sizesForCategory = useCallback((catId: string | number) => latestSizes.current(catId), []);
@@ -2011,13 +1869,14 @@ export function BulkUploadTab() {
       <div className="flex items-center gap-1">
         {STEPS.map((s, i) => {
           const isDone = step > s.id; const isActive = step === s.id;
+          const opens = isDone || (s.id === 4 && step < 3 && generatedProducts.length > 0);
           return (
             <div key={s.id} className="flex items-center flex-1 min-w-0">
-              <button onClick={() => isDone && setStep(s.id)}
+              <button onClick={() => { if (!opens) return; if (s.id === 4) followGroups([]); setStep(s.id); }}
                 className={cn("flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all shrink-0",
                   isActive && "bg-primary text-primary-foreground shadow",
-                  isDone && "text-primary hover:bg-primary/10 cursor-pointer",
-                  !isActive && !isDone && "text-muted-foreground")}>
+                  opens && "text-primary hover:bg-primary/10 cursor-pointer",
+                  !isActive && !opens && "text-muted-foreground")} data-testid={`button-bulk-step-${s.id}`}>
                 <div className={cn("w-5 h-5 rounded-full flex items-center justify-center shrink-0",
                   isActive && "bg-primary-foreground/20", isDone && "bg-primary/15")}>
                   {isDone ? <Check className="w-3 h-3" /> : <s.icon className="w-3 h-3" />}
@@ -2645,7 +2504,7 @@ export function BulkUploadTab() {
               <ProductRow key={product.imageUrl} product={product} idx={idx}
                 categories={categories as any[]} subcategories={subcategories as any[]}
                 chosen={chosen.has(product.imageUrl)} onChoose={chooseProduct}
-                onUpdate={updateProduct} onRemove={removeProducts} onPhoto={setPhotoShown}
+                onUpdate={updateProduct} onRemoveColor={removeColor} onPhotos={changePhotos} onRemove={removeProducts} onPhoto={setPhotoShown}
                 getSizesForCategory={sizesForCategory}
                 usedImageUrls={usedImageUrls} usedVideoUrls={usedVideoUrls} />
             ))}

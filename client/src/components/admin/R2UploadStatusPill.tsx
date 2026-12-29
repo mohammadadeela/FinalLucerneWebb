@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useLocation } from "wouter";
 import { CloudUpload, Loader2, PauseCircle } from "lucide-react";
 import { useLanguage } from "@/i18n";
+import { r2BulkDraft } from "@/lib/r2BulkDraft";
 import { startR2UploadQueue, useR2UploadJobs, useR2UploadPanelOpen } from "@/lib/r2UploadQueue";
 
 /**
@@ -17,6 +18,7 @@ export function R2UploadStatusPill() {
   const panelOpen = useR2UploadPanelOpen();
 
   useEffect(() => {
+    void r2BulkDraft.sync();
     startR2UploadQueue();
   }, []);
 
