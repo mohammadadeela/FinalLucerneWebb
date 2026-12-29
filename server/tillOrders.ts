@@ -5,7 +5,7 @@ import { TILL_ORDERS_PATH, type ArrivedOrder, type TillNews } from "@shared/till
 import { db } from "./db";
 import { orderPaper } from "./orderPaper";
 import { isStaffRole } from "./publicSettings";
-import { isTillRequest } from "./tillApp";
+import { isTillRequest, paperFor } from "./tillApp";
 
 /* Website orders at the till. Every few seconds the till asks here what is new: an order that has just come rings
    there, and its paper prints by itself.
@@ -111,7 +111,7 @@ export function registerTillOrdersRoute(app: Express) {
       const id = await nextToPrint(till, placeOf(req), printed, ready);
       if (!id && news.heard === heard) return res.status(204).end();
       const paper = id && (await orderPaper(id));
-      res.json({ ...news, slip: id && paper ? { id, paper } : null } satisfies TillNews);
+      res.json({ ...news, slip: id && paper ? { id, paper: paperFor(req, paper) } : null } satisfies TillNews);
     } catch (err) {
       console.error("[till orders] error:", err);
       res.status(500).json({ message: "till_orders_failed" });
