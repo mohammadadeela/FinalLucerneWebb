@@ -12,7 +12,10 @@ import { useState, useRef, useEffect, useMemo, useSyncExternalStore } from "reac
 import { getVideoPosterUrl, optimizeCloudinaryUrl } from "@/lib/utils";
 import { getOriginalProductPhoto } from "@/lib/productAiSource";
 import JsBarcode from "jsbarcode";
-import { labelsOf, printLabels } from "@/lib/barcodeLabels";
+import { labelsIn, labelsOf, printLabels } from "@/lib/barcodeLabels";
+import { labelCount } from "@/lib/counted";
+import { NewCodeButton } from "@/components/pos/BarcodeCamera";
+import { isMobileOS } from "@/lib/device";
 import { useLocation } from "wouter";
 import { AdminLayout } from "@/components/layout/AdminLayout";
 import { BulkUploadTab } from "@/components/admin/BulkUploadTab";
@@ -153,6 +156,13 @@ function BarcodeSvg({ value }: { value: string }) {
   return <svg ref={svgRef} className="w-full" />;
 }
 
+/** Where a barcode is scanned into a product. On a phone or a tablet a press opens its camera, like at the till; anywhere
+    else it waits for the scanner. */
+function ScanTarget({ ar, onCode, onWait, className, title, testId, children }: { ar: boolean; onCode: (code: string) => void; onWait: () => void; className: string; title?: string; testId?: string; children: React.ReactNode }) {
+  if (isMobileOS()) return <NewCodeButton ar={ar} onCode={onCode} className={`w-full ${className}`} testId={testId ?? "scan-target"}>{children}</NewCodeButton>;
+  return <div onClick={onWait} className={className} title={title} data-testid={testId}>{children}</div>;
+}
+
 // A single, self-contained action-row button: click it to instantly see the
 // product's barcode, and click the barcode itself to arm scan mode and
 // replace it — same click-then-scan logic as the barcode field in the full
@@ -241,8 +251,10 @@ function QuickBarcodeEditor({
         onClick={(e) => e.stopPropagation()}
         data-testid={`popover-quick-barcode-${product.id}`}
       >
-        <div
-          onClick={() => arm("__main__")}
+        <ScanTarget
+          ar={language === "ar"}
+          onCode={(code) => { if (code !== product.barcode) onSave(product.id, code); }}
+          onWait={() => arm("__main__")}
           className={`flex flex-col items-center justify-center gap-1.5 rounded-lg border-2 border-dashed px-3 py-3 cursor-pointer transition-all ${
             scanTarget === "__main__"
               ? "border-primary bg-primary/5 ring-2 ring-primary/20"
@@ -275,7 +287,7 @@ function QuickBarcodeEditor({
               </span>
             </div>
           )}
-        </div>
+        </ScanTarget>
 
         <Input
           ref={inputRef}
@@ -324,11 +336,12 @@ function QuickBarcodeEditor({
                           : "border-border/60 bg-muted/20"
                     }`}
                   >
-                    <button
-                      type="button"
-                      onClick={() => arm(c.name)}
-                      className="w-full flex items-center gap-2 px-2 py-1.5 text-start hover:brightness-95"
-                      data-testid={`button-color-barcode-${product.id}-${c.name}`}
+                    <ScanTarget
+                      ar={language === "ar"}
+                      onCode={(code) => { if (code !== c.barcode) onSaveColor(product.id, c.name, code); }}
+                      onWait={() => arm(c.name)}
+                      className="w-full flex items-center gap-2 px-2 py-1.5 text-start hover:brightness-95 cursor-pointer"
+                      testId={`button-color-barcode-${product.id}-${c.name}`}
                     >
                       <span
                         className="w-3.5 h-3.5 rounded-full border border-black/10 shrink-0"
@@ -342,7 +355,7 @@ function QuickBarcodeEditor({
                       ) : (
                         <Barcode className="w-3.5 h-3.5 text-muted-foreground/40 shrink-0" />
                       )}
-                    </button>
+                    </ScanTarget>
                     {armed ? (
                       <div className="flex items-center justify-center gap-1.5 px-2 pb-2 text-[11px] font-semibold text-primary">
                         {language === "ar" ? "جاهز — امسح الآن" : "Ready — scan now"}
@@ -1978,22 +1991,11 @@ export default function Products() {
     });
   }, [products, barcodeSearch, barcodeCategoryFilter, barcodeSubcategoryFilter]);
 
-  // Total physical barcode labels that will actually print for the current
-  // selection — a selected product with N distinct colors contributes N
-  // labels, not 1. Shared by the footer summary text and the Print button's
-  // own count so neither one silently falls back to a plain product count.
-  const totalBarcodeLabelsToPrint = useMemo(() => {
-    return (products ?? [])
-      .filter((p) => selectedBarcodeIds.has(p.id))
-      .reduce((sum, p) => {
-        const colorCount = new Set(
-          (((p as any).colorVariants || []) as { name: string }[])
-            .map((v) => v.name.trim())
-            .filter(Boolean),
-        ).size;
-        return sum + Math.max(1, colorCount);
-      }, 0);
-  }, [products, selectedBarcodeIds]);
+  // How many labels the chosen products take: said in the footer and on the print button.
+  const totalBarcodeLabelsToPrint = useMemo(
+    () => labelsIn((products ?? []).filter((p) => selectedBarcodeIds.has(p.id)).flatMap((p) => labelsOf(p))),
+    [products, selectedBarcodeIds],
+  );
 
   const clearAllFilters = () => {
     setCategoryFilter("");
@@ -8176,8 +8178,10 @@ export default function Products() {
                   {/* Barcode preview / scan target — click it, then scan a
                       new barcode (or type one + Enter) to replace instantly.
                       No extra steps: click → scan → done. */}
-                  <div
-                    onClick={() => {
+                  <ScanTarget
+                    ar={language === "ar"}
+                    onCode={(code) => setFormData((form: any) => ({ ...form, barcode: code }))}
+                    onWait={() => {
                       setFormData({ ...formData, barcode: "" });
                       setBarcodeScanMode(true);
                       requestAnimationFrame(() =>
@@ -8196,7 +8200,7 @@ export default function Products() {
                         ? "انقر ثم امسح الباركود الجديد ليتم استبداله فوراً"
                         : "Click, then scan a new barcode to replace it instantly"
                     }
-                    data-testid="barcode-scan-target"
+                    testId="barcode-scan-target"
                   >
                     {barcodeScanMode ? (
                       <div className="flex flex-col items-center gap-1.5 py-3">
@@ -8228,7 +8232,7 @@ export default function Products() {
                         </span>
                       </div>
                     )}
-                  </div>
+                  </ScanTarget>
 
                   <div className="flex gap-1.5">
                     <Input
@@ -8575,8 +8579,10 @@ export default function Products() {
                             field above, scoped to just this color. Some products
                             ship each color under its own physical barcode — this
                             captures it without leaving the variant card. */}
-                        <div
-                          onClick={() => {
+                        <ScanTarget
+                          ar={language === "ar"}
+                          onCode={(code) => updateVariant(vIdx, { barcode: code })}
+                          onWait={() => {
                             updateVariant(vIdx, { barcode: "" });
                             setVariantBarcodeScanIdx(vIdx);
                             requestAnimationFrame(() =>
@@ -8590,7 +8596,7 @@ export default function Products() {
                                 ? "border-border bg-white hover:border-primary/50"
                                 : "border-border/60 bg-muted/20 hover:border-primary/40"
                           }`}
-                          data-testid={`variant-barcode-scan-target-${vIdx}`}
+                          testId={`variant-barcode-scan-target-${vIdx}`}
                         >
                           {variantBarcodeScanIdx === vIdx ? (
                             <span className="flex items-center gap-1.5 text-xs font-semibold text-primary py-1">
@@ -8609,7 +8615,7 @@ export default function Products() {
                                 : "Click or scan to add this color's barcode"}
                             </span>
                           )}
-                        </div>
+                        </ScanTarget>
                         <Input
                           ref={(el) => {
                             variantBarcodeInputRefs.current[vIdx] = el;
@@ -10587,9 +10593,7 @@ export default function Products() {
                         {(() => {
                           const colorVariants = ((p as any).colorVariants || []) as { name: string; colorCode: string }[];
                           const thumb = (p as any).mainImage || "";
-                          const uniqueColorCount = new Set(
-                            colorVariants.map((v) => v.name.trim()).filter(Boolean),
-                          ).size;
+                          const labels = labelsIn(labelsOf(p));
                           return (
                             <div className="flex flex-col items-center gap-1 w-full mb-0.5">
                               {thumb && (
@@ -10623,14 +10627,12 @@ export default function Products() {
                                   <span className="absolute inset-0 rounded bg-black/0 group-hover:bg-black/10 transition-colors" />
                                 </button>
                               )}
-                              {uniqueColorCount > 1 && (
+                              {labels > 1 && (
                                 <span
                                   className="text-[8px] font-semibold text-primary/80 leading-none"
                                   data-testid={`label-count-${p.id}`}
                                 >
-                                  {language === "ar"
-                                    ? `${uniqueColorCount} ملصقات`
-                                    : `×${uniqueColorCount} labels`}
+                                  {labelCount(labels, language === "ar")}
                                 </span>
                               )}
                               {colorVariants.length > 1 && (

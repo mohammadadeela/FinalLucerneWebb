@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { CameraOff, Check, Flashlight, FlashlightOff, Loader2, ScanBarcode, X } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
@@ -8,7 +8,7 @@ import { barcodeReader, cameraInPage, readPhoto, readPicture } from "@/lib/barco
 
    `ScanButton` opens the camera. It looks for a barcode by itself, takes the first one the shop knows and
    closes. Where the page may not show a camera (no https) the phone's own camera takes a photo of the tag,
-   and the code is read from it. */
+   and the code is read from it. `NewCodeButton` is the same for a barcode the shop doesn't have yet. */
 
 /** What a code is good for: the thing to do once the camera has closed, false when nothing has that code,
     "wait" while the till can't tell yet. */
@@ -174,7 +174,10 @@ function BarcodeCamera({ ar, title, onCode, onPhoto, onClose }: CameraProps) {
   }, [state]);
 
   useEffect(() => {
-    closeButton.current?.focus({ preventScroll: true });
+    // A window under it (a product's) keeps the cursor to itself: it would put it back in its last field, and the phone's
+    // keyboard would come up over the picture.
+    if (document.querySelector("[data-window]")) (document.activeElement as HTMLElement | null)?.blur();
+    else closeButton.current?.focus({ preventScroll: true });
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") live.current.onClose();
     };
@@ -195,13 +198,13 @@ function BarcodeCamera({ ar, title, onCode, onPhoto, onClose }: CameraProps) {
   const problem = state === "refused"
     ? [t("الكاميرا غير مسموحة لهذا الموقع", "The camera isn't allowed for this site"), t("اسمح باستخدامها من إعدادات المتصفح، أو التقط صورة للباركود.", "Allow it in the browser's settings, or take a photo of the barcode.")]
     : state === "none"
-      ? [t("لا توجد كاميرا على هذا الجهاز", "This device has no camera"), t("التقط صورة للباركود، أو اكتب رقمه في خانة البحث.", "Take a photo of the barcode, or type it in the search box.")]
+      ? [t("لا توجد كاميرا على هذا الجهاز", "This device has no camera"), t("التقط صورة للباركود، أو اكتب رقمه.", "Take a photo of the barcode, or type its number.")]
       : state === "failed"
         ? [t("تعذّر فتح الكاميرا", "The camera didn't open"), t("أغلق أي تطبيق آخر يستخدمها ثم حاول، أو التقط صورة للباركود.", "Close any other app that is using it and try again, or take a photo of the barcode.")]
         : null;
 
   return createPortal(
-    <div role="dialog" aria-modal="true" aria-label={title} dir={ar ? "rtl" : "ltr"} className={`fixed inset-0 z-[90] overflow-hidden bg-[#111] text-white transition-opacity duration-150 ${leaving ? "pointer-events-none opacity-0" : ""}`} data-testid="barcode-camera" data-state={state}>
+    <div role="dialog" aria-modal="true" aria-label={title} dir={ar ? "rtl" : "ltr"} onMouseDown={(e) => e.preventDefault()} className={`fixed inset-0 z-[110] overflow-hidden bg-[#111] text-white transition-opacity duration-150 ${leaving ? "pointer-events-none opacity-0" : "pointer-events-auto"}`} data-testid="barcode-camera" data-state={state}>
       <video ref={video} playsInline muted autoPlay className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${state === "on" ? "opacity-100" : "opacity-0"}`} />
       <div className="absolute inset-0 flex flex-col pb-[calc(1rem+env(safe-area-inset-bottom))] pt-[calc(0.75rem+env(safe-area-inset-top))]">
         <div className="relative z-10 flex items-center gap-3 px-4">
@@ -254,7 +257,7 @@ function BarcodeCamera({ ar, title, onCode, onPhoto, onClose }: CameraProps) {
 }
 
 /** Opens the camera, or asks the phone for a photo where the page may not show one. */
-export function ScanButton({ ar, title, onCode, className, testId }: Pick<CameraProps, "ar" | "title" | "onCode"> & { className: string; testId: string }) {
+export function ScanButton({ ar, title, onCode, className, testId, children }: Pick<CameraProps, "ar" | "title" | "onCode"> & { className: string; testId: string; children?: ReactNode }) {
   const t = (arabic: string, english: string) => (ar ? arabic : english);
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
@@ -294,7 +297,7 @@ export function ScanButton({ ar, title, onCode, className, testId }: Pick<Camera
   return (
     <>
       <button type="button" onClick={press} disabled={reading} className={className} aria-label={t("امسح الباركود بالكاميرا", "Scan the barcode with the camera")} data-testid={testId}>
-        {reading ? <Loader2 className="h-6 w-6 shrink-0 animate-spin" /> : <ScanBarcode className="h-6 w-6 shrink-0" />}
+        {reading ? <Loader2 className="h-6 w-6 shrink-0 animate-spin" /> : children ?? <ScanBarcode className="h-6 w-6 shrink-0" />}
       </button>
       <input
         ref={photo}
@@ -313,5 +316,26 @@ export function ScanButton({ ar, title, onCode, className, testId }: Pick<Camera
       />
       {open && <BarcodeCamera ar={ar} title={title} onCode={onCode} onPhoto={() => photo.current?.click()} onClose={() => setOpen(false)} />}
     </>
+  );
+}
+
+/** For a product's own barcode, before the shop has it: there is nothing to check it against, so it is taken once two
+    pictures in a row read the same. */
+export function NewCodeButton({ ar, onCode, className, testId, children }: { ar: boolean; onCode: (code: string) => void; className: string; testId: string; children: ReactNode }) {
+  const last = useRef("");
+  return (
+    <ScanButton
+      ar={ar}
+      title={ar ? "جارٍ البحث عن الباركود" : "Looking for the barcode"}
+      onCode={(code) => {
+        const sure = last.current === code;
+        last.current = sure ? "" : code;
+        return sure ? () => onCode(code) : "wait";
+      }}
+      className={className}
+      testId={testId}
+    >
+      {children}
+    </ScanButton>
   );
 }

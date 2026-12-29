@@ -12,26 +12,45 @@ export type Label = {
   price?: string | null;
   /** The regular price of a piece on sale. */
   was?: string | null;
+  /** How many of it are printed. */
+  count: number;
 };
+
+type Sizes = Record<string, number> | null;
 
 type Labelled = {
   name: string;
   barcode?: string | null;
   price?: string | number | null;
   discountPrice?: string | number | null;
-  colorVariants?: { name?: string | null; barcode?: string | null }[] | null;
+  colorVariants?: { name?: string | null; barcode?: string | null; sizeInventory?: Sizes }[] | null;
+  sizeInventory?: Sizes;
+  stockQuantity?: number | null;
 };
-/** A label for every colour, so each piece leaves with its own: with the colour's barcode, or the product's when it has
-    none. A product of one colour has one label. */
+
+const piecesIn = (sizes?: Sizes) => Object.values(sizes ?? {}).reduce((sum, n) => sum + Math.max(0, Math.trunc(Number(n)) || 0), 0);
+
+/** The labels of a product, colour by colour: with the colour's barcode, or the product's when it has none, and one for every
+    piece of it in the shop, which is what its sizes add up to. A product that is sold out has one of each colour. */
 export function labelsOf(product: Labelled, { withPrice = true } = {}): Label[] {
   const main = product.barcode?.trim();
   if (!main) return [];
   const regular = Number(product.price) || 0, sale = Number(product.discountPrice) || 0;
   const money = withPrice && regular > 0 ? (sale > 0 ? { price: sale.toFixed(0), was: regular.toFixed(0) } : { price: regular.toFixed(0) }) : {};
-  const colours = Array.from(new Map((product.colorVariants ?? []).map((v) => [v.name?.trim() ?? "", v.barcode?.trim()] as const).filter(([name]) => name)));
+  const colours = new Map<string, { barcode?: string; count: number }>();
+  for (const { name, barcode, sizeInventory } of product.colorVariants ?? []) {
+    const color = name?.trim();
+    if (color) colours.set(color, { barcode: barcode?.trim(), count: (colours.get(color)?.count ?? 0) + piecesIn(sizeInventory) });
+  }
   const label = { name: product.name, barcode: main, ...money };
-  return colours.length > 1 ? colours.map(([color, own]) => ({ ...label, color, barcode: own || main })) : [label];
+  const labels = colours.size > 1
+    ? Array.from(colours, ([color, own]) => ({ ...label, color, barcode: own.barcode || main, count: own.count }))
+    : [{ ...label, count: piecesIn(product.sizeInventory) || Math.max(0, Number(product.stockQuantity) || 0) }];
+  return labels.some((l) => l.count) ? labels : labels.map((l) => ({ ...l, count: 1 }));
 }
+
+/** How many labels come out in all. */
+export const labelsIn = (labels: Label[]) => labels.reduce((sum, label) => sum + label.count, 0);
 
 const esc = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -120,7 +139,8 @@ ${drawn}
 }
 
 /** Opens them in a window of their own, with the print window over it. */
-export function printLabels(labels: Label[], shop: string): void {
+export function printLabels(kinds: Label[], shop: string): void {
+  const labels = kinds.flatMap((label) => Array<Label>(label.count).fill(label));
   if (!labels.length) return;
   const win = window.open("", "_blank", "width=900,height=700");
   if (!win) return;

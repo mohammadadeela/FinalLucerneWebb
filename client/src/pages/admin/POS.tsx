@@ -92,8 +92,9 @@ import type { Product, Category, ColorVariant, Subcategory } from "@shared/schem
 import { optimizeCloudinaryUrl, sortSizes } from "@/lib/utils";
 import { RECEIPT_INSTAGRAM_NAME, RECEIPT_INSTAGRAM_QR_SVG, RECEIPT_SITE_HOST, RECEIPT_SITE_QR_SVG } from "@/lib/receipt-qr";
 import { dayIsEmpty, daySummary, daySummaryPaper } from "@/lib/daySummary";
-import { labelsOf, printLabels, type Label } from "@/lib/barcodeLabels";
+import { labelsIn, labelsOf, printLabels, type Label } from "@/lib/barcodeLabels";
 import { printInApp } from "@/lib/printPage";
+import { LabelCount } from "@/components/pos/LabelCount";
 import { checkConnectionNow, ensureOnline, isNetworkError, isTimeoutError, timeoutSignal } from "@/lib/connection";
 import { applyPendingToProducts, enqueueSale, loadProductsSnapshot, newClientRef, numberLabel, rememberInvoices, saveProductsSnapshot, useOfflineQueue } from "@/lib/offline-pos";
 import ConnectionBanner from "@/components/ConnectionBanner";
@@ -3356,17 +3357,23 @@ export default function POS() {
   const barcodeLabelsFor = (product: Product) =>
     labelsOf({ ...product, barcode: product.barcode?.trim() || String(product.id) }).map((label, i) => ({ ...label, key: `c${i}` }));
 
-  // One label → print straight away. Several color labels → let the
-  // cashier choose which ones to print (all ticked to start with).
+  // One label → print straight away. More → the cashier chooses the colours, and how many of each.
   const printProductBarcode = (product: Product, e: React.MouseEvent) => {
     e.stopPropagation();
     const labels = barcodeLabelsFor(product);
-    if (labels.length > 1) {
-      setBarcodePick({ product, labels, picked: Object.fromEntries(labels.map((l) => [l.key, true])) });
+    if (labels.length > 1 || labelsIn(labels) > 1) {
+      setBarcodePick({ product, labels, picked: Object.fromEntries(labels.map((l) => [l.key, l.count > 0])) });
       return;
     }
     printLabels(labels, "LUCERNE BOUTIQUE");
   };
+  /** A colour that is chosen has one label at least. */
+  const pickLabels = (keys: string[], on: boolean) =>
+    setBarcodePick((pick) => pick && {
+      ...pick,
+      labels: pick.labels.map((l) => (on && !l.count && keys.includes(l.key) ? { ...l, count: 1 } : l)),
+      picked: { ...pick.picked, ...Object.fromEntries(keys.map((key) => [key, on])) },
+    });
 
   /* ── Print invoice ───────────────────────────────────────────────── */
   const triggerPrint = (order: CompletedOrder) => {
@@ -7591,6 +7598,7 @@ ${noteHtml}
           <div
             className="w-full max-w-sm rounded-2xl border border-border bg-background shadow-2xl"
             dir={ar ? "rtl" : "ltr"}
+            data-pad="start"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
@@ -7607,48 +7615,50 @@ ${noteHtml}
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="px-4 py-3">
-              {(() => {
-                const all = barcodePick.labels.every((l) => barcodePick.picked[l.key]);
-                return (
-                  <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm font-medium">
-                    <input
-                      type="checkbox"
-                      className="h-4 w-4"
-                      checked={all}
-                      onChange={(e) =>
-                        setBarcodePick({
-                          ...barcodePick,
-                          picked: Object.fromEntries(barcodePick.labels.map((l) => [l.key, e.target.checked])),
-                        })
-                      }
-                      data-testid="barcode-pick-all"
-                    />
-                    {ar ? "تحديد الكل" : "Select all"}
-                  </label>
-                );
-              })()}
-              <div className="mt-2 max-h-[45vh] space-y-1.5 overflow-y-auto">
+            <div className="space-y-2 px-4 py-3">
+              {barcodePick.labels.length > 1 && (
+                <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm font-medium">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4"
+                    checked={barcodePick.labels.every((l) => barcodePick.picked[l.key])}
+                    onChange={(e) => pickLabels(barcodePick.labels.map((l) => l.key), e.target.checked)}
+                    data-testid="barcode-pick-all"
+                  />
+                  {ar ? "تحديد الكل" : "Select all"}
+                </label>
+              )}
+              <div className="max-h-[45vh] space-y-1.5 overflow-y-auto">
                 {barcodePick.labels.map((l) => (
-                  <label
-                    key={l.key}
-                    className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-border px-3 py-2 text-sm"
-                  >
-                    <input
-                      type="checkbox"
-                      className="h-4 w-4"
-                      checked={!!barcodePick.picked[l.key]}
-                      onChange={(e) =>
+                  <div key={l.key} className="flex items-center gap-2.5 rounded-lg border border-border py-1.5 pe-1.5 ps-3 text-sm">
+                    <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
+                      {barcodePick.labels.length > 1 && (
+                        <input
+                          type="checkbox"
+                          className="h-4 w-4 shrink-0"
+                          checked={!!barcodePick.picked[l.key]}
+                          onChange={(e) => pickLabels([l.key], e.target.checked)}
+                          data-testid={`barcode-pick-${l.key}`}
+                        />
+                      )}
+                      <span className="min-w-0 flex-1">
+                        {l.color && <span className="block truncate">{l.color}</span>}
+                        <span className="block truncate text-[11px] text-muted-foreground"><bdi dir="ltr">{l.barcode}</bdi></span>
+                      </span>
+                    </label>
+                    <LabelCount
+                      count={l.count}
+                      onChange={(count) =>
                         setBarcodePick({
                           ...barcodePick,
-                          picked: { ...barcodePick.picked, [l.key]: e.target.checked },
+                          labels: barcodePick.labels.map((other) => (other.key === l.key ? { ...other, count } : other)),
+                          picked: { ...barcodePick.picked, [l.key]: count > 0 },
                         })
                       }
-                      data-testid={`barcode-pick-${l.key}`}
+                      ar={ar}
+                      testId={`barcode-count-${l.key}`}
                     />
-                    <span className="min-w-0 flex-1 truncate">{l.color}</span>
-                    <span className="shrink-0 text-[11px] text-muted-foreground" dir="ltr">{l.barcode}</span>
-                  </label>
+                  </div>
                 ))}
               </div>
             </div>
@@ -7662,7 +7672,7 @@ ${noteHtml}
               </button>
               <button
                 type="button"
-                disabled={!barcodePick.labels.some((l) => barcodePick.picked[l.key])}
+                disabled={!labelsIn(barcodePick.labels.filter((l) => barcodePick.picked[l.key]))}
                 onClick={() => {
                   const chosen = barcodePick.labels.filter((l) => barcodePick.picked[l.key]);
                   printLabels(chosen, "LUCERNE BOUTIQUE");
@@ -7673,8 +7683,8 @@ ${noteHtml}
               >
                 <Printer className="h-4 w-4" />
                 {ar
-                  ? `طباعة (${barcodePick.labels.filter((l) => barcodePick.picked[l.key]).length})`
-                  : `Print (${barcodePick.labels.filter((l) => barcodePick.picked[l.key]).length})`}
+                  ? `طباعة (${labelsIn(barcodePick.labels.filter((l) => barcodePick.picked[l.key]))})`
+                  : `Print (${labelsIn(barcodePick.labels.filter((l) => barcodePick.picked[l.key]))})`}
               </button>
             </div>
           </div>
