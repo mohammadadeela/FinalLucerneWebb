@@ -1345,6 +1345,8 @@ export default function Auth() {
                   <Label htmlFor="email">{t.auth.email}</Label>
                   <Input
                     id="email"
+                    name="username"
+                    autoComplete="username"
                     type="email"
                     value={loginEmail}
                     onChange={e => { setLoginEmail(e.target.value); setLoginError(null); }}
@@ -1368,6 +1370,8 @@ export default function Auth() {
                   <div className="relative">
                     <Input
                       id="password"
+                      name="password"
+                      autoComplete="current-password"
                       type={showLoginPassword ? "text" : "password"}
                       value={loginPassword}
                       onChange={e => { setLoginPassword(e.target.value); setLoginError(null); }}
@@ -1470,6 +1474,8 @@ export default function Auth() {
                   <Label htmlFor="signup-email">{t.auth.email}</Label>
                   <Input
                     id="signup-email"
+                    name="username"
+                    autoComplete="username"
                     type="email"
                     value={signupEmail}
                     onChange={e => setSignupEmail(e.target.value)}
@@ -1550,6 +1556,9 @@ export default function Auth() {
                 </Label>
                 <Input
                   id="signup-code"
+                  name="code"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
                   value={signupCode}
                   onChange={e => setSignupCode(normalizeArabicDigits(e.target.value).replace(/\D/g, "").slice(0, 6))}
                   className="h-12 rounded-2xl border-foreground/15 bg-white focus-visible:border-[#E8257D] focus-visible:ring-4 focus-visible:ring-[#E8257D]/10 focus-visible:ring-offset-0 text-center text-2xl tracking-[0.5em] font-mono"
@@ -1608,10 +1617,14 @@ export default function Auth() {
               <SignupStepIndicator current={3} />
 
               <form onSubmit={handleCompleteSignup} className="space-y-5">
+                {/* The browser saves the new password beside the account it is for. */}
+                <input type="text" name="username" autoComplete="username" value={signupEmail} readOnly hidden />
                 <div className="space-y-2">
                   <Label htmlFor="fullName">{t.auth.fullName}</Label>
                   <Input
                     id="fullName"
+                    name="name"
+                    autoComplete="name"
                     value={signupFullName}
                     onChange={e => setSignupFullName(e.target.value)}
                     className="h-12 rounded-2xl border-foreground/15 bg-white focus-visible:border-[#E8257D] focus-visible:ring-4 focus-visible:ring-[#E8257D]/10 focus-visible:ring-offset-0"
@@ -1624,6 +1637,8 @@ export default function Auth() {
                   <div className="relative">
                     <Input
                       id="signup-password"
+                      name="new-password"
+                      autoComplete="new-password"
                       type={showSignupPassword ? "text" : "password"}
                       value={signupPassword}
                       onChange={e => setSignupPassword(e.target.value)}
@@ -1668,6 +1683,8 @@ export default function Auth() {
                   <div className="relative">
                     <Input
                       id="signup-confirm-password"
+                      name="confirm-password"
+                      autoComplete="new-password"
                       type={showSignupConfirmPassword ? "text" : "password"}
                       value={signupConfirmPassword}
                       onChange={e => setSignupConfirmPassword(e.target.value)}
@@ -1712,6 +1729,8 @@ export default function Auth() {
                   <Label htmlFor="forgot-email">{t.auth.email}</Label>
                   <Input
                     id="forgot-email"
+                    name="email"
+                    autoComplete="email"
                     type="email"
                     value={forgotEmail}
                     onChange={e => { setForgotEmail(e.target.value); setForgotEmailNotFound(false); }}
@@ -1783,6 +1802,9 @@ export default function Auth() {
                 <Label htmlFor="reset-code">{t.auth.verificationCode}</Label>
                 <Input
                   id="reset-code"
+                  name="code"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
                   value={resetCode}
                   onChange={e => setResetCode(normalizeArabicDigits(e.target.value).replace(/\D/g, "").slice(0, 6))}
                   className="h-12 rounded-2xl border-foreground/15 bg-white focus-visible:border-[#E8257D] focus-visible:ring-4 focus-visible:ring-[#E8257D]/10 focus-visible:ring-offset-0 text-center text-2xl tracking-[0.5em] font-mono"
@@ -1837,11 +1859,15 @@ export default function Auth() {
                 <p className="text-muted-foreground text-sm">{t.auth.enterCodeAndPassword}</p>
               </div>
               <form onSubmit={handleResetPassword} className="space-y-5">
+                {/* The browser saves the new password beside the account it is for. */}
+                <input type="text" name="username" autoComplete="username" value={forgotEmail} readOnly hidden />
                 <div className="space-y-2">
                   <Label htmlFor="new-password">{t.auth.newPassword}</Label>
                   <div className="relative">
                     <Input
                       id="new-password"
+                      name="new-password"
+                      autoComplete="new-password"
                       type={showNewPassword ? "text" : "password"}
                       value={newPassword}
                       onChange={e => setNewPassword(e.target.value)}
@@ -1857,6 +1883,8 @@ export default function Auth() {
                   <div className="relative">
                     <Input
                       id="confirm-password"
+                      name="confirm-password"
+                      autoComplete="new-password"
                       type={showConfirmPassword ? "text" : "password"}
                       value={confirmPassword}
                       onChange={e => setConfirmPassword(e.target.value)}
@@ -1951,6 +1979,8 @@ export default function Auth() {
                     />
                     <input
                       type="tel"
+                      name="username"
+                      autoComplete="username"
                       inputMode="numeric"
                       value={phoneNumber}
                       onChange={(e) => {
@@ -1975,6 +2005,8 @@ export default function Auth() {
                   <div className="relative">
                     <Input
                       id="phone-login-password"
+                      name="password"
+                      autoComplete="current-password"
                       type={showPhoneLoginPwd ? "text" : "password"}
                       value={phoneLoginPassword}
                       onChange={(e) => { setPhoneLoginPassword(e.target.value); setPhoneLoginError(null); }}
@@ -2072,6 +2104,8 @@ export default function Auth() {
                     />
                     <input
                       type="tel"
+                      name="phone"
+                      autoComplete="tel"
                       inputMode="numeric"
                       value={phoneNumber}
                       onChange={e => {
@@ -2159,6 +2193,9 @@ export default function Auth() {
                 </Label>
                 <Input
                   id="phone-otp-input"
+                  name="code"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
                   value={phoneOtp}
                   onChange={e => setPhoneOtp(normalizeArabicDigits(e.target.value).replace(/\D/g, "").slice(0, 6))}
                   className="h-12 rounded-2xl border-foreground/15 bg-white focus-visible:border-[#E8257D] focus-visible:ring-4 focus-visible:ring-[#E8257D]/10 focus-visible:ring-offset-0 text-center text-2xl tracking-[0.5em] font-mono"
@@ -2227,6 +2264,8 @@ export default function Auth() {
                   <Label htmlFor="phone-fullname">{t.auth.fullName}</Label>
                   <Input
                     id="phone-fullname"
+                    name="name"
+                    autoComplete="name"
                     value={phoneName}
                     onChange={(e) => setPhoneName(e.target.value)}
                     className="h-12 rounded-2xl border-foreground/15 bg-white focus-visible:border-[#E8257D] focus-visible:ring-4 focus-visible:ring-[#E8257D]/10 focus-visible:ring-offset-0"
@@ -2286,6 +2325,8 @@ export default function Auth() {
                   <div className="relative">
                     <Input
                       id="phone-signup-pwd"
+                      name="new-password"
+                      autoComplete="new-password"
                       type={showPhoneSignupPwd ? "text" : "password"}
                       value={phoneSignupPassword}
                       onChange={(e) => setPhoneSignupPassword(e.target.value)}
@@ -2303,6 +2344,8 @@ export default function Auth() {
                   <Label htmlFor="phone-signup-pwd-confirm">{language === "ar" ? "تأكيد كلمة المرور" : "Confirm password"}</Label>
                   <Input
                     id="phone-signup-pwd-confirm"
+                    name="confirm-password"
+                    autoComplete="new-password"
                     type={showPhoneSignupPwd ? "text" : "password"}
                     value={phoneSignupConfirm}
                     onChange={(e) => setPhoneSignupConfirm(e.target.value)}
@@ -2356,6 +2399,8 @@ export default function Auth() {
                   <div className="relative">
                     <Input
                       id="phone-reset-pwd"
+                      name="new-password"
+                      autoComplete="new-password"
                       type={showPhoneResetPwd ? "text" : "password"}
                       value={phoneResetPassword}
                       onChange={(e) => setPhoneResetPassword(e.target.value)}
@@ -2373,6 +2418,8 @@ export default function Auth() {
                   <Label htmlFor="phone-reset-pwd-confirm">{language === "ar" ? "تأكيد كلمة المرور" : "Confirm password"}</Label>
                   <Input
                     id="phone-reset-pwd-confirm"
+                    name="confirm-password"
+                    autoComplete="new-password"
                     type={showPhoneResetPwd ? "text" : "password"}
                     value={phoneResetConfirm}
                     onChange={(e) => setPhoneResetConfirm(e.target.value)}

@@ -1160,7 +1160,7 @@ export default function Checkout() {
             <form id="checkout-form" onSubmit={handleSubmit} className="space-y-6">
               <div className="space-y-2">
                 <Label htmlFor="fullName" className="flex items-center gap-1">{t.checkout.fullName}<span className="text-red-500 text-base leading-none">*</span></Label>
-                <Input id="fullName" required value={formData.fullName} onChange={e => setFormData({...formData, fullName: e.target.value})} className="rounded-2xl border-border focus-visible:ring-primary" data-testid="input-checkout-name" />
+                <Input id="fullName" name="name" autoComplete="name" required value={formData.fullName} onChange={e => setFormData({...formData, fullName: e.target.value})} className="rounded-2xl border-border focus-visible:ring-primary" data-testid="input-checkout-name" />
               </div>
               <div className="space-y-2">
                 {whatsappNotificationsEnabled && !!user && (
@@ -1192,6 +1192,9 @@ export default function Checkout() {
                   <input
                     ref={phoneInputRef}
                     id="phone"
+                    type="tel"
+                    name="phone"
+                    autoComplete="tel"
                     required
                     inputMode="numeric"
                     value={formData.phone}
@@ -1261,6 +1264,9 @@ export default function Checkout() {
                   <input
                     ref={phone2InputRef}
                     id="phone2"
+                    type="tel"
+                    name="phone2"
+                    autoComplete="off"
                     inputMode="numeric"
                     value={formData.phone2}
                     onBlur={e => {
@@ -1305,6 +1311,7 @@ export default function Checkout() {
                 <Label htmlFor="guest-email">{language === "ar" ? "البريد الإلكتروني (اختياري)" : "Email (optional)"}</Label>
                 <Input
                   id="guest-email"
+                  name="email"
                   maxLength={160}
                   aria-invalid={!!guestEmail.trim() && !normalizeGuestEmail(guestEmail)}
                   aria-describedby="guest-email-help"
@@ -1331,16 +1338,16 @@ export default function Checkout() {
               {deliveryMethod === "delivery" && (<>
               <div className="space-y-2">
                 <Label htmlFor="city" className="flex items-center gap-1">{t.checkout.city}<span className="text-red-500 text-base leading-none">*</span></Label>
-                <Input id="city" required value={formData.city} onChange={e => setFormData({...formData, city: e.target.value})} className="rounded-2xl border-border focus-visible:ring-primary" data-testid="input-checkout-city" />
+                <Input id="city" name="city" autoComplete="address-level2" required value={formData.city} onChange={e => setFormData({...formData, city: e.target.value})} className="rounded-2xl border-border focus-visible:ring-primary" data-testid="input-checkout-city" />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="address" className="flex items-center gap-1">{t.checkout.address}<span className="text-red-500 text-base leading-none">*</span></Label>
-                <Input id="address" required value={formData.address} onChange={e => setFormData({...formData, address: e.target.value})} className="rounded-2xl border-border focus-visible:ring-primary" data-testid="input-checkout-address" />
+                <Input id="address" name="address" autoComplete="street-address" required value={formData.address} onChange={e => setFormData({...formData, address: e.target.value})} className="rounded-2xl border-border focus-visible:ring-primary" data-testid="input-checkout-address" />
               </div>
               </>)}
               <div className="space-y-2">
                 <Label htmlFor="notes">{t.checkout.notes}</Label>
-                <Textarea id="notes" value={formData.notes} onChange={e => setFormData({...formData, notes: e.target.value})} className="rounded-2xl border-border focus-visible:ring-primary resize-none" rows={4} data-testid="textarea-checkout-notes" />
+                <Textarea id="notes" name="notes" autoComplete="off" value={formData.notes} onChange={e => setFormData({...formData, notes: e.target.value})} className="rounded-2xl border-border focus-visible:ring-primary resize-none" rows={4} data-testid="textarea-checkout-notes" />
               </div>
 
               {/* Auto-save notice — always on, no toggle needed */}
