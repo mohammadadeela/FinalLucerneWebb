@@ -1,4 +1,5 @@
 import { TILL_ORDERS_PATH, type ArrivedOrder, type TillNews } from "@shared/tillOrders";
+import { printInApp } from "./printPage";
 
 /* The till's side of a website order: it asks the server what is new, says so (OrderBell.tsx rings), and prints the
    order's paper on the till's printer. The server decides which order is next, so each prints once. */
@@ -83,7 +84,7 @@ export function watchTillOrders(on: { arrived: (orders: ArrivedOrder[]) => void;
     const news = await ask(canPrint && paused);
     if (news?.arrived.length) on.arrived(news.arrived);
     if (!news?.slip) return canPrint && !paused ? 3_000 : EVERY_MS;
-    const result = await app.printReceipt(news.slip.paper).catch((error: unknown) => ({ ok: false, error }));
+    const result = await printInApp(app, news.slip.paper).catch((error: unknown) => ({ ok: false, error }));
     if (result?.ok === false) {
       retryAt = Date.now() + Math.min(LONGEST_RETRY_MS, 60_000 * 2 ** failures++);
       on.notPrinted(news.slip.id, result.error);

@@ -92,6 +92,8 @@ import type { Product, Category, ColorVariant, Subcategory } from "@shared/schem
 import { optimizeCloudinaryUrl, sortSizes } from "@/lib/utils";
 import { RECEIPT_INSTAGRAM_NAME, RECEIPT_INSTAGRAM_QR_SVG, RECEIPT_SITE_HOST, RECEIPT_SITE_QR_SVG } from "@/lib/receipt-qr";
 import { dayIsEmpty, daySummary, daySummaryPaper } from "@/lib/daySummary";
+import { labelsOf, printLabels, type Label } from "@/lib/barcodeLabels";
+import { printInApp } from "@/lib/printPage";
 import { checkConnectionNow, ensureOnline, isNetworkError, isTimeoutError, timeoutSignal } from "@/lib/connection";
 import { applyPendingToProducts, enqueueSale, loadProductsSnapshot, newClientRef, numberLabel, rememberInvoices, saveProductsSnapshot, useOfflineQueue } from "@/lib/offline-pos";
 import ConnectionBanner from "@/components/ConnectionBanner";
@@ -463,6 +465,8 @@ function escHtml(s: string | number | null | undefined): string {
     .replace(/>/g, "&gt;");
 }
 
+/** Four of the receipt printer's dots (half a millimetre): a bar that isn't a whole number of them comes out uneven. */
+const INVOICE_BAR = (0.5 * 96) / 25.4;
 // Renders a barcode straight to a detached SVG element via the JsBarcode
 // library already bundled with the app, then returns its markup as a
 // string. Because this runs synchronously in the cashier's own browser
@@ -3343,177 +3347,14 @@ export default function POS() {
   }, [cart.length]);
 
   /* ── Print barcode for a product ────────────────────────────────── */
-  // Labels are the same as the ones printed from the admin products page:
-  // 6cm × 4cm, product name, color, brand, barcode, price — same barcode
-  // settings and the same stylesheet, so a tag printed here is identical
-  // to one printed there. The barcode is rendered locally via
-  // renderBarcodeSvg (bundled JsBarcode, no CDN script), so everything is
-  // embedded in the popup from the start.
-  type BarcodeLabel = { key: string; colorName: string | null; barcode: string };
+  // The same labels as the products page's. (A product with no barcode is found by its number.)
   const [barcodePick, setBarcodePick] = useState<{
     product: Product;
-    labels: BarcodeLabel[];
+    labels: (Label & { key: string })[];
     picked: Record<string, boolean>;
   } | null>(null);
-
-  // One label per color for a multi-color product (a color's own barcode if
-  // it has one, otherwise the main barcode) — the same rule as the products
-  // page. Single-color / no-color products get exactly one label.
-  const barcodeLabelsFor = (product: Product): BarcodeLabel[] => {
-    const main = ((product as any).barcode as string | null)?.trim() || String(product.id);
-    const colors = (((product as any).colorVariants as ColorVariant[] | undefined) || [])
-      .map((v) => ({ name: (v.name || "").trim(), barcode: v.barcode?.trim() || null }))
-      .filter((v) => v.name);
-    const uniqueColors = Array.from(new Map(colors.map((c) => [c.name, c])).values());
-    if (uniqueColors.length > 1) {
-      return uniqueColors.map((c, i) => ({ key: `c${i}`, colorName: c.name, barcode: c.barcode || main }));
-    }
-    return [{ key: "main", colorName: null, barcode: main }];
-  };
-
-  const printBarcodeLabelsFor = (product: Product, labels: BarcodeLabel[]) => {
-    if (labels.length === 0) return;
-    const price = (product as any).price;
-    const discountPrice = (product as any).discountPrice;
-    const hasDiscount = discountPrice && Number(discountPrice) > 0 && price;
-    const displayPrice = hasDiscount
-      ? Number(discountPrice).toFixed(0)
-      : price ? Number(price).toFixed(0) : null;
-    const labelsHtml = labels
-      .map(({ colorName, barcode }, i) => {
-        const barcodeSvg = renderBarcodeSvg(barcode, { height: 28, width: 1.4, fontSize: 10, textMargin: 2 });
-        return `
-        <div class="label" id="wrap_${product.id}_${i}">
-          <div class="pname">${escHtml(product.name.slice(0, 34))}</div>
-          ${colorName ? `<div class="color">${escHtml(colorName.slice(0, 24))}</div>` : ""}
-          <div class="brand">LUCERNE BOUTIQUE</div>
-          <div class="bc-wrap">${barcodeSvg}</div>
-          ${displayPrice ? `
-          <div class="price-row">
-            ${hasDiscount ? `<span class="price-original">&#8362;${Number(price).toFixed(0)}</span>` : ""}
-            <span class="price-main">&#8362;${displayPrice}</span>
-          </div>` : ""}
-        </div>`;
-      })
-      .join("");
-    const w = window.open("", "_blank", "width=900,height=700");
-    if (!w) return;
-    w.document.write(`<!DOCTYPE html>
-<html>
-<head>
-<meta charset="UTF-8">
-<title>Barcodes</title>
-<style>
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body { background: #fff; color: #000; }
-  .grid { display: flex; flex-wrap: wrap; gap: 0; }
-
-  /* 6cm wide × 4cm tall — identical to the products page labels */
-  .label {
-    width: 6cm;
-    height: 4cm;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    padding: 2px 4px;
-    border: 0.5px dashed #ccc;
-    page-break-inside: avoid;
-    break-inside: avoid;
-    overflow: visible;
-  }
-  .pname {
-    width: 100%;
-    max-width: 100%;
-    font-size: 7.5pt;
-    line-height: 1.15;
-    font-family: "Segoe UI", Tahoma, Arial, sans-serif;
-    font-weight: 700;
-    color: #000;
-    max-height: 2.4em;
-    overflow: hidden;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    direction: rtl;
-    text-align: center;
-    margin-bottom: 1px;
-  }
-  .color {
-    font-size: 7pt;
-    font-family: "Segoe UI", Tahoma, Arial, sans-serif;
-    font-weight: 600;
-    color: #000;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-    margin-bottom: 1px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    max-width: 100%;
-  }
-  .brand {
-    font-size: 7.5pt;
-    font-family: Georgia, "Times New Roman", serif;
-    letter-spacing: 1.5px;
-    text-transform: uppercase;
-    color: #000;
-    font-weight: 700;
-    margin-bottom: 1px;
-    white-space: nowrap;
-    text-align: center;
-  }
-  .bc-wrap {
-    width: 100%;
-    display: flex;
-    justify-content: center;
-  }
-  .bc-wrap svg {
-    width: 90%;
-    max-width: 90%;
-    max-height: 1.5cm;
-  }
-  .price-row {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 5px;
-    margin-top: 1px;
-  }
-  .price-main {
-    font-size: 10.5pt;
-    font-family: "Segoe UI", Tahoma, Arial, sans-serif;
-    font-weight: 800;
-    color: #000;
-  }
-  .price-original {
-    font-size: 7pt;
-    font-family: "Segoe UI", Tahoma, Arial, sans-serif;
-    color: #000;
-    text-decoration: line-through;
-  }
-
-  @page { size: auto; margin: 5mm; }
-  @media print {
-    html, body { margin: 0; }
-    .grid { gap: 0; }
-    * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; color-adjust: exact !important; }
-    .pname, .brand, .color, .price-main, .price-original { color: #000 !important; }
-  }
-</style>
-</head>
-<body>
-<div class="grid">${labelsHtml}</div>
-</body>
-</html>`);
-    w.document.close();
-    // Give the popup a moment to lay out the embedded SVG/fonts before
-    // invoking the browser's print dialog.
-    setTimeout(() => {
-      w.focus();
-      w.print();
-    }, 250);
-  };
+  const barcodeLabelsFor = (product: Product) =>
+    labelsOf({ ...product, barcode: product.barcode?.trim() || String(product.id) }).map((label, i) => ({ ...label, key: `c${i}` }));
 
   // One label → print straight away. Several color labels → let the
   // cashier choose which ones to print (all ticked to start with).
@@ -3524,7 +3365,7 @@ export default function POS() {
       setBarcodePick({ product, labels, picked: Object.fromEntries(labels.map((l) => [l.key, true])) });
       return;
     }
-    printBarcodeLabelsFor(product, labels);
+    printLabels(labels, "LUCERNE BOUTIQUE");
   };
 
   /* ── Print invoice ───────────────────────────────────────────────── */
@@ -3637,7 +3478,7 @@ ${noteHtml}
   ${splitHtml}
   ${order.paymentMethod === "cash" && order.cashReceived > 0 ? `<div class="cash-row"><span>المبلغ المدفوع</span><span style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${order.cashReceived.toFixed(2)}</span></div><div class="change-row"><span class="label">الباقي للزبون</span><span class="amount" style="direction:ltr;unicode-bidi:isolate;display:inline-block;">₪${order.change.toFixed(2)}</span></div>` : ""}
 </div>
-<div class="inv-barcode">${renderBarcodeSvg(String(order.id), { height: 40, width: 1.8, fontSize: 12 })}</div>
+<div class="inv-barcode">${renderBarcodeSvg(String(order.id), { height: 40, width: INVOICE_BAR, fontSize: 12 })}</div>
 <div class="ftr"><div class="ftr-dots">· · · · · · · · · · · ·</div><div class="ftr-thanks">شكراً لتسوقكم</div><div class="ftr-brand">LUCERNE BOUTIQUE</div>${isExchangeInvoice ? `<div class="ftr-policy exchange-lock">أي منتج في فاتورة التبديل هذه لا يمكن تبديله مرة أخرى</div>` : `<div class="ftr-policy strong">يجب إحضار هذه الفاتورة لإتمام أي عملية تبديل</div><div class="ftr-policy">مدة التبديل: يومان (٤٨ ساعة) من تاريخ الشراء فقط</div>`}<div class="ftr-policy">القطع الرسمية لا تُبدَّل &nbsp;·&nbsp; الفساتين لا تُبدَّل &nbsp;·&nbsp; العبايات لا تُبدَّل &nbsp;·&nbsp; لا يوجد إرجاع لجميع القطع</div></div>
 <div class="ftr-qr"><div class="ftr-qr-title">امسح الرمز</div><div class="ftr-qr-row"><div class="ftr-qr-item"><div class="ftr-qr-code">${RECEIPT_SITE_QR_SVG}</div><div class="ftr-qr-name">موقعنا الإلكتروني</div><div class="ftr-qr-url">${RECEIPT_SITE_HOST}</div></div><div class="ftr-qr-item"><div class="ftr-qr-code">${RECEIPT_INSTAGRAM_QR_SVG}</div><div class="ftr-qr-name">انستغرام</div><div class="ftr-qr-url">${RECEIPT_INSTAGRAM_NAME}</div></div></div></div>
 </body></html>`;
@@ -3652,7 +3493,7 @@ ${noteHtml}
   const printPage = async (html: string, invoiceSaved = false): Promise<boolean> => {
     const electronPOS = (window as any).electronPOS;
     if (electronPOS?.printReceipt) {
-      const failed = await electronPOS.printReceipt(html).then((res: any) => (res && res.ok === false ? res.error : null), (err: any) => err || "failed");
+      const failed = await printInApp(electronPOS, html).then((res: any) => (res && res.ok === false ? res.error : null), (err: any) => err || "failed");
       if (failed) toast({ ...describePrintFailure(failed, ar, { invoiceSaved }), variant: "destructive" });
       return !failed;
     }
@@ -7805,7 +7646,7 @@ ${noteHtml}
                       }
                       data-testid={`barcode-pick-${l.key}`}
                     />
-                    <span className="min-w-0 flex-1 truncate">{l.colorName}</span>
+                    <span className="min-w-0 flex-1 truncate">{l.color}</span>
                     <span className="shrink-0 text-[11px] text-muted-foreground" dir="ltr">{l.barcode}</span>
                   </label>
                 ))}
@@ -7824,7 +7665,7 @@ ${noteHtml}
                 disabled={!barcodePick.labels.some((l) => barcodePick.picked[l.key])}
                 onClick={() => {
                   const chosen = barcodePick.labels.filter((l) => barcodePick.picked[l.key]);
-                  printBarcodeLabelsFor(barcodePick.product, chosen);
+                  printLabels(chosen, "LUCERNE BOUTIQUE");
                   setBarcodePick(null);
                 }}
                 className="flex h-10 flex-1 items-center justify-center gap-2 rounded-lg bg-foreground text-sm font-semibold text-background disabled:opacity-50"

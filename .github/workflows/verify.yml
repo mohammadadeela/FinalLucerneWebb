@@ -65,6 +65,8 @@ jobs:
         run: node_modules/.bin/tsx script/test-pricing.ts
       - name: The paper of a website order
         run: node_modules/.bin/tsx script/test-order-slip.ts
+      - name: The till's papers on every printer's sheets
+        run: node_modules/.bin/tsx script/test-sheets.ts
       - name: What a website order comes to (placed, changed, cancelled)
         run: node_modules/.bin/tsx script/test-order-money.ts
       - name: What comes back to the till (stock, invoice, reports)

@@ -12,6 +12,7 @@ import { useState, useRef, useEffect, useMemo, useSyncExternalStore } from "reac
 import { getVideoPosterUrl, optimizeCloudinaryUrl } from "@/lib/utils";
 import { getOriginalProductPhoto } from "@/lib/productAiSource";
 import JsBarcode from "jsbarcode";
+import { labelsOf, printLabels } from "@/lib/barcodeLabels";
 import { useLocation } from "wouter";
 import { AdminLayout } from "@/components/layout/AdminLayout";
 import { BulkUploadTab } from "@/components/admin/BulkUploadTab";
@@ -367,40 +368,6 @@ function QuickBarcodeEditor({
   );
 }
 
-// Renders a barcode to an SVG markup string using the JsBarcode copy
-// already bundled with the app (no CDN script tag in the print popup).
-// Rendering happens synchronously here, in the admin's own browser
-// context, before the popup is even opened — so the popup's HTML has
-// the finished barcode (and therefore the name/price around it) from
-// the very first paint, instead of racing an external script load
-// against window.print().
-function renderLabelBarcodeSvg(
-  value: string,
-  opts: { height?: number; width?: number; fontSize?: number } = {},
-): string {
-  try {
-    const svgEl = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    JsBarcode(svgEl, value, {
-      format: "CODE128",
-      width: opts.width ?? 1.6,
-      height: opts.height ?? 34,
-      displayValue: true,
-      fontSize: opts.fontSize ?? 11,
-      fontOptions: "bold",
-      textMargin: 2,
-      margin: 2,
-      background: "#ffffff",
-      lineColor: "#000000",
-    });
-    return svgEl.outerHTML;
-  } catch {
-    return `<div style="font-size:14px;font-weight:800;letter-spacing:2px;">${value
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")}</div>`;
-  }
-}
-
 // Suggests the next sizes an admin probably forgot to add, based on what's
 // already there. Two cases: letter sizes (S, M, L...) walk a standard
 // XS→4XL ladder and suggest whatever comes after the highest one entered;
@@ -459,199 +426,6 @@ function getSizeSuggestions(existingSizes: string[]): string[] {
   }
 
   return [];
-}
-
-function printBarcodeLabels(
-  products: {
-    id: number;
-    name: string;
-    barcode: string | null;
-    price?: string | number | null;
-    discountPrice?: string | number | null;
-    colorVariants?: { name: string; barcode?: string }[];
-  }[],
-  opts: { showPrice?: boolean } = {},
-) {
-  const showPrice = opts.showPrice !== false;
-  const win = window.open("", "_blank", "width=900,height=700");
-  if (!win) return;
-
-  const escLabelHtml = (s: string) =>
-    s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-
-  const labels = products
-    .filter((p) => p.barcode)
-    .flatMap((p) => {
-      const hasDiscount = p.discountPrice && Number(p.discountPrice) > 0 && p.price;
-      const displayPrice = hasDiscount
-        ? Number(p.discountPrice).toFixed(0)
-        : p.price ? Number(p.price).toFixed(0) : null;
-
-      // A product with multiple colors gets one label per color so every
-      // physical unit (in every color) leaves with its own barcode tag. If a
-      // color has its OWN scanned barcode, that label prints that color's
-      // barcode instead of the main one — otherwise it falls back to the
-      // main barcode, same as before. Single-color / no-color products keep
-      // exactly one label, unchanged.
-      const colors = (p.colorVariants || [])
-        .map((v) => ({ name: v.name.trim(), barcode: v.barcode?.trim() || null }))
-        .filter((v) => v.name);
-      const uniqueColors = Array.from(new Map(colors.map((c) => [c.name, c])).values());
-      const copies: { colorName: string | null; barcode: string }[] =
-        uniqueColors.length > 1
-          ? uniqueColors.map((c) => ({ colorName: c.name, barcode: c.barcode || (p.barcode as string) }))
-          : [{ colorName: null, barcode: p.barcode as string }];
-
-      return copies.map(({ colorName, barcode }, i) => {
-        const barcodeSvg = renderLabelBarcodeSvg(barcode, {
-          height: 28,
-          width: 1.4,
-          fontSize: 10,
-        });
-        return `
-        <div class="label" id="wrap_${p.id}_${i}">
-          <div class="pname">${escLabelHtml(p.name.slice(0, 34))}</div>
-          ${colorName ? `<div class="color">${escLabelHtml(colorName.slice(0, 24))}</div>` : ""}
-          <div class="brand">LUCERNE BOUTIQUE</div>
-          <div class="bc-wrap">${barcodeSvg}</div>
-          ${showPrice && displayPrice ? `
-          <div class="price-row">
-            ${hasDiscount ? `<span class="price-original">₪${Number(p.price).toFixed(0)}</span>` : ""}
-            <span class="price-main">₪${displayPrice}</span>
-          </div>` : ""}
-        </div>`;
-      }).join("");
-    })
-    .join("");
-
-  win.document.write(`<!DOCTYPE html>
-<html>
-<head>
-<meta charset="UTF-8">
-<title>Barcodes</title>
-<style>
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body { background: #fff; color: #000; }
-  .grid { display: flex; flex-wrap: wrap; gap: 0; }
-
-  /* 6cm wide × 4cm tall — landscape orientation matching the UI cards */
-  .label {
-    width: 6cm;
-    height: 4cm;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    padding: 2px 4px;
-    border: 0.5px dashed #ccc;
-    page-break-inside: avoid;
-    break-inside: avoid;
-    overflow: visible;
-  }
-
-  /* Product name — centered above the brand in print/PDF.
-     Safe font stack that covers Arabic glyphs (Tahoma/Segoe UI), and
-     text wraps onto a second line instead of being clipped, since a
-     clipped/empty name was one of the things going missing on print. */
-  .pname {
-    width: 100%;
-    max-width: 100%;
-    font-size: 7.5pt;
-    line-height: 1.15;
-    font-family: "Segoe UI", Tahoma, Arial, sans-serif;
-    font-weight: 700;
-    color: #000;
-    max-height: 2.4em;
-    overflow: hidden;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    direction: rtl;
-    text-align: center;
-    margin-bottom: 1px;
-  }
-
-  /* Color name — shown only on multi-color products, one label per color */
-  .color {
-    font-size: 7pt;
-    font-family: "Segoe UI", Tahoma, Arial, sans-serif;
-    font-weight: 600;
-    color: #000;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-    margin-bottom: 1px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    max-width: 100%;
-  }
-
-  /* Brand name — clean, centered under product name */
-  .brand {
-    font-size: 7.5pt;
-    font-family: Georgia, "Times New Roman", serif;
-    letter-spacing: 1.5px;
-    text-transform: uppercase;
-    color: #000;
-    font-weight: 700;
-    margin-bottom: 1px;
-    white-space: nowrap;
-    text-align: center;
-  }
-
-  /* Barcode fills most of the label width */
-  .bc-wrap {
-    width: 100%;
-    display: flex;
-    justify-content: center;
-  }
-  .bc-wrap svg {
-    width: 90%;
-    max-width: 90%;
-    max-height: 1.5cm;
-  }
-
-  /* Price row */
-  .price-row {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 5px;
-    margin-top: 1px;
-  }
-  .price-main {
-    font-size: 10.5pt;
-    font-family: "Segoe UI", Tahoma, Arial, sans-serif;
-    font-weight: 800;
-    color: #000;
-  }
-  .price-original {
-    font-size: 7pt;
-    font-family: "Segoe UI", Tahoma, Arial, sans-serif;
-    color: #000;
-    text-decoration: line-through;
-  }
-
-  @page { size: auto; margin: 5mm; }
-  @media print {
-    html, body { margin: 0; }
-    .grid { gap: 0; }
-    * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; color-adjust: exact !important; }
-    .pname, .brand, .color, .price-main, .price-original { color: #000 !important; }
-  }
-</style>
-</head>
-<body>
-<div class="grid">${labels}</div>
-</body>
-</html>`);
-  win.document.close();
-  // Content (including barcodes) is already fully embedded, so just give
-  // the popup a brief moment to finish layout/paint before printing.
-  setTimeout(() => {
-    win.focus();
-    win.print();
-  }, 250);
 }
 
 function generateBarcode(): string {
@@ -10971,23 +10745,9 @@ export default function Products() {
                 onClick={() => {
                   // Walk the grouped rows so labels come out in category →
                   // subcategory order.
-                  const toPrint: Parameters<typeof printBarcodeLabels>[0] = [];
                   const selected = (products ?? []).filter((p) => selectedBarcodeIds.has(p.id));
-                  for (const row of buildGroupedRows(selected)) {
-                    if (row.kind === "category" || row.kind === "subcategory") continue;
-                    const p = row.product;
-                    toPrint.push({
-                      id: p.id,
-                      name: p.name,
-                      barcode: (p as any).barcode ?? null,
-                      price: p.price ?? null,
-                      discountPrice: p.discountPrice ?? null,
-                      colorVariants: (
-                        ((p as any).colorVariants || []) as { name: string; barcode?: string }[]
-                      ).map((v) => ({ name: v.name, barcode: v.barcode })),
-                    });
-                  }
-                  printBarcodeLabels(toPrint, { showPrice: printBarcodePrice });
+                  const rows = buildGroupedRows(selected);
+                  printLabels(rows.flatMap((row) => ("product" in row ? labelsOf(row.product, { withPrice: printBarcodePrice }) : [])), "LUCERNE BOUTIQUE");
                 }}
                 data-testid="button-print-barcodes-confirm"
               >

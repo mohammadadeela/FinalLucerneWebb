@@ -1,6 +1,7 @@
 const { app, BrowserWindow, Menu, nativeImage, shell, dialog, ipcMain, screen, net } = require("electron");
 const path = require("path");
 const fs = require("fs");
+const { sheetsOf, pageLength } = require("./sheets");
 
 // ── Safety nets ─────────────────────────────────────────────────────────────
 // Without these, an unexpected error in the main process pops up Electron's
@@ -591,28 +592,33 @@ ipcMain.handle("check-connection", async () => {
 // click required — this is the piece a normal browser can never do, since
 // window.print() in a browser always shows the native dialog.
 // Tells the cashier something useful BEFORE trying to print, instead of a
-// cryptic driver error afterwards. Returns an error code, or null when fine.
-async function checkPrinterReady() {
-  if (!mainWindow || mainWindow.isDestroyed()) return null;
+// cryptic driver error afterwards: { error } — or { name }, the printer it goes to.
+async function tillPrinter() {
+  if (!mainWindow || mainWindow.isDestroyed()) return {};
   let printers;
   try {
     printers = await mainWindow.webContents.getPrintersAsync();
   } catch {
-    return null; // can't list printers — just attempt the print
+    return {}; // can't list printers — just attempt the print
   }
-  if (!printers || printers.length === 0) return "no-printer";
+  if (!printers || printers.length === 0) return { error: "no-printer" };
   if (config.printerName && !printers.some((p) => p.name === config.printerName)) {
-    return "printer-not-found";
+    return { error: "printer-not-found" };
   }
-  return null;
+  return { name: config.printerName || (printers.find((p) => p.isDefault) ?? printers[0]).name };
 }
+
+// The page is laid out at the width the printer really marks. paperWidthMm (Settings screen) should be
+// the exact measured printable width, not the nominal paper size: most thermal printers can't mark all
+// the way to the edge of the roll. 1 mm less covers only rounding.
+const pageWidthMm = () => Math.max(30, (config.paperWidthMm || 77) - 1);
 
 const PRINT_HANG_TIMEOUT_MS = 60000;
 
 ipcMain.handle("print-receipt", async (_e, html) => {
   if (typeof html !== "string" || !html.trim()) return { ok: false, error: "empty-receipt" };
-  const notReady = await checkPrinterReady();
-  if (notReady) return { ok: false, error: notReady };
+  const printer = await tillPrinter();
+  if (printer.error) return { ok: false, error: printer.error };
   return new Promise((resolveRaw) => {
     // Settle exactly once, and never hang forever: if the printer/spooler
     // stops answering, the cashier gets a clear failure instead of silence.
@@ -630,15 +636,7 @@ ipcMain.handle("print-receipt", async (_e, html) => {
     // than the narrow 80mm paper does), so the calculated page height ends
     // up too short and the bottom of the receipt — footer, policy text —
     // gets cut off. 1mm = 96/25.4 CSS px.
-    //
-    // paperWidthMm (Settings screen) should be the exact measured
-    // printable width, not the nominal paper size — most thermal printers
-    // can't mark all the way to the edge of the paper roll itself, so the
-    // printable area is narrower than the paper. A tiny 1mm safety margin
-    // covers only rounding, not printer guesswork, since the configured
-    // value is already the real usable width.
-    const PRINT_EDGE_SAFETY_MM = 1;
-    const paperWidthMm = Math.max(30, (config.paperWidthMm || 77) - PRINT_EDGE_SAFETY_MM);
+    const paperWidthMm = pageWidthMm();
     const paperWidthPx = Math.round((paperWidthMm / 25.4) * 96);
     const printWin = new BrowserWindow({
       width: paperWidthPx,
@@ -704,23 +702,21 @@ ipcMain.handle("print-receipt", async (_e, html) => {
           );
           if (Number.isFinite(measured) && measured > 50) contentHeightPx = measured;
         } catch {}
-        // 1 CSS px = 25400/96 microns. The printed receipt was still
-        // getting cut off at a fixed point even after matching the print
-        // width exactly, which points to the printer driver not fully
-        // honoring an exact custom page height — so on top of the normal
-        // unit conversion, pad generously: +15% and a fixed 25mm on top,
-        // cheap insurance since unused length just doesn't get printed on
-        // a continuous thermal roll.
-        const MICRONS_PER_PX = 25400 / 96;
-        const PAPER_WIDTH_MICRONS = Math.round(paperWidthMm * 1000);
-        const heightMicrons =
-          Math.ceil(contentHeightPx * MICRONS_PER_PX * 1.15) + 25000;
+        // The sheet this printer will really give it (sheets.js). On one that takes any length the page is
+        // what is on it and some more: what stays empty at its end is not fed out of a roll.
+        const contentMm = (contentHeightPx * 25.4) / 96;
+        const sheets = printer.name
+          ? await Promise.race([sheetsOf(printer.name, paperWidthMm), new Promise((r) => setTimeout(r, 5000, null))])
+          : null;
+        if (printWin.isDestroyed()) return;
+        // (On paper the letters are bolder than on the screen, so some lines take more room.)
+        const heightMm = pageLength(sheets, contentMm * 1.1 + 5, contentMm * 1.15 + 25);
         printWin.webContents.print(
           {
             silent: true,
             printBackground: true,
             deviceName: config.printerName || undefined,
-            pageSize: { width: PAPER_WIDTH_MICRONS, height: heightMicrons },
+            pageSize: { width: Math.round(paperWidthMm * 1000), height: Math.ceil(heightMm * 1000) },
             // Explicit zeroed custom margins instead of the "none" keyword
             // — more consistently honored across Electron/driver versions.
             margins: { marginType: "custom", top: 0, bottom: 0, left: 0, right: 0 },
@@ -769,6 +765,8 @@ app.whenReady().then(() => {
   // Safe to touch the `screen` module only from here on.
   screen.on("display-added", repositionCustomerWindow);
   screen.on("display-removed", repositionCustomerWindow);
+  // What sheets the till's printer has is asked now, so the first paper doesn't wait for it.
+  setTimeout(() => void tillPrinter().then(({ name }) => name && sheetsOf(name, pageWidthMm())), 4000);
 });
 
 app.on("before-quit", leave);

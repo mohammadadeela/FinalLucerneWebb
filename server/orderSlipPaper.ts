@@ -111,7 +111,7 @@ export function orderSlipPaper(order: SlipOrder): string {
   return `<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="UTF-8"><title>طلب ${order.id}</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
-body{font-family:'Segoe UI',Tahoma,Arial,sans-serif;max-width:80mm;margin:0 auto;padding:2px 6.5mm 8px;color:#000;background:#fff;font-size:12px;font-weight:700;line-height:1.35}
+body{font-family:'Segoe UI',Tahoma,Arial,sans-serif;max-width:80mm;margin:0 auto;padding:2px 7mm 8px;color:#000;background:#fff;font-size:12px;font-weight:700;line-height:1.35}
 .n{direction:ltr;unicode-bidi:isolate;display:inline-block;white-space:nowrap}
 .line{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
 .line>:last-child{flex-shrink:0}
