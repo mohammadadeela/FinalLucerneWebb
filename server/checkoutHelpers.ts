@@ -115,11 +115,12 @@ const PROOF_TTL_MS = 30 * 60 * 1000;
  *  Customers pick +970 or +972 and type their 9 digits, and the two get mixed up all the time:
  *  Palestinian mobiles (059…, 056…) work on +970; Israeli mobiles (050/052/053/054/055/058…) only on +972 —
  *  "+970 52…" is rejected by the SMS provider as "not a valid phone number" (seen in the logs).
- *  Accepted spellings: "+970591234567", "0591234567", "00972521234567", "+970 0591234567", "972-52-123-4567". */
+ *  Accepted spellings: "+970591234567", "0591234567", "00972521234567", "+970 0591234567", "972-52-123-4567", "59-123-4567". */
 export function canonicalPhone(raw: unknown): string | null {
   let d = typeof raw === "string" ? raw.replace(/\D/g, "") : "";
   if (d.startsWith("00")) d = d.slice(2);
   if (/^(970|972)0\d{9}$/.test(d)) d = d.slice(0, 3) + d.slice(4);   // "+970 0591…" (country code + the local 0)
+  if (/^5\d{8}$/.test(d)) d = `0${d}`;   // "59-123-4567", copied without its zero
   if (/^05\d{8}$/.test(d)) d = (/^05[69]/.test(d) ? "970" : "972") + d.slice(1);
   if (/^(970|972)5\d{8}$/.test(d)) {
     if (d.startsWith("970") && !/^9705[69]/.test(d)) d = "972" + d.slice(3);   // Israeli mobile typed with +970

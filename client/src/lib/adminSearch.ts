@@ -1,5 +1,5 @@
 import { normalizeText } from "@/lib/smartSearch";
-import { phoneMatchesSearch } from "@shared/phone";
+import { isPhoneWriting, phoneMatchesSearch, withoutUnseen } from "@shared/phone";
 
 /**
  * The admin's search boxes (invoices, orders, customers, products, codes, activity).
@@ -90,7 +90,7 @@ function wordScore(token: string, p: Prepared): number {
 }
 
 export function scoreRecord(query: string, fields: SearchFields): number {
-  const raw = String(query ?? "").trim();
+  const raw = withoutUnseen(query).trim();
   if (!raw) return 1;
   const hash = raw.startsWith("#");
   const plain = raw.replace(/^#+/, "").trim();
@@ -107,14 +107,14 @@ export function scoreRecord(query: string, fields: SearchFields): number {
       else if (!hash && idn.startsWith(n)) s = Math.max(s, 600 - Math.min(100, idn.length - n.length));
       else if (!hash && n.length >= 3 && idn.includes(n)) s = Math.max(s, 300);
     }
-    if (!hash && n.length >= 4 && /^[\s\d٠-٩+()\-.]+$/.test(plain) && p.phones.some((ph) => phoneMatchesSearch(plain, ph))) s = Math.max(s, 800);
+    if (!hash && n.length >= 4 && isPhoneWriting(plain) && p.phones.some((ph) => phoneMatchesSearch(plain, ph))) s = Math.max(s, 800);
     if (!hash && s === 0 && n.length >= 2 && p.digits.split(" ").some((d) => d === n)) s = 250;
     if (!hash && s === 0 && n.length >= 3 && p.digits.includes(n)) s = 150;
     return s;
   }
 
   // A phone typed with spaces or a +.
-  const phoneish = /^[\s\d٠-٩+()\-.]+$/.test(plain) && plain.replace(/\D/g, "").length >= 4;
+  const phoneish = isPhoneWriting(plain) && plain.replace(/\D/g, "").length >= 4;
   if (phoneish && p.phones.some((ph) => phoneMatchesSearch(plain, ph))) return 800;
 
   const tokens = normalizeText(plain).split(" ").filter(Boolean);
