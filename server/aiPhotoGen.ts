@@ -604,7 +604,7 @@ const SLOT_RULES: Record<PhotoSlot, { ratio: string; scenes: Scene[]; compositio
     ratio: "21:9",
     scenes: [shows(1, "one hero piece"), shows(2, "two pieces side by side"), shows(3, "a small group of three pieces"), shows(1, "a model wearing the piece, three-quarter length")],
     composition:
-      "Very wide horizontal picture. The website shows the middle 80% of its height on computers, and only the central 60% of its width on phones. Place the subject in the exact centre, whole, about 65% as tall as the picture and no wider than 50% of it, with empty set above and below it. To its left and right the same empty set simply continues to the edges.",
+      "Very wide horizontal picture. The website shows the middle 80% of its height on computers, and only the central 60% of its width on phones. Place the subject in the exact centre, whole, about 65% as tall as the picture and no wider than 50% of it, with empty set above and below it. Several pieces stand or hang close together, overlapping a little, so that the whole group keeps to this width. To its left and right the same empty set simply continues to the edges.",
   },
   promo: {
     ratio: "4:1",
