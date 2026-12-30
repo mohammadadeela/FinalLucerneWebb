@@ -22,15 +22,9 @@ export function AdminLayout({
   onMenuClose,
 }: {
   children: React.ReactNode;
-  /**
-   * When true, hides the sidebar and top bar entirely so the page (used by
-   * the POS screen) can take over the full browser viewport for a clean,
-   * professional in-store checkout look. The page itself is responsible for
-   * providing its own way to exit fullscreen (e.g. a small button), since
-   * AdminLayout renders none of its own chrome in this mode.
-   */
+  /** The till: it has the whole screen, without the menu beside it and the bar over it. */
   fullscreen?: boolean;
-  /** The till on a phone opens the admin's menu itself: it slides in over the till, which stays as it is behind it. */
+  /** Its own button opens the menu, which slides in over it: the till stays as it is behind it. */
   menuOpen?: boolean;
   onMenuClose?: () => void;
 }) {
@@ -220,7 +214,7 @@ export function AdminLayout({
       </aside>
 
       {/* Mobile drawer */}
-      {(mobileOpen || menuOpen) && drawer("lg:hidden")}
+      {mobileOpen && drawer("lg:hidden")}
 
       <main className="flex-1 flex flex-col min-w-0">
         {/* Top bar */}

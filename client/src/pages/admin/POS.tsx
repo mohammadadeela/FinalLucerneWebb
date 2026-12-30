@@ -63,8 +63,6 @@ import {
   ShieldAlert,
   Ban,
   Monitor,
-  Maximize2,
-  Minimize2,
   Trash2,
   Keyboard,
   ChevronDown,
@@ -2238,7 +2236,8 @@ export default function POS() {
   }, []);
 
   // Ready for the scanner when the till opens (it is drawn once the account is known), and again when a window over it closes.
-  const overTill = exchangeMode || returnMode || swapOpenRef.current || !!expandedOrder;
+  const [adminMenu, setAdminMenu] = useState(false);
+  const overTill = exchangeMode || returnMode || swapOpenRef.current || !!expandedOrder || adminMenu;
   const signedIn = !!currentUser;
   useEffect(() => {
     if (activeTab === "pos" && signedIn && !overTill) focusField(barcodeRef);
@@ -2564,9 +2563,44 @@ export default function POS() {
   const customerWindowRef = useRef<Window | null>(null);
   const [customerScreenBlocked, setCustomerScreenBlocked] = useState(false);
 
+  // Must run inside a real click — the browser requires a genuine user
+  // gesture before it will even ask permission to see connected monitors.
+  const moveCustomerDisplayToSecondScreen = useCallback(async () => {
+    try {
+      const getScreenDetails = (window as any).getScreenDetails;
+      if (typeof getScreenDetails !== "function") return; // Not Chrome/Edge
+      const details = await getScreenDetails.call(window);
+      const other = details.screens.find((s: any) => s !== details.currentScreen);
+      if (!other) return; // No second monitor connected
+
+      const { availLeft: left, availTop: top, availWidth: w, availHeight: h } = other;
+      if (customerWindowRef.current && !customerWindowRef.current.closed) {
+        try {
+          customerWindowRef.current.moveTo(left, top);
+          customerWindowRef.current.resizeTo(w, h);
+          customerWindowRef.current.focus();
+          return;
+        } catch {}
+      }
+      const win = window.open(
+        "/admin/pos-customer",
+        "lucerne-pos-customer-display",
+        `width=${w},height=${h},left=${left},top=${top},menubar=no,toolbar=no,location=no,status=no,scrollbars=no`,
+      );
+      if (win) {
+        customerWindowRef.current = win;
+        setCustomerScreenBlocked(false);
+      }
+    } catch {
+      /* Permission denied or API unavailable — leave the display where it is */
+    }
+  }, []);
+
   const openCustomerDisplay = useCallback(async () => {
     if (customerWindowRef.current && !customerWindowRef.current.closed) {
       customerWindowRef.current.focus();
+      // Open already: over to the second screen, when there is one.
+      void moveCustomerDisplayToSecondScreen();
       return customerWindowRef.current;
     }
 
@@ -2609,40 +2643,7 @@ export default function POS() {
       setCustomerScreenBlocked(true);
     }
     return win;
-  }, []);
-
-  // Must run inside a real click — the browser requires a genuine user
-  // gesture before it will even ask permission to see connected monitors.
-  const moveCustomerDisplayToSecondScreen = useCallback(async () => {
-    try {
-      const getScreenDetails = (window as any).getScreenDetails;
-      if (typeof getScreenDetails !== "function") return; // Not Chrome/Edge
-      const details = await getScreenDetails.call(window);
-      const other = details.screens.find((s: any) => s !== details.currentScreen);
-      if (!other) return; // No second monitor connected
-
-      const { availLeft: left, availTop: top, availWidth: w, availHeight: h } = other;
-      if (customerWindowRef.current && !customerWindowRef.current.closed) {
-        try {
-          customerWindowRef.current.moveTo(left, top);
-          customerWindowRef.current.resizeTo(w, h);
-          customerWindowRef.current.focus();
-          return;
-        } catch {}
-      }
-      const win = window.open(
-        "/admin/pos-customer",
-        "lucerne-pos-customer-display",
-        `width=${w},height=${h},left=${left},top=${top},menubar=no,toolbar=no,location=no,status=no,scrollbars=no`,
-      );
-      if (win) {
-        customerWindowRef.current = win;
-        setCustomerScreenBlocked(false);
-      }
-    } catch {
-      /* Permission denied or API unavailable — leave the display where it is */
-    }
-  }, []);
+  }, [moveCustomerDisplayToSecondScreen]);
 
   useEffect(() => {
     // Auto-open the customer display only inside the Electron POS app
@@ -2660,84 +2661,30 @@ export default function POS() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  /* ── Fullscreen / kiosk mode ──────────────────────────────────────────
-     POS is used to sell products in-store, so it opens straight into the
-     clean, professional checkout look by default (admin sidebar/top bar
-     hidden) — no need to click the toggle first. The admin can still
-     shrink it back down with the button whenever they want; that choice
-     is remembered across visits. */
-  const [posFullscreen, setPosFullscreen] = useState(() => {
-    // On a phone or a tablet the till always fills the screen; the admin's menu slides in over it.
-    if (mobileOS) return true;
-    try {
-      const stored = localStorage.getItem("pos_fullscreen");
-      return stored === null ? true : stored === "1";
-    } catch {
-      return true;
-    }
-  });
-
-  const [adminMenu, setAdminMenu] = useState(false);
-
-  const toggleFullscreen = useCallback(() => {
-    setPosFullscreen((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem("pos_fullscreen", next ? "1" : "0");
-      } catch {}
-      // Best-effort real browser fullscreen — silently ignored if the
-      // browser/embedding context blocks it (e.g. some iframes).
-      if (next) {
-        if (!mobileOS) document.documentElement.requestFullscreen?.().catch(() => {});
-        moveCustomerDisplayToSecondScreen();
-      } else if (document.fullscreenElement) {
-        document.exitFullscreen?.().catch(() => {});
-      }
-      return next;
-    });
-  }, [moveCustomerDisplayToSecondScreen]);
-
-  // Try to engage real browser fullscreen as soon as the page loads (when
-  // defaulting into kiosk mode). Browsers often block this without a user
-  // gesture, so if the immediate attempt is blocked we quietly retry on
-  // the cashier's very first click/keypress anywhere on the page.
+  /* ── The till always has the whole screen: nothing beside it and no bar over it. The menu slides in from the button in its
+     corner. On a computer the browser's own bars go too, with the first press (it allows that only then). ── */
   useEffect(() => {
     // On a phone the page already fills the screen; the browser's own full screen would only be in the way.
-    if (!posFullscreen || mobileOS) return;
-    const tryFullscreen = () => {
-      if (!document.fullscreenElement) {
-        document.documentElement.requestFullscreen?.().catch(() => {});
-      }
-    };
-    tryFullscreen();
-    document.addEventListener("click", tryFullscreen, { once: true });
-    document.addEventListener("keydown", tryFullscreen, { once: true });
+    if (mobileOS) return;
+    const stop = () => ["click", "keydown"].forEach((press) => document.removeEventListener(press, fill));
+    function fill(e?: Event) {
+      // Whoever opens the menu is on the way to another page.
+      if ((e?.target as Element | null)?.closest?.("[data-testid='button-pos-menu'], [data-testid='admin-menu']")) return;
+      if (e) stop();
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
+    }
+    fill();
+    ["click", "keydown"].forEach((press) => document.addEventListener(press, fill));
     return () => {
-      document.removeEventListener("click", tryFullscreen);
-      document.removeEventListener("keydown", tryFullscreen);
+      stop();
+      // The other pages are seen in the browser as usual.
+      if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // Keep the toggle in sync if the admin exits native fullscreen with Esc
-  // (or the browser UI) without using our button.
-  useEffect(() => {
-    const onFsChange = () => {
-      if (!document.fullscreenElement && posFullscreen && !mobileOS) {
-        setPosFullscreen(false);
-        try {
-          localStorage.setItem("pos_fullscreen", "0");
-        } catch {}
-      }
-    };
-    document.addEventListener("fullscreenchange", onFsChange);
-    return () => document.removeEventListener("fullscreenchange", onFsChange);
-  }, [posFullscreen]);
+  }, [mobileOS]);
 
   /* ── On-screen keyboard: appears the instant any real text field gets
      focus — no separate click to a keyboard icon first. Turning it off
-     (toolbar toggle) or navigating away from every field hides it again.
-     Does not touch fullscreen/kiosk sizing in any way. */
+     (toolbar toggle) or navigating away from every field hides it again. */
   const setOskEnabledPersist = useCallback((v: boolean) => {
     setOskEnabled(v);
     wantKeyboard(v);
@@ -4319,16 +4266,6 @@ ${noteHtml}
 
   /* The till's buttons, once: a row on both sides of the logo from tablets up, a sheet of tiles on phones. */
   const posTools: PosTool[] = [
-    {
-      key: "fullscreen",
-      label: mobileOS ? (ar ? "قائمة الإدارة" : "Admin menu") : posFullscreen ? (ar ? "تصغير" : "Minimize") : ar ? "ملء الشاشة" : "Fullscreen",
-      icon: mobileOS ? Menu : posFullscreen ? Minimize2 : Maximize2,
-      onClick: mobileOS ? () => setAdminMenu(true) : toggleFullscreen,
-      look: posFullscreen && !mobileOS ? "on" : "plain",
-      testId: "button-pos-fullscreen-toggle",
-      // The till app (pos-electron) reads this title: "تصغير" in it means the till is already large.
-      title: mobileOS ? undefined : posFullscreen ? "تصغير الشاشة · Exit fullscreen" : "فتح بملء الشاشة · Open fullscreen",
-    },
     ...(!isEmployee && !mobileOS
       ? [{
           key: "customer",
@@ -4383,6 +4320,9 @@ ${noteHtml}
       : []),
   ];
 
+  /** Those on the menu button's side of the logo: with it, as many as on the other side. */
+  const besideMenu = Math.ceil((posTools.length + 1) / 2) - 1;
+  const menuName = ar ? "القائمة" : "Menu";
   const posToolButton = (tool: PosTool) => (
     <button
       key={tool.key}
@@ -4398,9 +4338,9 @@ ${noteHtml}
   );
 
   return (
-    <AdminLayout fullscreen={posFullscreen} menuOpen={adminMenu} onMenuClose={() => setAdminMenu(false)}>
-      {/* Full screen: the header keeps its height and the sale takes all the rest, on any screen. */}
-      <div className={posFullscreen ? "flex h-full flex-col" : `flex flex-col ${activeTab === "pos" ? "short:-my-4 short:xl:-my-5" : ""}`}>
+    <AdminLayout fullscreen menuOpen={adminMenu} onMenuClose={() => setAdminMenu(false)}>
+      {/* The header keeps its height and the sale takes all the rest, on any screen. */}
+      <div className="flex h-full flex-col">
       {customerScreenBlocked && !isEmployee && (
         <div
           role="button"
@@ -4419,29 +4359,42 @@ ${noteHtml}
           </span>
         </div>
       )}
-      {/* ── Header: the shop's logo in the middle, the till's buttons on both sides of it.
-             With the admin's menu open the logo is in the middle of the bar above, so only the buttons are here. ── */}
+      {/* ── Header: the menu in the corner, the shop's logo in the middle and the till's buttons on both sides of it ── */}
       <h1 className="sr-only">{ar ? "نقطة البيع" : "Point of Sale"}</h1>
       <header
-        className={`mb-3 shrink-0 ${posFullscreen ? "grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2.5 border-b border-border pb-2.5 sm:gap-4 sm:pb-3 2xl:gap-6" : "flex items-center justify-center gap-2"}`}
+        className="mb-3 grid shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2.5 border-b border-border pb-2.5 sm:gap-4 sm:pb-3 2xl:gap-6"
         data-testid="pos-header"
       >
         {/* From tablets up: every button in sight, tall enough for a finger. On a phone: the exchange at hand, the rest one tap away */}
-        <div className={posFullscreen ? "flex min-w-0 flex-wrap items-center gap-2" : "contents"}>
-          {(posFullscreen ? posTools.slice(0, Math.ceil(posTools.length / 2)) : posTools).map(posToolButton)}
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5 md:gap-2">
+          <button
+            type="button"
+            onClick={() => setAdminMenu(true)}
+            aria-haspopup="dialog"
+            aria-expanded={adminMenu}
+            aria-label={menuName}
+            title={menuName}
+            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border transition-colors active:scale-[0.98] md:h-10 md:w-10 xl:h-11 xl:w-11 ${POS_TOOL_LOOK.plain}`}
+            data-testid="button-pos-menu"
+          >
+            <Menu className="h-5 w-5" />
+          </button>
+          {posTools.slice(0, besideMenu).map(posToolButton)}
           <button
             type="button"
             onClick={() => setExchangeMode(true)}
-            className={`flex h-11 items-center justify-center gap-1.5 rounded-xl border px-3 text-[13px] font-semibold md:hidden ${posFullscreen ? "" : "flex-1"} ${POS_TOOL_LOOK.blue}`}
+            aria-label={ar ? "تبديل" : "Exchange"}
+            className={`flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-xl border px-2.5 text-[13px] font-semibold max-[359px]:hidden md:hidden ${POS_TOOL_LOOK.blue}`}
             data-testid="button-exchange-mode-phone"
           >
-            <ArrowLeftRight className="h-4 w-4" />
-            {ar ? "تبديل" : "Exchange"}
+            <ArrowLeftRight className="h-4 w-4 shrink-0" />
+            {/* (On a phone there is room for its arrows only, beside the logo.) */}
+            <span className="max-[479px]:hidden">{ar ? "تبديل" : "Exchange"}</span>
           </button>
         </div>
-        {posFullscreen && <LucerneLockup className="text-[1.45rem] sm:text-[1.8rem] xl:text-[2rem] 2xl:text-[2.3rem]" />}
-        <div className={posFullscreen ? "flex min-w-0 flex-wrap items-center justify-end gap-2" : "contents"}>
-          {posFullscreen && posTools.slice(Math.ceil(posTools.length / 2)).map(posToolButton)}
+        <LucerneLockup className="text-[1.15rem] min-[400px]:text-[1.45rem] sm:text-[1.8rem] xl:text-[2rem] 2xl:text-[2.3rem]" />
+        <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+          {posTools.slice(besideMenu).map(posToolButton)}
           <button
             type="button"
             onClick={() => setToolsOpen(true)}
@@ -4948,7 +4901,7 @@ ${noteHtml}
       {/* ── POS TAB ────────────────────────────────────────────────── */}
       {activeTab === "pos" && (
         <>
-        <div className={`flex min-h-[calc(26rem-var(--held))] gap-3 md:min-h-[calc(30rem-var(--held))] xl:gap-4 ${posFullscreen ? "flex-1" : "h-[calc(100dvh-var(--admin-bar)-6.5rem-var(--held))] xl:h-[calc(100dvh-var(--admin-bar)-7.5rem-var(--held))] short:h-[calc(100dvh-var(--admin-bar)-4.5rem-var(--held))] short:md:min-h-[calc(26rem-var(--held))] short:xl:h-[calc(100dvh-var(--admin-bar)-5rem-var(--held))]"} ${heldInvoices.length > 0 ? "[--held:5.5rem] short:[--held:4.625rem]" : "[--held:0px]"}`}>
+        <div className={`flex min-h-[calc(26rem-var(--held))] flex-1 gap-3 md:min-h-[calc(30rem-var(--held))] xl:gap-4 ${heldInvoices.length > 0 ? "[--held:5.5rem] short:[--held:4.625rem]" : "[--held:0px]"}`}>
           {/* ── LEFT: Products ──────────────────────────────────────── */}
           <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
             {/* Search + Barcode */}
