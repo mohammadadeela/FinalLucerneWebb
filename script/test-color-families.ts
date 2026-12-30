@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {
-  COLOR_FAMILIES, colorFamiliesOf, colorGroupsOf, familiesInName, familyKeyFromHex, getColorFamily, isColorNamed, nameOfColorCode, productInColors, swatchesOf, translateColorName,
+  COLOR_FAMILIES, colorFamiliesOf, colorGroupsOf, familiesInName, familyKeyFromHex, getColorFamily, isColorNamed, nameOfColorCode, namesApart, productInColors, swatchesOf, translateColorName,
 } from "../client/src/lib/colorFamilies";
 
 /* The shop's colour filter: which circles a product is found under.
@@ -89,5 +89,10 @@ for (const [ar, en] of [["جملي", "Camel"], ["بني غامق", "Dark Brown"]
   ["لون غريب", "لون غريب"], ["", ""], ["Rose Gold", "Rose Gold"], ["Something", "Something"]]) assert.equal(translateColorName(ar, "en"), en, ar);
 assert.equal(translateColorName("أسود لميع", "ar"), "أسود لميع");
 for (const [name, family] of [["شمباني", "neutral"], ["قهوة", "brown"], ["جينز", "blue"], ["عنبي", "purple"], ["عنابي", "red"], ["تفاحي", "green"], ["سيلفر", "silver"], ["زهر", "pink"]]) assert.equal(getColorFamily(name)?.key, family, name);
+
+/* ── A product's colours: no two are saved under one name, or a sale could not tell which of them it was ── */
+assert.deepEqual(namesApart(["بيج", "بيج", "أبيض"]), ["بيج", "بيج 2", "أبيض"]);
+assert.deepEqual(namesApart(["أسود", "أوف وايت", " اسود ", "أسود 2", "Black", "black"]), ["أسود", "أوف وايت", "اسود 2", "أسود 2 2", "Black", "black 2"]);
+assert.deepEqual(namesApart(["", "", "بني"]), ["", "", "بني"]);
 
 console.log("colour families: all checks passed");

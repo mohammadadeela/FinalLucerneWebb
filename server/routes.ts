@@ -64,6 +64,7 @@ import { registerOrderPaperRoute } from "./orderPaper";
 import { registerWithdrawalRoutes } from "./withdrawals";
 import { registerCartSuggestionRoutes } from "./cartSuggestions";
 import { isStaffRole, settingsFor } from "./publicSettings";
+import { namesApart } from "../client/src/lib/colorFamilies";
 
 // Rate limiters for auth endpoints
 const loginLimiter = rateLimit({
@@ -463,7 +464,7 @@ function normalizeColorVariantsPayload(value: unknown): any[] {
   if (!Array.isArray(value)) {
     throw new ProductRequestError("colorVariants must be an array", [{ field: "colorVariants", message: "Expected array" }]);
   }
-  return value.map((variant: any, idx: number) => {
+  const colours = value.map((variant: any, idx: number) => {
     const media = normalizeMediaArray(variant?.media || [], `colorVariants[${idx}].media`);
     const images = normalizeStringArrayPayload(variant?.images || [], `colorVariants[${idx}].images`);
     const legacyMain = String(variant?.mainImage || "").trim();
@@ -495,6 +496,9 @@ function normalizeColorVariantsPayload(value: unknown): any[] {
       media: mergedMedia,
     };
   });
+  // A sale says which colour of the product it is by its name (see namesApart).
+  const names = namesApart(colours.map((colour) => colour.name));
+  return colours.map((colour, i) => ({ ...colour, name: names[i] }));
 }
 
 type CategoryOptions = {

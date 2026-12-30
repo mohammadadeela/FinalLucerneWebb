@@ -321,6 +321,18 @@ export function normalizeArabic(s: string): string {
     .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
     .trim();
 }
+/** The names that a product's colours are saved under: no two are the same. A sale finds its colour by the name, so under one
+    name for two a piece of the second would come off the first one's shelf. */
+export function namesApart(names: string[]): string[] {
+  const taken = new Set<string>(), read = (name: string) => normalizeArabic(name.toLowerCase()).replace(/\s+/g, " ");
+  return names.map((typed) => {
+    const own = typed.trim();
+    let name = own;
+    for (let n = 2; own && taken.has(read(name)); n++) name = `${own} ${n}`;
+    taken.add(read(name));
+    return name;
+  });
+}
 
 function normalizeKey(s: string): string {
   return normalizeArabic(s.toLowerCase().trim());
