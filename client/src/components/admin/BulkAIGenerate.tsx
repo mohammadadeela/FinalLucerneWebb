@@ -10,9 +10,9 @@ export interface BulkAIItem {
   prompt: string;
   slot?: string;
   aspect?: "square" | "portrait" | "landscape";
-  /** "row" = a category banner row (products on white, trimmed on the server). */
+  /** "row" = a category's banner: a row of its own products, standing on the banner's pink. */
   style?: "row";
-  /** The server shows the AI a few real products of this group, so the photo is the right type. */
+  /** Whose products the photo shows; any of the shop's without one. */
   subcategoryId?: number;
   categoryId?: number;
   /** Called with the server's answer ({ url, bg?, ar? }) once this item is generated. */

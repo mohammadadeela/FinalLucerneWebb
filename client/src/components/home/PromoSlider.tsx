@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "wouter";
-import { optimizeCloudinaryUrl } from "@/lib/utils";
+import { clipPoster, optimizeCloudinaryUrl } from "@/lib/utils";
 import { AutoplayVideo } from "@/components/ui/AutoplayVideo";
 
 export interface PromoSlide {
@@ -64,7 +64,7 @@ export function PromoSlider({ slides, isAr, eager }: { slides: PromoSlide[]; isA
               <AutoplayVideo
                 src={slide.video}
                 preload={n === i ? "auto" : "metadata"}
-                poster={slide.image || undefined}
+                poster={clipPoster(slide.video, slide.image)}
                 className="h-full w-full object-cover"
                 style={{ objectPosition: slide.videoPosition || "50% 50%" }}
               />

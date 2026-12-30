@@ -164,6 +164,7 @@ function ImageUploadField({
   onChangeImage,
   onChangePosition,
   promptContext,
+  whose,
   originalValue,
   onChangeOriginal,
   shape,
@@ -174,6 +175,7 @@ function ImageUploadField({
   onChangePosition: (pos: string) => void;
   /** Description used to build the AI-generation prompt, e.g. "Home page hero banner". */
   promptContext?: string;
+  whose?: Whose;
   /** URL of the untouched photo, kept so it can be cropped again later. */
   originalValue?: string;
   onChangeOriginal?: (url: string) => void;
@@ -264,7 +266,7 @@ function ImageUploadField({
         {value && <MediaButton icon={Crop} label={tx("قص", "Crop")} disabled={uploading} onClick={handleRecrop} data-testid="button-recrop-image" />}
         {value && <MediaButton icon={Move} label={tx("الموضع", "Position")} on={placing} onClick={() => setPlacing(!placing)} data-testid="button-toggle-cropper" />}
         {promptContext && (
-          <AIGenerateImageButton getPrompt={() => promptContext} onGenerated={replace} aspect="landscape" slot={shape.slot} className={AI_BUTTON} />
+          <AIGenerateImageButton getPrompt={() => promptContext} onGenerated={replace} aspect="landscape" slot={shape.slot} {...whose} className={AI_BUTTON} />
         )}
       </MediaSlot>
       <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleFile} />
@@ -286,12 +288,16 @@ function ImageUploadField({
   );
 }
 
+/** Whose products the AI photographs for a place: its category's or subcategory's, those on sale, or (without any) the whole shop's. */
+type Whose = { categoryId?: number; subcategoryId?: number; onSale?: boolean };
+
 function VideoUploadField({
   value,
   onChange,
   position,
   onChangePosition,
   aiSubject,
+  whose,
   shape,
 }: {
   value: string;
@@ -300,6 +306,7 @@ function VideoUploadField({
   onChangePosition?: (pos: string) => void;
   /** Enables "generate video": what the clip is about. */
   aiSubject?: string;
+  whose?: Whose;
   /** The slot's shapes, as for its photo; a plain clip without them. */
   shape?: SlotShape;
 }) {
@@ -312,8 +319,8 @@ function VideoUploadField({
       const start = await fetch("/api/admin/ai-generate-video", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        // Always a brand-new clip made from the description — never built from the current photo.
-        body: JSON.stringify({ prompt: aiSubject }),
+        // Always a brand-new clip, with one of the place's own products — never built from the current photo.
+        body: JSON.stringify({ prompt: aiSubject, ...whose }),
       });
       const started = await start.json().catch(() => ({}));
       if (!start.ok || !started.jobId) {
@@ -404,6 +411,9 @@ function SectionCard({
   const [open, setOpen] = useState(false);
   const prefix = section.id;
   const shape = prefix === "home" ? SLOT_SHAPES.homeHero : SLOT_SHAPES.pageHero;
+  const { data: categories } = useQuery<any[]>({ queryKey: ["/api/categories"] });
+  // The home page's banner shows a dress.
+  const whose: Whose = prefix === "sales" ? { onSale: true } : { categoryId: (categories || []).find((c: any) => c.slug === (prefix === "home" ? "dresses" : prefix))?.id };
 
   return (
     <div className="border border-border rounded-xl overflow-hidden shadow-sm" data-testid={`section-${section.id}`}>
@@ -437,7 +447,8 @@ function SectionCard({
               shape={shape}
               originalValue={values[`${prefix}_hero_image_original`] ?? ""}
               onChangeOriginal={(url) => onChange(`${prefix}_hero_image_original`, url)}
-              promptContext={prefix === "home" ? "the new season collection: an elegant outfit with a handbag and heels" : prefix === "sales" ? "sale: a handbag, a pair of heels and a folded knit, with small satin ribbons" : `women's ${section.labelEn.replace(/ Page$/i, "").toLowerCase()}`}
+              promptContext={prefix === "home" ? "women's dresses from the new season collection" : prefix === "sales" ? "women's fashion on sale" : `women's ${section.labelEn.replace(/ Page$/i, "").toLowerCase()}`}
+              whose={whose}
             />
           </div>
 
@@ -453,7 +464,8 @@ function SectionCard({
               position={values[`${prefix}_hero_video_position`] ?? ""}
               onChangePosition={(pos) => onChange(`${prefix}_hero_video_position`, pos)}
               shape={shape}
-              aiSubject={prefix === "home" ? "the new season collection" : prefix === "sales" ? "sale pieces" : `women's ${section.labelEn.replace(/ Page$/i, "").toLowerCase()}`}
+              aiSubject={prefix === "home" ? "women's dresses from the new season collection" : prefix === "sales" ? "women's fashion on sale" : `women's ${section.labelEn.replace(/ Page$/i, "").toLowerCase()}`}
+              whose={whose}
             />
           </div>
 
@@ -693,8 +705,8 @@ function CategoryCirclesCard({
   );
 }
 
-function SimpleImageUpload({ value, onChange, label, promptContext, shape, name }: {
-  value: string; onChange: (url: string) => void; label?: string; promptContext?: string; shape: SlotShape;
+function SimpleImageUpload({ value, onChange, label, promptContext, whose, shape, name }: {
+  value: string; onChange: (url: string) => void; label?: string; promptContext?: string; whose?: Whose; shape: SlotShape;
   /** The name printed beside the photo, for the preview. */
   name?: string;
 }) {
@@ -739,7 +751,7 @@ function SimpleImageUpload({ value, onChange, label, promptContext, shape, name 
       >
         <MediaButton icon={Upload} label={value ? tx("تغيير الصورة", "Change image") : tx("رفع صورة", "Upload an image")} busy={uploading} onClick={choose} data-testid="button-upload-image" />
         {promptContext && (
-          <AIGenerateImageButton getPrompt={() => promptContext} onGenerated={onChange} aspect="square" slot={shape.slot} className={AI_BUTTON} />
+          <AIGenerateImageButton getPrompt={() => promptContext} onGenerated={onChange} aspect="square" slot={shape.slot} {...whose} className={AI_BUTTON} />
         )}
       </MediaSlot>
       <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleFile} />
@@ -926,6 +938,8 @@ function EditorialGridCard({ values, onChange }: { values: Record<string, string
   const { data: allSubcategories } = useQuery<any[]>({ queryKey: ["/api/subcategories"] });
   const categories = allCategories || [];
   const subcategories = allSubcategories || [];
+  // The photo and the clip in the middle show a dress.
+  const dresses = categories.find((c: any) => c.slug === "dresses");
 
   return (
     <div className="border border-border rounded-xl overflow-hidden shadow-sm" data-testid="section-editorial">
@@ -953,8 +967,9 @@ function EditorialGridCard({ values, onChange }: { values: Record<string, string
               {
                 key: "editorial-center",
                 label: tx("الصورة المركزية", "Centre image"),
-                prompt: "the new collection: a satin dress with a coat, a handbag and heels",
+                prompt: "women's dresses from the new collection",
                 slot: "editorialCenter",
+                categoryId: dresses?.id,
                 apply: (d) => onChange("editorial_center_image", d.url),
               },
               ...[1, 2, 3, 4].map((n) => {
@@ -966,6 +981,8 @@ function EditorialGridCard({ values, onChange }: { values: Record<string, string
                   label: tx(`الخانة ${n}${name ? ` — ${sub?.nameAr || cat?.nameAr || name}` : ""}`, `Tile ${n}${name ? ` — ${name}` : ""}`),
                   prompt: name ? `women's ${name}` : "an elegant women's fashion piece",
                   slot: "editorialTile",
+                  categoryId: cat?.id,
+                  subcategoryId: sub?.id,
                   apply: (d: { url: string }) => onChange(`editorial_tile_${n}_image`, d.url),
                 };
               }),
@@ -1010,14 +1027,16 @@ function EditorialGridCard({ values, onChange }: { values: Record<string, string
               shape={SLOT_SHAPES.editorialCenter}
               originalValue={values["editorial_center_image_original"] ?? ""}
               onChangeOriginal={(url) => onChange("editorial_center_image_original", url)}
-              promptContext="the new collection: a satin dress with a coat, a handbag and heels"
+              promptContext="women's dresses from the new collection"
+              whose={{ categoryId: dresses?.id }}
             />
             <div className="mt-4">
               <p className="mb-2 text-xs font-medium text-muted-foreground">{tx("الفيديو (يظهر بدلاً من الصورة)", "Video (shows instead of the image)")}</p>
               <VideoUploadField
                 value={values["editorial_center_video"] ?? ""}
                 onChange={(url) => onChange("editorial_center_video", url)}
-                aiSubject="an elegant long dress from the new collection, with the model walking"
+                aiSubject="an elegant dress from the new collection, with the model walking"
+                whose={{ categoryId: dresses?.id }}
                 shape={SLOT_SHAPES.editorialCenter}
               />
             </div>
@@ -1102,10 +1121,9 @@ function EditorialGridCard({ values, onChange }: { values: Record<string, string
                         const selectedCat = categories.find((c: any) => String(c.id) === selectedCatId);
                         const selectedSub = subcategories.find((s: any) => String(s.id) === selectedSubId);
                         const label = selectedSub?.nameEn || selectedSub?.name || selectedCat?.nameEn || selectedCat?.name;
-                        return label
-                          ? `Square homepage collage tile photo representing "${label}" for a women's fashion boutique`
-                          : "";
+                        return label ? `women's ${label}` : "";
                       })()}
+                      whose={{ categoryId: Number(selectedCatId) || undefined, subcategoryId: Number(selectedSubId) || undefined }}
                     />
                     {/* Video override */}
                     <div className="pt-1">
@@ -1119,6 +1137,7 @@ function EditorialGridCard({ values, onChange }: { values: Record<string, string
                           const sub = subcategories.find((x: any) => String(x.id) === selectedSubId);
                           return `women's ${sub?.name || cat?.name || "fashion"}`;
                         })()}
+                        whose={{ categoryId: Number(selectedCatId) || undefined, subcategoryId: Number(selectedSubId) || undefined }}
                       />
                     </div>
                   </div>
@@ -1171,6 +1190,8 @@ function HomePillsCard({ values, onChange }: { values: Record<string, string>; o
                 label: tx(`الزر ${n} — ${sub?.nameAr || sub?.name || cat.nameAr || cat.name}`, `Button ${n} — ${sub?.name || sub?.nameAr || cat.name || cat.nameAr}`),
                 prompt: `women's ${sub?.name || sub?.nameAr || cat.name || cat.nameAr}`,
                 slot: "pill",
+                categoryId: cat.id,
+                subcategoryId: sub?.id,
                 apply: (d: { url: string }) => onChange(`home_pill_${n}_image`, d.url),
               }];
             })}
@@ -1228,6 +1249,7 @@ function HomePillsCard({ values, onChange }: { values: Record<string, string>; o
                   shape={SLOT_SHAPES.pill}
                   name={tx(sub?.nameAr || sub?.name || cat?.nameAr || cat?.name, name)}
                   promptContext={name ? `women's ${name}` : ""}
+                  whose={{ categoryId: cat?.id, subcategoryId: sub?.id }}
                 />
               </div>
             );
@@ -1346,30 +1368,17 @@ async function trimRowPhoto(file: File): Promise<{ file: File; bg: string; ar: n
   return { file: new File([blob], file.name.replace(/\.[^.]+$/, "") + "-row.png", { type: "image/png" }), bg: hex, ar: w / h };
 }
 
-/** What goes in each category's ready-made row, picked from the category's names. */
-function rowProductsFor(c: { name?: string; nameAr?: string; slug?: string }): string {
-  const t = `${c.name || ""} ${c.slug || ""} ${c.nameAr || ""}`.toLowerCase();
-  if (/shoe|heel|boot|sneaker|sandal|حذ|شوز|كعب|جزم/.test(t))
-    return "5 women's shoes: nude stiletto heel, white leather sneaker, burgundy block-heel pump, beige ballerina flat with a bow, tan ankle boot with a gold buckle.";
-  if (/abaya|عباي|عباء/.test(t))
-    return "8 abayas on slim gold hangers: beige embroidered, black with gold trim, burgundy, dusty mauve, brown, olive, navy, camel.";
-  if (/belt|قشط|قشاط|حزام|أحزمة/.test(t))
-    return "6 women's leather belts with gold buckles, each neatly coiled: black, burgundy, tan, navy, brown, cream.";
-  if (/dress|فستان|فساتين/.test(t))
-    return "8 dresses on slim gold hangers: black midi, beige satin slip, burgundy long evening, soft pink short, camel long-sleeved maxi, black polka-dot, olive wrap dress, navy shirt dress.";
-  if (/bag|حقيب|شنط|حقائب/.test(t))
-    return "6 women's handbags: camel structured tote, black top-handle bag, burgundy shoulder bag, cream crossbody, soft pink clutch, beige bucket bag.";
-  if (/cloth|ملابس/.test(t))
-    return "6 women's clothing pieces on slim gold hangers: cream blazer, beige wide trousers, white blouse, olive pleated skirt, light blue shirt, black blazer.";
-  return `6 different women's fashion products from the category "${c.name || c.nameAr || ""}", each a different style and colour.`;
-}
+/** What a category's row is of. (It shows the category's own products; this says how such products are shown.) */
+const rowProductsFor = (c: { name?: string; nameAr?: string }) => `women's ${c.name || c.nameAr || "fashion"}`;
 
-function RowPhotoUpload({ value, bg, ar, onChange, products, builtIn }: {
+function RowPhotoUpload({ value, bg, ar, onChange, products, categoryId, builtIn }: {
   value: string;
   bg: string;
   ar: number;
   onChange: (url: string, bg: string, ar: number) => void;
   products: string;
+  /** The row shows this category's own products. */
+  categoryId: number;
   /** The ready-made row the site shows for this category until a photo is set. */
   builtIn?: { src: string; bg: string; ar: number } | null;
 }) {
@@ -1383,7 +1392,7 @@ function RowPhotoUpload({ value, bg, ar, onChange, products, builtIn }: {
       const res = await fetch("/api/admin/ai-generate-image", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: products, style: "row" }),
+        body: JSON.stringify({ prompt: products, style: "row", categoryId }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -1424,6 +1433,8 @@ function RowPhotoUpload({ value, bg, ar, onChange, products, builtIn }: {
   // Same treatment as the storefront: the shared pink banner, with the photo's own background colour washed out to white
   // and blended in.
   const strip = (row: { src: string; bg: string }) => {
+    // Made by the AI: it has no background of its own and stands on the banner's pink.
+    if (row.bg === "clear") return <div className="relative h-full w-full bg-blush" data-testid="row-previews"><img src={row.src} alt="" className="absolute inset-0 m-auto max-h-[90%] max-w-[96%]" /></div>;
     const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec((row.bg || "").trim());
     const rgb = m ? [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)] : null;
     const wash =
@@ -1499,6 +1510,7 @@ function CategoryStripBannersCard({ values, onChange }: { values: Record<string,
               label: tx(c.nameAr || c.name, c.name || c.nameAr),
               prompt: rowProductsFor(c),
               style: "row" as const,
+              categoryId: c.id,
               apply: (d: { url: string; bg?: string; ar?: number }) => {
                 onChange(`home_cat_banner_${c.id}_row`, d.url);
                 onChange(`home_cat_banner_${c.id}_row_bg`, d.bg || "");
@@ -1514,6 +1526,7 @@ function CategoryStripBannersCard({ values, onChange }: { values: Record<string,
                 bg={values[`home_cat_banner_${c.id}_row_bg`] ?? ""}
                 ar={parseFloat(values[`home_cat_banner_${c.id}_row_ar`] ?? "") || 0}
                 products={rowProductsFor(c)}
+                categoryId={c.id}
                 builtIn={/shoe|heel|boot|sneaker|sandal|حذ|شوز|كعب|جزم/.test(`${c.name || ""} ${c.slug || ""} ${c.nameAr || ""}`.toLowerCase()) ? { src: "/banners/shoes-row.webp", bg: "#F7D5E6", ar: 5.8 } : null}
                 onChange={(url, bg, ar) => {
                   onChange(`home_cat_banner_${c.id}_row`, url);
@@ -1562,6 +1575,7 @@ function MenuPhotosCard({ values, onChange }: { values: Record<string, string>; 
               label: tx(c.nameAr || c.name, c.name || c.nameAr),
               prompt: `women's ${c.name || c.nameAr || ""}`,
               slot: "menu",
+              categoryId: c.id,
               aspect: "square" as const,
               apply: (d: { url: string }) => onChange(`menu_photo_${c.id}`, d.url),
             }))}
@@ -1575,6 +1589,7 @@ function MenuPhotosCard({ values, onChange }: { values: Record<string, string>; 
                   onChange={(url) => onChange(`menu_photo_${c.id}`, url)}
                   shape={SLOT_SHAPES.menu}
                   promptContext={`women's ${c.name || c.nameAr || ""}`}
+                  whose={{ categoryId: c.id }}
                 />
               </div>
             ))}
@@ -1624,6 +1639,8 @@ function PromoSliderCard({ values, onChange }: { values: Record<string, string>;
                 label: tx(`الشريحة ${n}${name ? ` — ${sub?.nameAr || cat?.nameAr || name}` : ""}`, `Slide ${n}${name ? ` — ${name}` : ""}`),
                 prompt: name ? `women's ${name}` : "women's fashion: dresses, shoes and bags",
                 slot: "promo",
+                categoryId: cat?.id,
+                subcategoryId: sub?.id,
                 apply: (d: { url: string }) => onChange(`promo_slide_${n}_image`, d.url),
               };
             })}
@@ -1680,6 +1697,7 @@ function PromoSliderCard({ values, onChange }: { values: Record<string, string>;
                   const name = sub?.name || sub?.nameAr || cat?.name || cat?.nameAr || values[`promo_slide_${n}_title_en`] || "";
                   return name ? `women's ${name}` : "women's fashion: dresses, shoes and bags";
                 })()}
+                whose={{ categoryId: Number(catId) || undefined, subcategoryId: Number(values[`promo_slide_${n}_subcategory_id`]) || undefined }}
               />
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <input

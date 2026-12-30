@@ -9,6 +9,9 @@
 // configured media provider (Cloudflare R2 in production).
 
 const GEMINI_IMAGE_MODEL = process.env.GEMINI_IMAGE_MODEL || "gemini-2.5-flash-image";
+/** The banners, circles and tiles of the shop. This model draws in the banner's own shape (up to
+ *  4 times wider than tall) and keeps to the product photos it is shown much more closely. */
+const GEMINI_BANNER_MODEL = process.env.GEMINI_BANNER_MODEL || "gemini-3.1-flash-image";
 
 export type PhotoShotType = "model" | "product";
 
@@ -265,8 +268,10 @@ export async function generateImageFromPrompt(
   aspect: "square" | "portrait" | "landscape" = "landscape",
   /** When given, this exact prompt is sent instead of the editorial one built below. */
   fullPrompt?: string,
-  /** Photos of the shop's own products of this kind, shown to the model so it draws the right type. */
-  references: { data: string; mimeType: string }[] = [],
+  /** Photos the picture is made of: the shop's own products. */
+  references: InlinePhoto[] = [],
+  /** The shape of the picture (width:height), e.g. "21:9". */
+  ratio: string = aspect === "square" ? "1:1" : aspect === "portrait" ? "3:4" : "16:9",
 ): Promise<GeneratedPhoto> {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
@@ -298,33 +303,38 @@ Style requirements:
 
 Generate only the image.`;
 
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_IMAGE_MODEL}:generateContent`;
+  let model = GEMINI_BANNER_MODEL;
+  // The older model has no shape wider than 21:9.
+  const shape = () => (model === GEMINI_BANNER_MODEL ? ratio : /^(4|8):1$/.test(ratio) ? "21:9" : ratio);
 
-  const body = {
+  const body = () => ({
     contents: [{
       parts: [
-        { text: (fullPrompt || prompt) + (references.length ? REFERENCE_RULES(references.length) : "") },
+        { text: fullPrompt || prompt },
         ...references.map((ref) => ({ inlineData: { mimeType: ref.mimeType, data: ref.data } })),
       ],
     }],
     generationConfig: {
       responseModalities: ["TEXT", "IMAGE"],
+      // A new starting point every time, so asking again gives another picture.
+      seed: Math.floor(Math.random() * 2_000_000_000),
+      imageConfig: { aspectRatio: shape() },
     },
-  };
+  });
 
-  const MAX_ATTEMPTS = 3;
+  const MAX_ATTEMPTS = 4;
   const MAX_DELAY = 8000;
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     let res: Response;
     try {
-      res = await fetch(endpoint, {
+      res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           "x-goog-api-key": apiKey,
         },
-        body: JSON.stringify(body),
+        body: JSON.stringify(body()),
       });
     } catch (networkErr: any) {
       if (attempt < MAX_ATTEMPTS) {
@@ -336,6 +346,13 @@ Generate only the image.`;
 
     if (!res.ok) {
       const text = await res.text().catch(() => "");
+      // The key has no access to the newer model: draw with the older one instead.
+      if ((res.status === 404 || res.status === 403) && model !== GEMINI_IMAGE_MODEL) {
+        console.warn(`[ai-image] ${model} is not available (${res.status}), using ${GEMINI_IMAGE_MODEL}`);
+        model = GEMINI_IMAGE_MODEL;
+        continue;
+      }
+      await stopWithoutCredit(res.status, text);
       const isRateLimit = res.status === 429 || /quota|rate limit/i.test(text);
       if (isRateLimit && attempt < MAX_ATTEMPTS) {
         const retryMatch = text.match(/retryDelay"?\s*[:=]\s*"?(\d+(?:\.\d+)?)s/i);
@@ -379,16 +396,41 @@ interface GeneratedPhoto {
   mimeType: string;
 }
 
-/** Added to a prompt when photos of the shop's own products of this group are attached. */
+/** An account with no money left: nothing more is sent, and the page is told so. */
+async function stopWithoutCredit(status: number, answer: string) {
+  const { isBillingProblem, noCreditError } = await import("./aiStudio");
+  if (isBillingProblem(status, answer)) throw noCreditError();
+}
+
+type InlinePhoto = { data: string; mimeType: string };
+
+/** Added to a prompt when photos of the shop's own products are attached: the picture shows those very products. */
 const REFERENCE_RULES = (count: number) => `
 
-Reference photos (important): the ${count} attached photo${count > 1 ? "s show" : " shows"} real products this shop sells in exactly this group. Study them to learn what KIND of product this group is: its type, its height and length (for example a boot that reaches the knee is not an ankle boot), its silhouette, its heel or sole, its typical details and materials. The product you show must clearly be that same kind, so a customer who sees the photo knows at once which products are inside this group.
-Do not copy anything else from the reference photos: not their backgrounds, floors, rooms, lighting or props, not any person or legs, and not any logo, watermark or text. Do not paste a reference photo into the image. Photograph a new product of the same kind on the set described above, following every art direction and composition rule above.`;
+The products (the most important rule): the ${count === 1 ? "attached photo shows one real product" : `${count} attached photos each show one real product`} this shop sells. ${count === 1 ? "The picture shows exactly this product" : `The picture shows exactly these ${count} products, each of them once,`} and no other: the same design, cut, silhouette, length, neckline, sleeves, heel, sole, colours, pattern, fabric, stitching, buckles and trims. A customer who sees the picture must find the very same product in the shop. Never redesign, simplify or recolour ${count === 1 ? "it" : "them, and never mix two of them"}. Where a photo shows only one shoe of a pair, the other shoe is the same.
+Take only the products from the photos. Leave out everything else in them: their backgrounds, stands, hangers, floors, props and light, any person, and any text, logo or watermark printed over the photo. The products are photographed afresh on the set described above, following every art direction and composition rule above.`;
+
+/**
+ * A picture that stands on the site already, made again with the shop's own product in the place of the one it shows:
+ * the first photo sent is that picture, the second the product. Everything around the product stays as it is.
+ */
+export function buildSamePicturePrompt(subject: string): string {
+  return `Two photos are attached. The FIRST is a picture of a women's fashion web store (${subject}). The SECOND shows one real product that the store sells.
+
+Make the first picture again, with the product of the second photo in the place of the product it shows.
+
+- Keep the first picture exactly as it is in everything else: the same background with its colours, shades and shapes, the same light and shadow, the same framing, the same empty space, and the product standing, hanging or lying in the same way, in the same place and as large.
+- The product is exactly the real one of the second photo: the same design, cut, silhouette, length, colours, pattern, materials, stitching and trims. A customer who sees the picture must find the very same product in the shop. Never redesign, simplify or recolour it, and leave nothing of the first picture's product. Where the first picture shows a pair and the photo only one shoe of it, the other shoe is the same.
+- Take only the product from the second photo. Leave out everything else in it: its background, stand, floor, props and light, any person, and any text, logo or watermark printed over the photo.
+- One real, photorealistic studio photograph, sharp and clean, with true material detail. No text, no logos, no watermarks, no people, nothing added.
+
+Generate only the image.`;
+}
 
 /** Loads a few product photos as inline data for the image model; a photo that fails is skipped. */
-export async function loadReferencePhotos(urls: string[]): Promise<{ data: string; mimeType: string }[]> {
+export async function loadReferencePhotos(urls: string[], limit = 3): Promise<InlinePhoto[]> {
   const loaded = await Promise.all(
-    urls.slice(0, 3).map(async (url) => {
+    urls.slice(0, limit).map(async (url) => {
       try {
         const ref = await fetchAsBase64(url);
         return /^image\//i.test(ref.mimeType) ? ref : { ...ref, mimeType: "image/webp" };
@@ -397,7 +439,7 @@ export async function loadReferencePhotos(urls: string[]): Promise<{ data: strin
       }
     }),
   );
-  return loaded.filter((ref): ref is { data: string; mimeType: string } => !!ref);
+  return loaded.filter((ref): ref is InlinePhoto => !!ref);
 }
 
 async function fetchAsBase64(url: string): Promise<{ data: string; mimeType: string }> {
@@ -532,63 +574,128 @@ export const THEME_SET =
 export const THEME_BACKGROUNDS = [THEME_SET];
 const pickOne = <T,>(list: T[]): T => list[Math.floor(Math.random() * list.length)];
 
-const THEME_RULES = (background: string) => `Art direction — the Lucerne Boutique look, identical for every photo on the site:
+const THEME_RULES = (background: string, real: boolean) => `Art direction — the Lucerne Boutique look, identical for every photo on the site:
 - Real, photorealistic studio fashion photography, as in a Zara / Mango / Massimo Dutti lookbook. Never an illustration, drawing, icon, 3D render or CGI.
 - Set: ${background}. The whole frame is this one light pink, lit evenly from edge to edge, staying bright in the corners. No props, no furniture, no room, no window, no plants, no scenery, no second colour in the background.
 - Light: large soft daylight from the upper left, like a north-facing studio window; a soft, short, light shadow falling to the lower right of the subject (a slightly deeper pink, never brown or grey). No hard shadows, no glow, no spotlight, no lens flare.
-- Colour of the subject: chosen to sit beautifully on the pink — ivory, cream, champagne, warm beige, camel, dusty rose, deep burgundy, plum (#2D0F24) or black, with small brushed-gold details. Never neon, never bright blue or green, never the same pink as the background.
-- When several pieces are shown, give each a different colour from that list and keep them the same size, evenly spaced and perfectly aligned.
+- ${real ? "Colour of the products: their own, exactly as they are." : "Colour of the subject: chosen to sit beautifully on the pink — ivory, cream, champagne, warm beige, camel, dusty rose, deep burgundy, plum (#2D0F24) or black, with small brushed-gold details. Never neon, never bright blue or green, never the same pink as the background."}
+- When several pieces are shown, ${real ? "each keeps its own colours" : "give each a different colour from that list"} and they are the same size, evenly spaced and perfectly aligned.
 - Hangers are slim brushed gold. Surfaces are the same pink as the backdrop.
 - Mood: calm, feminine, refined and airy, with generous empty pink space around the subject.
 - Sharp focus on the subject, true fabric and material detail (weave, stitching, sheen), natural proportions, true-to-life colour — never oversaturated, never airbrushed.
-- If a person appears: a fictional elegant woman, calm natural pose and expression, real skin texture, classy styling in the colours above, standing on the same pink set.
+- If a person appears: a fictional elegant woman, calm natural pose and expression, real skin texture, simple classy styling that leaves all the attention to the product, standing on the same pink set.
 - No text, letters, numbers, logos, watermarks, labels or price tags anywhere.`;
 
-export type PhotoSlot =
-  | "homeHero" | "pageHero" | "promo" | "editorialCenter" | "editorialTile" | "pill" | "menu" | "circle";
+/** What a picture shows, how many different products that takes and, for a clip, how it moves. `leads`: it ends elsewhere than it began. */
+export type Scene = { products: number; idea: string; motion?: string; leads?: boolean };
+const shows = (products: number, idea: string, motion?: string, leads?: boolean): Scene => ({ products, idea, motion, leads });
 
-const SLOT_RULES: Record<PhotoSlot, { ideas: string[]; composition: string }> = {
+export type PhotoSlot =
+  | "homeHero" | "pageHero" | "promo" | "editorialCenter" | "editorialTile" | "pill" | "menu" | "circle" | "clip";
+
+const SLOT_RULES: Record<PhotoSlot, { ratio: string; scenes: Scene[]; composition: string }> = {
   homeHero: {
-    ideas: ["a model wearing the look, full length", "a styled group of three hero pieces", "a model holding one statement accessory"],
+    ratio: "21:9",
+    scenes: [shows(1, "a model wearing the piece, full length"), shows(3, "a styled group of three pieces"), shows(1, "a model with the piece, seen from the waist up")],
     composition:
-      "Wide horizontal image. The website shows only a wide band from the vertical centre of this image (2.3 times wider than tall), and phones show only the central half of that band. Keep the entire subject inside a box in the exact centre, at most 38% of the image height and 45% of the image width. Everything outside that box is plain background. Nothing important in the lower corners.",
+      "Very wide horizontal picture. The website shows it almost whole on computers, and only the central half of its width on phones. Place the subject in the exact centre, whole, about 80% as tall as the picture and no wider than 40% of it. To its left and right the same empty set simply continues to the edges. Nothing important in the lower corners.",
   },
   pageHero: {
-    ideas: ["one hero piece", "a pair or a small group of two or three pieces", "a model wearing the piece, three-quarter length"],
+    ratio: "21:9",
+    scenes: [shows(1, "one hero piece"), shows(2, "two pieces side by side"), shows(3, "a small group of three pieces"), shows(1, "a model wearing the piece, three-quarter length")],
     composition:
-      "Wide horizontal image. The website shows only a wide band from the vertical centre of this image (about 3 times wider than tall), and phones show only the central 60% of that band. Keep the entire subject inside a box in the exact centre, at most 30% of the image height and 50% of the image width. Everything outside that box is plain background.",
+      "Very wide horizontal picture. The website shows the middle 80% of its height on computers, and only the central 60% of its width on phones. Place the subject in the exact centre, whole, about 65% as tall as the picture and no wider than 50% of it, with empty set above and below it. To its left and right the same empty set simply continues to the edges.",
   },
   promo: {
-    ideas: ["a neat row of five pieces", "a row of three pieces with generous spacing", "a row of seven small pieces"],
+    ratio: "4:1",
+    scenes: [shows(5, "a neat row of five pieces"), shows(3, "a row of three pieces with generous spacing")],
     composition:
-      "Wide horizontal image. The website shows only a thin band from the vertical centre of this image (4 times wider than tall), and phones show only the central 44% of that band. Arrange the pieces as one straight row along the horizontal centre line, no taller than 22% of the image height, with the most important pieces inside the central 40% of the width. Above and below the row: plain background.",
+      "Extremely wide horizontal picture (4 times wider than tall), shown whole on computers; phones show only the central 44% of its width. Arrange the pieces as one straight row along the horizontal centre line, about 75% of the picture's height, with the most important pieces inside the central 40% of the width.",
   },
   editorialCenter: {
-    ideas: ["an outfit hanging as one tall arrangement with a bag and shoes below it", "a model, full length, standing straight", "three garments hanging one above the other in a tall column"],
+    ratio: "5:4",
+    scenes: [shows(1, "a model wearing the piece, full length, standing straight"), shows(1, "the piece on its own as one tall arrangement")],
     composition:
       "The website shows this photo nearly whole on desktop, but phones show only a tall narrow column from the centre (the central 30% of the width). Build one tall vertical arrangement inside that central column, at most 28% of the image width and 75% of the image height. Keep the top fifth and the bottom sixth of the column simple, because a headline and a button are printed there.",
   },
   editorialTile: {
-    ideas: ["one piece hanging vertically", "one piece standing upright", "a model, waist up"],
+    ratio: "16:9",
+    scenes: [shows(1, "one piece on its own"), shows(1, "a model with the piece, waist up")],
     composition:
-      "Wide horizontal image. On desktop the website shows most of it; phones show only a tall narrow column from the centre (the central third of the width). Place ONE subject in the exact centre, at most 30% of the image width and 50% of the image height. Keep the lowest fifth of the image simple and slightly darker, because the name is printed there in white.",
+      "Wide horizontal image. On desktop the website shows most of it; phones show only a tall narrow column from the centre (the central third of the width). Place ONE subject in the exact centre, at most 30% of the image width and 60% of the image height. Keep the lowest fifth of the image simple and slightly darker, because the name is printed there in white.",
   },
   pill: {
-    ideas: ["one single product", "a model, waist up", "a pair of the product"],
+    ratio: "4:3",
+    scenes: [shows(1, "one single product"), shows(1, "a pair of the product")],
     composition:
-      "The website shows this as a small photo beside a button label, cut slightly wide on desktop and slightly tall on phones. Place ONE subject in the exact centre, at most 50% of the image width and 65% of the image height, with plain background all around it.",
+      "The website shows this as a small photo beside a button label, cut slightly wide on desktop and slightly tall on phones. Place ONE subject in the exact centre, at most 55% of the image width and 70% of the image height, with plain background all around it.",
   },
   menu: {
-    ideas: ["one single product", "a pair of the product", "a small neat group of three"],
+    ratio: "1:1",
+    scenes: [shows(1, "one single product"), shows(1, "a pair of the product"), shows(3, "a small neat group of three")],
     composition:
       "Square image. The website shows it almost whole in the phone menu, sometimes cut to a wide strip through the middle. Place the subject in the exact centre, at most 70% of the image width and 50% of the image height. Keep the lowest quarter simple and slightly darker, because the name is printed there in white.",
   },
   circle: {
-    ideas: ["one single product", "a pair of the product", "one piece on a slim gold hanger"],
+    ratio: "1:1",
+    scenes: [shows(1, "one single product"), shows(1, "a pair of the product")],
     composition:
-      "Square image, shown on the website as a small circle, so the product must be large and easy to recognise at a glance. Show ONE product (or one pair), seen from its clearest side, sharp and well lit, in the exact centre, filling about 80% of the frame while staying completely inside an imaginary circle that touches the four edges. Show the whole product, nothing cut off. Nothing in the corners.",
+      "Square image, shown on the website as a small circle, so the product must be large and easy to recognise at a glance. Show ONE product (or one pair), seen from its clearest side, sharp and well lit, in the exact centre, filling about 76% of the picture, with only plain backdrop in the four corners. Show the whole product, nothing cut off. Do not draw a circle.",
+  },
+  clip: {
+    ratio: "16:9",
+    scenes: [], // see clipScenes
+    composition:
+      "Wide horizontal picture, the first moment of a banner's clip. The website shows the middle 80% of its height on computers, and only the central 60% of its width on phones. The product is the star: clearly visible, in sharp focus, whole and never cut, in the exact centre of the picture with empty backdrop on both sides.",
   },
 };
+
+/** The shapes the image model draws in, and the one of them that is closest to a picture's own. */
+const RATIOS = ["1:1", "5:4", "4:5", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16", "21:9", "4:1"];
+export async function ratioOf(photo: { data: string }): Promise<string> {
+  const sharp = (await import("sharp")).default;
+  const { width = 1, height = 1 } = await sharp(Buffer.from(photo.data, "base64")).metadata();
+  const away = (ratio: string) => { const [w, h] = ratio.split(":").map(Number); return Math.abs(Math.log((w / h) / (width / height))); };
+  return RATIOS.reduce((best, ratio) => (away(ratio) < away(best) ? ratio : best));
+}
+
+/** The picture's shape for a slot. */
+export const slotRatio = (slot: PhotoSlot): string => (SLOT_RULES[slot] || SLOT_RULES.pageHero).ratio;
+
+/**
+ * One way of filling a slot, among those the shop has enough products for. (With no product at all
+ * the picture is made from the category's name alone, so any of them will do.)
+ * `everyOne` = the products were chosen: the picture has to show all of them.
+ */
+export function sceneFor(slot: PhotoSlot, subject: string, available = 0, everyOne = false): Scene {
+  const scenes = slot === "clip" ? clipScenes(subject) : (SLOT_RULES[slot] || SLOT_RULES.pageHero).scenes;
+  if (available === 0) return pickOne(scenes);
+  const enough = scenes.filter((scene) => scene.products <= available);
+  const most = Math.max(0, ...enough.map((scene) => scene.products));
+  if (enough.length) return pickOne(everyOne ? enough.filter((scene) => scene.products === most) : enough);
+  return scenes.reduce((least, scene) => (scene.products < least.products ? scene : least));
+}
+
+/** A banner's clip: one model with one product, because movement on a person shows it far better than a row of pieces. */
+function clipScenes(subject: string): Scene[] {
+  if (canHang(subject) && /walk|تمشي|مشي/i.test(subject)) {
+    return [shows(1, "a model wearing the piece, full length from head to toe, facing the camera and about to walk",
+      "She walks slowly and gracefully towards the camera, four or five unhurried steps like a runway walk, the fabric flowing naturally with each step, then slows to a stop and looks at the camera with a soft smile. The camera stays still and level, and she is always whole in the picture.", true)];
+  }
+  if (canHang(subject)) {
+    return [
+      shows(1, "a model wearing the piece, full length from head to toe, standing and facing the camera", "She turns slowly a quarter turn so that the cut and the fabric show, and turns back to where she began with a soft smile."),
+      shows(1, "a model wearing the piece, three-quarter length, calm and confident", "She gently smooths the fabric with one hand and shifts her weight, the fabric moves softly, and she comes back to where she began."),
+    ];
+  }
+  if (/bag|clutch|purse|wallet|حقيب|شنط|كلتش|محفظ/i.test(subject)) {
+    return [shows(1, "a model holding the bag at her side, seen from shoulder to knee", "She turns the bag slowly a little towards the camera, so that its shape, handle and clasp show clearly, and back again.")];
+  }
+  if (/shoe|heel|boot|sneaker|sandal|flat|loafer|حذاء|أحذية|شوز|كعب|بوت|صندل|سنيكر/i.test(subject)) {
+    return [shows(1, "a model's legs from the knee down, standing side-on and wearing the pair, one foot half a step ahead", "She slowly lifts the heel of the front foot, turns the foot a little so that the shoe catches the light, and sets it down again exactly where it was. Nothing above her knees comes into the picture.")];
+  }
+  return [shows(1, "a model seen from the shoulders to the hips, wearing the piece over a plain, simple outfit", "She turns slowly a little to one side so that the piece catches the light, and turns back to where she began.")];
+}
 
 /** Things that are worn on the body hang on a hanger; shoes, belts, bags and jewellery never do. */
 const HANGS_RE =
@@ -608,99 +715,202 @@ export function displayRule(subject: string): string {
   return "Never use a hanger, hook, rail or mannequin for this product — hangers are only for garments. Shoes and boots stand on the surface, seen from the side. Belts are neatly coiled or laid flat. Bags stand upright on the surface. Jewellery and small accessories lie flat on the surface.";
 }
 
-/** Full prompt for one storefront photo slot. */
-export function buildThemedPrompt(slot: PhotoSlot, subject: string): string {
+/** Full prompt for one storefront photo slot. `shown` = how many of the shop's own products are attached. */
+export function buildThemedPrompt(slot: PhotoSlot, subject: string, scene: Scene = sceneFor(slot, subject), shown = 0): string {
   const rules = SLOT_RULES[slot] || SLOT_RULES.pageHero;
-  const hangs = canHang(subject);
-  // Ideas that hang the product, or dress a model in it, only suit garments.
-  const ideas = rules.ideas.filter((idea) => hangs || !/hang|outfit|garment|wearing/i.test(idea));
   return `Create one photograph for a women's fashion web store, Lucerne Boutique.
 
 Subject: ${subject}
-Show it as: ${pickOne(ideas.length ? ideas : ["one single product", "a pair of the product"])}.
+Show it as: ${scene.idea}${shown ? ", seen from the same side as in its photo" : ""}.
 Presentation: ${displayRule(subject)}
 
-${THEME_RULES(pickOne(THEME_BACKGROUNDS))}
+${THEME_RULES(THEME_SET, shown > 0)}
 
 Composition (important — the website crops this photo):
 ${rules.composition}
+${shown ? REFERENCE_RULES(shown) : ""}
+Generate only the image.`;
+}
+
+/** The backdrop a row of products is drawn on, so that liftOffPink can take it away. It is never seen on the site. */
+const LIFT_OFF_PINK = "#E8257D";
+
+/**
+ * Prompt for a category's banner: one straight row of the category's own products on a strong pink. The pink is
+ * then lifted off (see liftOffPink), so the products stand on the banner itself.
+ */
+export function buildProductRowPrompt(subject: string, shown = 0): string {
+  const what = shown > 0
+    ? `${shown === 1 ? "The attached photo shows one real product" : `The ${shown} attached photos each show one real product`} this shop sells. Re-photograph exactly ${shown === 1 ? "this product" : `these ${shown} products`} — same design, same cut, same length, same colours, same pattern, same materials${shown === 1 ? "" : " — next to each other in one row, each of them once"}. Take only the products from the photos: ignore their backgrounds, stands, floors, props, any person wearing them, and any logo, text or watermark printed over them.`
+    : `Five different products: ${subject}. Each a different design and colour: nude, camel, burgundy, black, cream, with small gold details. Nothing pink.`;
+  return `Create one photorealistic product photograph for a category banner of a women's fashion web store.
+
+${what}
+
+Rules:
+- Extremely wide horizontal picture, 4 times wider than tall.
+- Background: one perfectly flat, solid colour, the strong pink ${LIFT_OFF_PINK}, from edge to edge. No gradient, no texture, no floor line, no horizon, no vignette, no spotlight, no reflections, no backdrop shadows.
+- ONE single straight row, never a second one above or below it, spread evenly across the whole width with a small margin at both ends, the products not touching each other and as large as the picture allows.
+- ${canHang(subject) ? "Each garment hangs by itself on a slim gold hanger, seen from the front, whole, with no rail, no body and no mannequin." : `${displayRule(subject)} Each shoe is one single shoe, all seen exactly from the side with the toe pointing to the left, standing on the same invisible line.`}
+- Only a small, soft contact shadow directly under what stands, in a slightly deeper pink.
+- Real product photography: sharp, clean, true materials, soft even studio light. Never an illustration, icon, drawing or 3D render.
+- Nothing else in the picture: no text, no logos, no watermarks, no labels, no people, no legs, no boxes.
 
 Generate only the image.`;
 }
 
 /**
- * Prompt for a category banner: one straight row of real product photos on pure white.
- * The white is trimmed away on the server and blends into the banner colour on the site.
+ * Lifts the products of a row off their flat pink background: what is the background's colour
+ * becomes see-through, a shadow stays as a soft darker veil, and the empty space around the row is
+ * cut away. The row can then stand on the banner's pink with no edge to be seen, whatever small
+ * difference there is between the pink that was asked for and the one that was drawn.
  */
-export function buildProductRowPrompt(products: string): string {
-  return `Create one photorealistic studio product photograph for a women's fashion web store banner.
+export async function liftOffPink(raw: Buffer): Promise<{ buffer: Buffer; ar: number }> {
+  const sharp = (await import("sharp")).default;
+  const { data, info } = await sharp(raw).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const W = info.width;
+  const H = info.height;
+  // The background as it was drawn: the middle value of a ring along the four edges.
+  const ring: number[][] = [[], [], []];
+  const sample = (x: number, y: number) => { const i = (y * W + x) * 3; for (let c = 0; c < 3; c++) ring[c].push(data[i + c]); };
+  for (let x = 0; x < W; x += 3) for (const y of [1, 4, H - 5, H - 2]) sample(x, y);
+  for (let y = 0; y < H; y += 3) for (const x of [1, 4, W - 5, W - 2]) sample(x, y);
+  const bg = ring.map((list) => list.sort((a, b) => a - b)[Math.floor(list.length / 2)]);
+  // Not a strong, flat pink: the picture is no use as a banner row.
+  if (!(bg[0] > 165 && bg[1] < 130 && bg[0] - bg[1] > 70)) throw new Error("The background came out in the wrong colour. Please generate it again.");
 
-Products: ${products}
+  // Near the background's colour, in brightness and in tint: part of the backdrop or of a shadow on it.
+  const NEAR = 20;
+  const FAR = 58;
+  const see = new Float32Array(W * H); // 0 = see-through, 1 = solid
+  const veil = new Float32Array(W * H); // how dark a shadow is
+  const light = new Float32Array(W * H); // brightness beside the backdrop's (1 = the same)
+  for (let p = 0; p < W * H; p++) {
+    const r = data[p * 3], g = data[p * 3 + 1], b = data[p * 3 + 2];
+    // How much light is left compared with the backdrop, and what differs beyond that.
+    const k = (r * bg[0] + g * bg[1] + b * bg[2]) / (bg[0] * bg[0] + bg[1] * bg[1] + bg[2] * bg[2]);
+    const off = Math.max(Math.abs(r - k * bg[0]), Math.abs(g - k * bg[1]), Math.abs(b - k * bg[2]));
+    light[p] = k;
+    // A shadow keeps the backdrop's tint closely; a red or burgundy shoe only comes near it.
+    const tint = Math.min(1, Math.max(0, k >= 0.93 ? (off - NEAR * 0.6) / (FAR * 0.45) : (off - 9) / 12));
+    if (k >= 0.93 && k <= 1.12) see[p] = tint;
+    else if (k > 0.55 && k < 0.93) { see[p] = tint; veil[p] = (1 - tint) * (1 - k); }
+    else see[p] = 1;
+  }
+  // Only what is joined to the outside is background; a pink strap inside a shoe stays as it is.
+  // A shadow darkens little by little, a shoe begins with a jump: the flood does not cross a jump.
+  const outside = new Uint8Array(W * H);
+  const stack: number[] = [];
+  const push = (p: number, from: number) => {
+    if (outside[p] || see[p] >= 0.55 || (light[p] < 0.93 && Math.abs(light[p] - from) > 0.045)) return;
+    outside[p] = 1;
+    stack.push(p);
+  };
+  for (let x = 0; x < W; x++) { push(x, 1); push((H - 1) * W + x, 1); }
+  for (let y = 0; y < H; y++) { push(y * W, 1); push(y * W + W - 1, 1); }
+  while (stack.length) {
+    const p = stack.pop()!;
+    const x = p % W;
+    const from = light[p];
+    if (x > 0) push(p - 1, from);
+    if (x < W - 1) push(p + 1, from);
+    if (p >= W) push(p - W, from);
+    if (p < W * (H - 1)) push(p + W, from);
+  }
+  // Openings that show the backdrop through a shoe (between a heel and its sole, under a strap).
+  const seen = new Uint8Array(W * H);
+  for (let start = 0; start < W * H; start++) {
+    if (outside[start] || seen[start] || see[start] >= 0.2 || light[start] < 0.9) continue;
+    const area: number[] = [start];
+    seen[start] = 1;
+    for (let n = 0; n < area.length; n++) {
+      const p = area[n];
+      const x = p % W;
+      for (const q of [x > 0 ? p - 1 : -1, x < W - 1 ? p + 1 : -1, p - W, p + W]) {
+        if (q < 0 || q >= W * H || outside[q] || seen[q] || see[q] >= 0.2 || light[q] < 0.82) continue;
+        seen[q] = 1;
+        area.push(q);
+      }
+    }
+    if (area.length > 40) for (const p of area) outside[p] = 1;
+  }
 
-Rules:
-- Wide horizontal image.
-- Background: pure flat white, #FFFFFF, edge to edge. No gradient, no texture, no floor line, no vignette, no grey areas, no backdrop shadows.
-- ONE single straight row of the products, side by side, centred vertically, spread across almost the full width with a small margin at the left and right edges. Make the products as large as the image allows.
-- All products the same height, standing on the same invisible baseline, evenly spaced, not touching each other.
-- ${displayRule(products)} Shoes all point the same way.
-- Real product photography: sharp, clean, true materials, soft even studio light. Never an illustration, icon, drawing or 3D render.
-- Each product a different colour from this palette: nude, beige, camel, soft pink, burgundy, black, olive, navy, with small gold details. Avoid pure white products, because the background is white.
-- No shadows on the background, or only a very faint one directly under each product.
-- Nothing else in the image: no text, no logos, no watermarks, no labels, no people.
-
-Generate only the image.`;
+  const out = Buffer.alloc(W * H * 4);
+  let minX = W, minY = H, maxX = -1, maxY = -1;
+  for (let p = 0; p < W * H; p++) {
+    const x = p % W;
+    const y = (p - x) / W;
+    let alpha = 1;
+    let rgb = [data[p * 3], data[p * 3 + 1], data[p * 3 + 2]];
+    if (outside[p]) {
+      alpha = see[p];
+      // Take the backdrop's pink out of a half-covered edge, so no pink rim is left round a product.
+      if (alpha > 0.02) rgb = rgb.map((v, c) => Math.min(255, Math.max(0, (v - (1 - alpha) * bg[c]) / alpha)));
+      if (alpha <= 0.02 && veil[p] > 0.02) { alpha = Math.min(0.5, veil[p] * 0.9); rgb = [96, 0, 44]; }
+    }
+    out[p * 4] = rgb[0]; out[p * 4 + 1] = rgb[1]; out[p * 4 + 2] = rgb[2]; out[p * 4 + 3] = Math.round(alpha * 255);
+    if (alpha > 0.35) { if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y; }
+  }
+  if (maxX - minX < W * 0.08 || maxY - minY < H * 0.1) throw new Error("No products were found in the picture. Please generate it again.");
+  const pad = Math.round(H * 0.03);
+  const left = Math.max(0, minX - pad);
+  const top = Math.max(0, minY - pad);
+  const width = Math.min(W, maxX + pad + 1) - left;
+  const height = Math.min(H, maxY + pad * 3 + 1) - top; // room for the shadow under the shoes
+  // Whatever is left of a shadow at the cut fades out, so no straight edge shows.
+  const soft = Math.max(4, pad);
+  for (let y = top; y < top + height; y++) for (let x = left; x < left + width; x++) {
+    const p = y * W + x;
+    if (!outside[p]) continue;
+    const edge = Math.min(x - left, left + width - 1 - x, y - top, top + height - 1 - y);
+    if (edge < soft) out[p * 4 + 3] = Math.round((out[p * 4 + 3] * edge) / soft);
+  }
+  const buffer = await sharp(out, { raw: { width: W, height: H, channels: 4 } }).extract({ left, top, width, height }).png().toBuffer();
+  return { buffer, ar: Number((width / height).toFixed(3)) };
 }
 
 /* ───────────────────────────── Video generation ─────────────────────────────
-   Gemini Omni Flash through the Interactions API. With a starting image the clip keeps the
-   photo's exact look and only adds gentle movement. */
+   A banner's clip is made in two steps. First a still is photographed on the shop's own pink, with one of its real
+   products worn or held by a model; then Gemini Omni Flash (Interactions API) brings that still to life. Asked for a
+   clip in words alone, the video model invents a product; starting from the still, the product and the colours stay. */
 
 const GEMINI_VIDEO_MODEL = process.env.GEMINI_VIDEO_MODEL || "gemini-omni-1.1-flash";
 
-export async function generateVideoFromPrompt(subject: string, imageUrl?: string): Promise<Buffer> {
+export async function generateBannerClip(subject: string, products: InlinePhoto[] = []): Promise<Buffer> {
+  const scene = sceneFor("clip", subject, products.length);
+  const shown = products.slice(0, scene.products);
+  const still = await generateImageFromPrompt(subject, "landscape", buildThemedPrompt("clip", subject, scene, shown.length), shown, slotRatio("clip"));
+  return animatePhoto(still.buffer, scene.motion || STILL_LIFE, scene.leads);
+}
+
+/** How a photo that already stands on the site moves: what is in it stays, and the set comes to life. */
+const STILL_LIFE = "Everyone and everything in it stays in place and moves only a very little: fabric stirs as in a soft breeze, and a soft light passes slowly across the products.";
+
+/** A clip of a photo that already stands on the site, so the two are one and the same picture. */
+export async function animateSitePhoto(url: string): Promise<Buffer> {
+  return animatePhoto(Buffer.from((await fetchAsBase64(url)).data, "base64"), STILL_LIFE);
+}
+
+/** `leads`: the clip ends elsewhere than it began. Otherwise its last picture is its first, so it plays on with no jump. */
+async function animatePhoto(picture: Buffer, motion: string, leads = false): Promise<Buffer> {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
     const err: any = new Error("GEMINI_API_KEY is not configured. Add it in Secrets.");
     err.noKey = true;
     throw err;
   }
-
-  const motion =
-    "Very slow, gentle camera push-in. Fabric and light move softly and naturally. No camera shake, no cuts, no people entering, no new objects, no text. Calm, luxurious fashion mood. No dialogue, no voice, no music.";
-  const input: any[] = [];
-  if (imageUrl) {
-    const { data, mimeType } = await fetchAsBase64(imageUrl);
-    input.push({ type: "image", data, mime_type: mimeType });
-    input.push({
+  const sharp = (await import("sharp")).default;
+  const photo = await sharp(picture).resize(1280, 720, { fit: "cover" }).jpeg({ quality: 95 }).toBuffer();
+  const input = [
+    { type: "image", data: photo.toString("base64"), mime_type: "image/jpeg" },
+    {
       type: "text",
-      text: `Animate this exact photo into a short, smooth clip for a women's fashion web store banner (${subject}). Keep every item, every colour, the background and the framing exactly as in the photo. ${motion}`,
-    });
-  } else {
-    input.push({
-      type: "text",
-      // Clips show the piece on a model — one model, one product — because movement on a
-      // person shows a garment far better than a row of pieces hanging on a wall.
-      text: `A short, smooth fashion clip for a women's web store banner. Subject: ${subject}.
-Show ONE fictional elegant woman modelling ONE single product of this kind — never two models, never a row or group of products, nothing else for sale in the frame. ${
-        canHang(subject) && /walk|تمشي|مشي/i.test(subject)
-          ? "She wears the piece and walks slowly and gracefully towards the camera, full length from head to toe, four or five unhurried steps like a runway walk, the fabric flowing naturally with each step, then slows to a stop and looks at the camera with a soft smile. The camera stays still and level so she is always whole in the frame."
-          : canHang(subject)
-          ? pickOne([
-              "She wears the piece and stands facing the camera, full length from head to toe, turning slowly a quarter turn so the cut and the fabric show, then looks back to the camera with a soft smile.",
-              "She wears the piece and walks two slow steps towards the camera, full length, the fabric moving naturally, then pauses with one hand resting lightly at her waist.",
-              "She wears the piece, seen three-quarter length, gently smoothing the fabric with one hand and shifting her weight, calm and confident.",
-            ])
-          : /bag|clutch|purse|wallet|حقيب|شنط|كلتش|محفظ/i.test(subject)
-            ? "She holds the bag at her side, seen from shoulder to knee, and turns it slowly towards the camera so its shape, handle and clasp show clearly."
-            : /shoe|heel|boot|sneaker|sandal|flat|loafer|حذاء|أحذية|شوز|كعب|بوت|صندل|سنيكر/i.test(subject)
-              ? "Only her legs from the knee down are seen, wearing the pair. She takes two slow, graceful steps and stops with one foot turned to the side, so the shoe is seen clearly in profile from toe to heel."
-              : "She wears or holds the piece, seen from the waist up, and moves slowly so it catches the light and shows clearly."
-      }
-The product is the star: clearly visible, in sharp focus, whole and never cut by the frame, kept in the centre of the picture with empty backdrop on both sides (the website crops the sides on phones).
-The model: a real-looking woman with natural skin texture, calm natural expression, classy styling in ivory, cream, beige, camel, dusty rose, burgundy, plum or black with small gold details; hair and make-up simple and polished.
-Set: ${THEME_SET}, with no props, furniture or scenery, bright, soft, neutral daylight from the upper left and only a light short shadow; the backdrop stays the same light pink for the whole clip. Sharp, clean, high-detail footage with the model in crisp focus. Real studio footage, never animation or CGI. No text, logos or watermarks. ${motion}`,
-    });
-  }
+      text: `[# Sources <FIRST_FRAME>@Image1${leads ? "" : " <LAST_FRAME>@Image1"}]
+Bring this exact photo to life as one short, smooth, silent clip for the banner of a women's fashion web store. ${motion}
+Keep everything else exactly as in the photo for the whole clip: the product with its cut, colours, pattern and details, the person's face and hair, the pink of the set and the light. Slow, calm and elegant, like a fashion campaign; real footage, never animation. No cuts, no camera shake, no zoom, no new people or objects, no text, no voice, no music.
+Use this image as the first frame${leads ? "" : " and the last frame"}.`,
+    },
+  ];
 
   const res = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
     method: "POST",
@@ -708,7 +918,7 @@ Set: ${THEME_SET}, with no props, furniture or scenery, bright, soft, neutral da
     body: JSON.stringify({
       model: GEMINI_VIDEO_MODEL,
       input,
-      generation_config: { video_config: { task: imageUrl ? "image_to_video" : "text_to_video" } },
+      generation_config: { video_config: { task: "image_to_video" } },
       background: false,
       store: false,
       stream: false,
@@ -716,6 +926,7 @@ Set: ${THEME_SET}, with no props, furniture or scenery, bright, soft, neutral da
   });
   const text = await res.text();
   if (!res.ok) {
+    await stopWithoutCredit(res.status, text);
     const isRateLimit = res.status === 429 || /quota|rate limit/i.test(text);
     throw new Error(
       isRateLimit

@@ -19,7 +19,7 @@ import { sql, inArray, and, eq, desc, isNotNull, gt } from "drizzle-orm";
 import { subcategories } from "@shared/schema";
 import { db, pool } from "./db";
 import { uploadToCloudinary, deleteFromCloudinary, uploadVideoToCloudinary, warmCloudinaryCache } from "./cloudinary";
-import { uploadImageToR2, uploadVideoToR2 } from "./r2";
+import { uploadImageToR2, uploadVideoToR2, isR2Url } from "./r2";
 import { sendPasswordResetCode, sendSignupVerificationCode, sendOrderNotification, sendOrderConfirmationToCustomer, sendExchangeStatusEmail, sendExchangeAdminNotification, sendAbandonedCartEmail, sendSaleDiscountEmail, sendDiscountCodeEmail, isPlaceholderEmail } from "./email";
 import { sendDiscountCodeWA, sendTextMessage, sendOtpWhatsApp, isWhatsAppConfigured, sendOrderStatusWA } from "./whatsapp";
 import { sendTwilioSmsVerification, checkTwilioSmsVerification, isTwilioSmsConfigured, usesTwilioVerifyService } from "./twilioVerify";
@@ -6374,6 +6374,52 @@ Respond with ONLY valid JSON, no markdown, no extra text, in this exact shape:
     }
   });
 
+  // Photos of what the shop really sells, for the AI to photograph afresh: every picture, banner and clip shows the
+  // shop's own products. They come from the place's subcategory or category, from the pieces on sale, or from the whole
+  // shop where the place has none; or they are chosen. A different few every time, in stock first, each product once;
+  // when there are too few of them, their other colours. Those that come from more than one category are all taken of
+  // one, and `of` says which: a dress is shown in another way than a belt.
+  type Place = { photos?: string[]; subcategoryId?: number; categoryId?: number; onSale?: boolean };
+  async function shopPhotos(place: Place, count: number): Promise<{ photos: { data: string; mimeType: string }[]; of?: string }> {
+    try {
+      const chosen = Array.isArray(place.photos) && place.photos.length ? place.photos.filter((url) => typeof url === "string" && url).slice(0, count) : null;
+      const subId = Number(place.subcategoryId), catId = Number(place.categoryId);
+      const where = chosen ? sql`TRUE`
+        : Number.isInteger(subId) && subId > 0 ? sql`(subcategory_id = ${subId} OR ${subId} = ANY(COALESCE(subcategory_ids, '{}')))`
+        : Number.isInteger(catId) && catId > 0 ? sql`category_id = ${catId}`
+        : place.onSale ? sql`discount_price > 0`
+        : sql`TRUE`;
+      const rows = await db.execute(sql`
+        SELECT main_image, color_variants, category_id FROM products
+        WHERE main_image IS NOT NULL AND main_image <> '' AND ${where}
+        ORDER BY (COALESCE(stock_quantity, 0) > 0) DESC, random()`);
+      const all: any[] = (rows as any).rows ?? (rows as any) ?? [];
+      const mixed = !chosen && !(subId > 0) && !(catId > 0);
+      const list = mixed ? all.filter((row) => row.category_id === all[0]?.category_id) : all;
+      const coloursOf = (row: any): string[] => (Array.isArray(row.color_variants) ? row.color_variants : []).map((v: any) => String(v?.mainImage || v?.images?.[0] || "")).filter(Boolean);
+      let urls: string[];
+      if (chosen) {
+        // Only photos of the shop's own products are ever opened.
+        const own = new Set(list.flatMap((row) => [String(row.main_image), ...coloursOf(row)]));
+        urls = chosen.filter((url) => own.has(url));
+      } else {
+        const more = list.flatMap(coloursOf).map((url) => [Math.random(), url] as const).sort((x, y) => x[0] - y[0]).map(([, url]) => url);
+        urls = Array.from(new Set([...list.map((row) => String(row.main_image)), ...more])).slice(0, count);
+      }
+      // (Nothing on sale yet: the sale page shows any of the shop's products.)
+      if (urls.length === 0 && !chosen && place.onSale) return shopPhotos({}, count);
+      const category = mixed ? (await storage.getCategories()).find((c) => c.id === list[0]?.category_id) : undefined;
+      const { r2ImageVariantUrl } = await import("./r2");
+      const { loadReferencePhotos } = await import("./aiPhotoGen");
+      return { photos: await loadReferencePhotos(urls.map((url) => r2ImageVariantUrl(url, 1200)), count), of: category ? `women's ${category.name || category.nameAr}` : undefined };
+    } catch (err: any) {
+      console.warn("[ai-photos] the shop's products were skipped:", err?.message || err);
+      return { photos: [] };
+    }
+  }
+  /** A photo the site itself keeps: no other address is ever opened. */
+  const sitePhoto = (url: unknown): url is string => typeof url === "string" && isR2Url(url);
+
   // ── AI image generation from a text description (no source photo) ──────────
   // Used for category tiles, hero banners, and subcategory thumbnails where
   // the admin has only typed a name/description — not an existing product
@@ -6383,108 +6429,50 @@ Respond with ONLY valid JSON, no markdown, no extra text, in this exact shape:
     if (!req.isAuthenticated() || (req.user as any).role !== "admin") {
       return res.status(401).json({ message: "Unauthorized" });
     }
-    const { prompt, aspect, style, slot, subcategoryId, categoryId } = req.body as {
+    const { prompt, aspect, style, slot, like } = req.body as Place & {
       prompt?: string;
       aspect?: "square" | "portrait" | "landscape";
       style?: "row";
       slot?: string;
-      /** When given, a few of the shop's own products of that group are shown to the model. */
-      subcategoryId?: number;
-      categoryId?: number;
+      /** A picture of the site to make again as it is, with the shop's product in it. */
+      like?: string;
     };
     if (!prompt || typeof prompt !== "string" || !prompt.trim()) {
       return res.status(400).json({ message: "prompt required" });
     }
     try {
       const ai = await import("./aiPhotoGen");
-      const subject = prompt.trim().slice(0, 600);
+      const { photos: products, of } = await shopPhotos(req.body, 5);
+      const subject = (products.length && of) || prompt.trim().slice(0, 600);
 
-      // Let the model see what the shop really sells in this group, so a "tall boots" photo
-      // shows a tall boot. Products in stock come first, the newest first; if anything fails
-      // the photo is generated from the name alone, as before.
-      let references: { data: string; mimeType: string }[] = [];
-      const subId = Number(subcategoryId);
-      const catId = Number(categoryId);
-      if ((Number.isInteger(subId) && subId > 0) || (Number.isInteger(catId) && catId > 0)) {
-        try {
-          const rows = await db.execute(
-            Number.isInteger(subId) && subId > 0
-              ? sql`SELECT main_image FROM products
-                    WHERE (subcategory_id = ${subId} OR ${subId} = ANY(COALESCE(subcategory_ids, '{}')))
-                      AND main_image IS NOT NULL AND main_image <> ''
-                    ORDER BY (COALESCE(stock_quantity, 0) > 0) DESC, created_at DESC NULLS LAST, id DESC
-                    LIMIT 12`
-              : sql`SELECT main_image FROM products
-                    WHERE category_id = ${catId} AND main_image IS NOT NULL AND main_image <> ''
-                    ORDER BY (COALESCE(stock_quantity, 0) > 0) DESC, created_at DESC NULLS LAST, id DESC
-                    LIMIT 12`,
-          );
-          const urls = ((rows as any).rows ?? (rows as any) ?? [])
-            .map((row: any) => String(row.main_image || ""))
-            .filter(Boolean);
-          // Three photos spread over the list, so they are not three colours of one product.
-          const spread = urls.length <= 3 ? urls : [urls[0], urls[Math.floor(urls.length / 2)], urls[urls.length - 1]];
-          const { r2ImageVariantUrl } = await import("./r2");
-          references = await ai.loadReferencePhotos(spread.map((url: string) => r2ImageVariantUrl(url, 800)));
-        } catch (refErr: any) {
-          console.warn("[ai-generate-image] reference products skipped:", refErr?.message || refErr);
-        }
+      if (like) {
+        if (!sitePhoto(like)) return res.status(400).json({ message: "like must be one of the shop's own pictures" });
+        const [picture] = await ai.loadReferencePhotos([like]);
+        if (!picture || !products[0]) return res.status(400).json({ message: "The picture or the product's photo could not be opened" });
+        const { buffer } = await ai.generateImageFromPrompt(subject, "square", ai.buildSamePicturePrompt(subject), [picture, products[0]], await ai.ratioOf(picture));
+        return res.json({ url: await uploadToCloudinary(buffer, "ai-generated-image.png") });
       }
 
-      // Category banner row: products on pure white. The empty background is trimmed here; the
-      // storefront blends the white into the banner colour and fits the row on any screen.
+      // A category's banner: one row of its own products. They are lifted off their background, so they
+      // stand on the banner's own pink ("clear" tells the shop there is no background to match).
       if (style === "row") {
-        const { buffer: raw } = await ai.generateImageFromPrompt(subject, "landscape", ai.buildProductRowPrompt(subject), references);
-        const sharp = (await import("sharp")).default;
-        const corner = await sharp(raw).extract({ left: 0, top: 0, width: 8, height: 8 }).resize(1, 1).removeAlpha().raw().toBuffer();
-        const bg = "#" + [corner[0], corner[1], corner[2]].map((v) => v.toString(16).padStart(2, "0")).join("").toUpperCase();
-        let rowBuffer = raw;
-        let rowBg = bg;
-        let width = 0;
-        let height = 0;
-        try {
-          const trimmed = await sharp(raw).trim({ background: bg, threshold: 18 }).toBuffer({ resolveWithObject: true });
-          const padX = Math.round(trimmed.info.width * 0.025);
-          const padY = Math.round(trimmed.info.height * 0.04);
-          // The banner takes the colour found just around the products: an uneven background is
-          // often lighter in the middle than in the corners, and this keeps photo and banner matched.
-          try {
-            const tw = trimmed.info.width;
-            const th = trimmed.info.height;
-            const strips = await Promise.all([
-              sharp(trimmed.data).extract({ left: 0, top: 0, width: tw, height: 1 }).resize(1, 1).removeAlpha().raw().toBuffer(),
-              sharp(trimmed.data).extract({ left: 0, top: th - 1, width: tw, height: 1 }).resize(1, 1).removeAlpha().raw().toBuffer(),
-              sharp(trimmed.data).extract({ left: 0, top: 0, width: 1, height: th }).resize(1, 1).removeAlpha().raw().toBuffer(),
-              sharp(trimmed.data).extract({ left: tw - 1, top: 0, width: 1, height: th }).resize(1, 1).removeAlpha().raw().toBuffer(),
-            ]);
-            const avg = [0, 1, 2].map((ch) => Math.round(strips.reduce((sum, st) => sum + st[ch], 0) / strips.length));
-            rowBg = "#" + avg.map((v) => v.toString(16).padStart(2, "0")).join("").toUpperCase();
-          } catch {
-            /* keep the corner colour */
-          }
-          const out = await sharp(trimmed.data)
-            .extend({ top: padY, bottom: padY, left: padX, right: padX, background: rowBg })
-            .png()
-            .toBuffer({ resolveWithObject: true });
-          rowBuffer = out.data;
-          width = out.info.width;
-          height = out.info.height;
-        } catch (trimErr: any) {
-          console.warn("[ai-generate-image] row trim skipped:", trimErr?.message || trimErr);
-        }
-        const rowUrl = await uploadToCloudinary(rowBuffer, "ai-category-row.png");
-        return res.json({ url: rowUrl, bg: rowBg, ar: width && height ? Number((width / height).toFixed(3)) : 0 });
+        const { buffer: raw } = await ai.generateImageFromPrompt(subject, "landscape", ai.buildProductRowPrompt(subject, products.length), products, "4:1");
+        const row = await ai.liftOffPink(raw);
+        return res.json({ url: await uploadToCloudinary(row.buffer, "ai-category-row.png"), bg: "clear", ar: row.ar });
       }
 
-      // Every other storefront photo uses the shared clean theme, with the composition rule of
-      // its slot. Older callers that only send an aspect get the closest slot.
+      // Every other storefront photo uses the shared clean theme, in the shape and with the composition
+      // of its slot. Older callers that only send an aspect get the closest slot.
       const slots = ["homeHero", "pageHero", "promo", "editorialCenter", "editorialTile", "pill", "menu", "circle"];
       const chosen = (slots.includes(slot || "") ? slot : aspect === "square" ? "circle" : aspect === "portrait" ? "editorialCenter" : "pageHero") as any;
+      const scene = ai.sceneFor(chosen, subject, products.length, !!req.body.photos?.length);
+      const shown = products.slice(0, scene.products);
       const { buffer } = await ai.generateImageFromPrompt(
         subject,
-        chosen === "circle" || chosen === "menu" ? "square" : "landscape",
-        ai.buildThemedPrompt(chosen, subject),
-        references,
+        "landscape",
+        ai.buildThemedPrompt(chosen, subject, scene, shown.length),
+        shown,
+        ai.slotRatio(chosen),
       );
       const url = await uploadToCloudinary(buffer, "ai-generated-image.png");
       res.json({ url });
@@ -6493,41 +6481,46 @@ Respond with ONLY valid JSON, no markdown, no extra text, in this exact shape:
       res.status(err?.noKey ? 503 : 500).json({
         message: err?.message || "AI image generation failed",
         noKey: !!err?.noKey,
+        noCredit: !!err?.noCredit,
       });
     }
   });
 
   // ── AI video for banners ─────────────────────────────────────────────────
   // Generation takes a minute or more, so it runs as a job: start it, then ask for its state.
-  const aiVideoJobs = new Map<string, { status: "running" | "done" | "error"; url?: string; message?: string; noKey?: boolean; at: number }>();
+  const aiVideoJobs = new Map<string, { status: "running" | "done" | "error"; url?: string; message?: string; noKey?: boolean; noCredit?: boolean; at: number }>();
   app.post("/api/admin/ai-generate-video", async (req, res) => {
     if (!req.isAuthenticated() || (req.user as any).role !== "admin") {
       return res.status(401).json({ message: "Unauthorized" });
     }
-    const { prompt, imageUrl } = req.body as { prompt?: string; imageUrl?: string };
+    /** `photo`: a photo of the site to bring to life as it is; without it, a new one is photographed first. */
+    const { prompt, photo } = req.body as Place & { prompt?: string; photo?: string };
     if (!prompt || typeof prompt !== "string" || !prompt.trim()) {
       return res.status(400).json({ message: "prompt required" });
     }
+    if (photo && !sitePhoto(photo)) return res.status(400).json({ message: "photo must be one of the shop's own" });
     if (!process.env.GEMINI_API_KEY) {
       return res.status(503).json({ message: "GEMINI_API_KEY is not configured.", noKey: true });
     }
     for (const [id, job] of aiVideoJobs) if (Date.now() - job.at > 60 * 60 * 1000) aiVideoJobs.delete(id);
     const jobId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
     aiVideoJobs.set(jobId, { status: "running", at: Date.now() });
-    // Banner clips are always generated fresh from the description, never from an existing photo.
-    void imageUrl;
-    const source = "";
     (async () => {
       try {
-        const { generateVideoFromPrompt } = await import("./aiPhotoGen");
-        const buffer = await generateVideoFromPrompt(prompt.trim().slice(0, 400), source || undefined);
+        const { generateBannerClip, animateSitePhoto } = await import("./aiPhotoGen");
+        let buffer: Buffer;
+        if (photo) buffer = await animateSitePhoto(photo);
+        else {
+          const { photos, of } = await shopPhotos(req.body, 1);
+          buffer = await generateBannerClip((photos.length && of) || prompt.trim().slice(0, 400), photos);
+        }
         // Banner clips fill large areas of the page, so they are kept at full size and high
         // quality (the default squeezes videos to 720px, which looks soft when stretched).
         const url = await uploadVideoToCloudinary(buffer, "ai-banner-video.mp4", { maxWidth: 1920, crf: 19 });
         aiVideoJobs.set(jobId, { status: "done", url, at: Date.now() });
       } catch (err: any) {
         console.error("[ai-generate-video]", err?.message || err);
-        aiVideoJobs.set(jobId, { status: "error", message: err?.message || "AI video generation failed", noKey: !!err?.noKey, at: Date.now() });
+        aiVideoJobs.set(jobId, { status: "error", message: err?.message || "AI video generation failed", noKey: !!err?.noKey, noCredit: !!err?.noCredit, at: Date.now() });
       }
     })();
     res.json({ jobId });
@@ -6538,7 +6531,7 @@ Respond with ONLY valid JSON, no markdown, no extra text, in this exact shape:
     }
     const job = aiVideoJobs.get(req.params.jobId);
     if (!job) return res.status(404).json({ status: "error", message: "Job not found (the server may have restarted)." });
-    res.json({ status: job.status, url: job.url, message: job.message, noKey: job.noKey });
+    res.json({ status: job.status, url: job.url, message: job.message, noKey: job.noKey, noCredit: job.noCredit });
   });
 
 

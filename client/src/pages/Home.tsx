@@ -31,6 +31,7 @@ import {
   optimizeCloudinaryUrl,
   optimizeCloudinaryVideoUrl,
   blurCloudinaryUrl,
+  clipPoster,
 } from "@/lib/utils";
 import { categoryHref, subcategoryHref } from "@/lib/storefront";
 
@@ -510,7 +511,7 @@ export default function Home() {
 
   // Preload the first hero image as soon as its URL is known.
   useEffect(() => {
-    const preloadUrl = optimizeCloudinaryUrl(heroImage, 1440) || heroImage;
+    const preloadUrl = (heroVideo && clipPoster(heroVideo)) || optimizeCloudinaryUrl(heroImage, 1440) || heroImage;
     if (!preloadUrl) return;
     document.head
       .querySelectorAll("link[data-hero-preload]")
@@ -1198,9 +1199,7 @@ export default function Home() {
                     {tl.video ? (
                       <AutoplayVideo
                         src={optimizeCloudinaryVideoUrl(tl.video) || tl.video}
-                        poster={
-                          optimizeCloudinaryUrl(tl.img) || tl.img || undefined
-                        }
+                        poster={clipPoster(tl.video, optimizeCloudinaryUrl(tl.img) || tl.img)}
                         className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
                       />
                     ) : tl.img ? (
@@ -1231,11 +1230,7 @@ export default function Home() {
                             optimizeCloudinaryVideoUrl(centerVideo) ||
                             centerVideo
                           }
-                          poster={
-                            optimizeCloudinaryUrl(centerImage) ||
-                            centerImage ||
-                            undefined
-                          }
+                          poster={clipPoster(centerVideo, optimizeCloudinaryUrl(centerImage) || centerImage)}
                           className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
                         />
                       ) : (
@@ -1278,9 +1273,7 @@ export default function Home() {
                     {tr.video ? (
                       <AutoplayVideo
                         src={optimizeCloudinaryVideoUrl(tr.video) || tr.video}
-                        poster={
-                          optimizeCloudinaryUrl(tr.img) || tr.img || undefined
-                        }
+                        poster={clipPoster(tr.video, optimizeCloudinaryUrl(tr.img) || tr.img)}
                         className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
                       />
                     ) : tr.img ? (
@@ -1305,9 +1298,7 @@ export default function Home() {
                     {bl.video ? (
                       <AutoplayVideo
                         src={optimizeCloudinaryVideoUrl(bl.video) || bl.video}
-                        poster={
-                          optimizeCloudinaryUrl(bl.img) || bl.img || undefined
-                        }
+                        poster={clipPoster(bl.video, optimizeCloudinaryUrl(bl.img) || bl.img)}
                         className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
                       />
                     ) : bl.img ? (
@@ -1331,9 +1322,7 @@ export default function Home() {
                     {br.video ? (
                       <AutoplayVideo
                         src={optimizeCloudinaryVideoUrl(br.video) || br.video}
-                        poster={
-                          optimizeCloudinaryUrl(br.img) || br.img || undefined
-                        }
+                        poster={clipPoster(br.video, optimizeCloudinaryUrl(br.img) || br.img)}
                         className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
                       />
                     ) : br.img ? (
@@ -1409,7 +1398,8 @@ export default function Home() {
                           alt=""
                           loading="lazy"
                           decoding="async"
-                          className="row-fade absolute inset-0 m-auto max-h-[90%] max-w-[96%] mix-blend-multiply"
+                          /* (A row made by the AI has no background: it stands on the banner as it is.) */
+                          className={`absolute inset-0 m-auto max-h-[90%] max-w-[96%] ${rowBg === "clear" ? "" : "row-fade mix-blend-multiply"}`}
                           style={wash ? { filter: `url(#row-wash-${id})` } : undefined}
                           data-testid={`img-category-row-${id}`}
                         />

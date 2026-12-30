@@ -4,6 +4,7 @@ import { LucerneMark } from "@/components/ui/BrandButterfly";
 import { AutoplayVideo } from "@/components/ui/AutoplayVideo";
 import { useLanguage } from "@/i18n";
 import { splitAccent } from "@/lib/storefront";
+import { clipPoster } from "@/lib/utils";
 
 interface PageHeroProps {
   image: string;
@@ -91,7 +92,7 @@ export function PageHero({
               <AutoplayVideo
                 src={video}
                 preload="auto"
-                poster={image || undefined}
+                poster={clipPoster(video, image)}
                 className="h-full w-full object-cover"
                 style={{ objectPosition: videoPosition }}
               />

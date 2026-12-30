@@ -8,6 +8,7 @@ import {
   optimizeCloudinaryUrl,
   optimizeCloudinaryVideoUrl,
   blurCloudinaryUrl,
+  clipPoster,
 } from "@/lib/utils";
 import { splitAccent } from "@/lib/storefront";
 
@@ -148,7 +149,7 @@ export function HeroSlider({ slides, isAr }: { slides: HeroSlide[]; isAr: boolea
                     <AutoplayVideo
                       src={optimizeCloudinaryVideoUrl(slide.video, 1440)}
                       preload={i === 0 ? "auto" : "metadata"}
-                      poster={optimizeCloudinaryUrl(slide.image, 1440) || undefined}
+                      poster={clipPoster(slide.video, optimizeCloudinaryUrl(slide.image, 1440))}
                       className="h-full w-full object-cover"
                       style={{ objectPosition: slide.videoPosition || "50% 50%" }}
                     />

@@ -69,6 +69,8 @@ jobs:
         run: node_modules/.bin/tsx script/test-sheets.ts
       - name: A barcode label for every piece of a colour
         run: node_modules/.bin/tsx script/test-labels.ts
+      - name: What the pictures and clips of the shop's pages show
+        run: node_modules/.bin/tsx script/test-shop-pictures.ts
       - name: The bulk upload's products follow the photos' groups
         run: node_modules/.bin/tsx script/test-bulk-cards.ts
       - name: Work saved as it is done, on several devices at once

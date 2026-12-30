@@ -208,6 +208,9 @@ export function getVideoPosterUrl(url: string | null | undefined): string | unde
     .replace(/\.[^./?]+(\?.*)?$/, ".jpg");
 }
 
+/** What a banner shows until its clip plays: the clip's own first picture, so nothing jumps when it starts, or else the banner's photo. */
+export const clipPoster = (video: string | null | undefined, photo?: string | null): string | undefined => getVideoPosterUrl(video) || photo || undefined;
+
 /**
  * Resolves the correct thumbnail for an order/cart line item: if the item
  * has a color and the product has a matching color variant with its own
