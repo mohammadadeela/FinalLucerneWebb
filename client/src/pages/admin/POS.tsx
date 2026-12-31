@@ -5909,7 +5909,7 @@ ${noteHtml}
                   )}
                   {isAdmin && !pickerEdit && <EditButton text={ar ? "تعديل السعر" : "Edit price"} compact onClick={() => setPickerEdit("price")} testId="button-edit-product-price" />}
                 </div>
-                <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+                <div className="mt-1 flex flex-wrap items-center justify-between gap-2 sm:mt-1.5">
                   <p className={`text-sm font-semibold ${pickerAvail <= 3 && pickerAvail > 0 ? "text-orange-500" : "text-muted-foreground"}`}>
                     {ar ? `مخزون: ${pickerProduct.stockQuantity}` : `Stock: ${pickerProduct.stockQuantity}`}
                   </p>
