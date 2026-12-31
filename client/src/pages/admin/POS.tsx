@@ -102,7 +102,8 @@ import { CashWithdrawals, allTaken, useWithdrawals } from "@/components/pos/Cash
 import { WithdrawalsReport, withdrawnSum } from "@/components/pos/WithdrawalsReport";
 import InvoiceSwapDialog from "@/components/pos/InvoiceSwapDialog";
 import { InvoiceEditDialog, InvoiceEditsNote } from "@/components/pos/InvoiceEdit";
-import { getPosSizeHints } from "@/components/pos/pieces";
+import { getPosSizeHints, listPriceOf, sizesOf, stockOf } from "@/components/pos/pieces";
+import { EditButton, PriceEdit, SizesEdit } from "@/components/pos/ProductEdit";
 import { isCode, useScanned } from "@/lib/scanner";
 import { takesNumbers } from "@/lib/readyFields";
 import { bestSellersFirst, useSoldAtTill } from "@/lib/soldAtTill";
@@ -1746,6 +1747,8 @@ export default function POS() {
   const [pickerColor, setPickerColor] = useState("");
   const [pickerQty, setPickerQty] = useState(1);
   const [pickerIsHintSize, setPickerIsHintSize] = useState(false);
+  // Its price or its sizes are being put right (admin only): the window shows that alone meanwhile.
+  const [pickerEdit, setPickerEdit] = useState<"price" | "sizes" | null>(null);
 
   /* Dashboard */
   const [expandedOrder, setExpandedOrder] = useState<any | null>(null);
@@ -1823,7 +1826,7 @@ export default function POS() {
   const swapOpenRef = useRef(false);
   // Cash being taken out of the drawer.
   const [cashOpen, setCashOpen] = useState(false);
-  swapOpenRef.current = !!swapTarget || !!pieceReturn || !!editTarget || cashOpen;
+  swapOpenRef.current = !!swapTarget || !!pieceReturn || !!editTarget || cashOpen || !!pickerEdit;
 
   /* Collapsible cart extras */
   const [showNote, setShowNote] = useState(false);
@@ -3108,6 +3111,7 @@ export default function POS() {
   /* ── Picker ──────────────────────────────────────────────────────── */
   const openPicker = (product: Product, matchedColorName?: string) => {
     setPickerIsHintSize(false);
+    setPickerEdit(null);
     const colors = (product.colorVariants as ColorVariant[] | undefined) || [];
     const sizes = (product.sizes as string[]) || [];
     // If the scan matched a color-specific barcode, jump straight to that
@@ -3147,6 +3151,28 @@ export default function POS() {
     setPickerProduct(product);
     setPickerColor(firstColor);
     setPickerSize(firstAvailSize);
+    setPickerQty(1);
+  };
+
+  const closePicker = () => {
+    setPickerProduct(null);
+    setPickerEdit(null);
+    cursorHome();
+  };
+  /** Its price or its sizes were put right in the window: the window goes on with them, and so do its pieces on the open invoice. */
+  const pickerOpen = useRef<number | null>(null);
+  pickerOpen.current = pickerProduct?.id ?? null;
+  const pickerSaved = (saved: Product) => {
+    const price = pickerEdit === "price";
+    setCart((all) => (all.some((i) => i.product.id === saved.id) ? all.map((i) => (i.product.id === saved.id ? { ...i, product: saved, ...(price ? { unitPrice: listPriceOf(saved) } : {}) } : i)) : all));
+    // (Closed while it was being saved: it stays closed.)
+    if (pickerOpen.current !== saved.id) return;
+    setPickerEdit(null);
+    setPickerProduct(saved);
+    if (price) return;
+    const left = (size: string) => stockOf(saved, pickerColor, size);
+    setPickerSize((was) => (was && left(was) > 0 ? was : sizesOf(saved, pickerColor).find((size) => left(size) > 0) ?? ""));
+    setPickerIsHintSize(false);
     setPickerQty(1);
   };
 
@@ -4048,6 +4074,7 @@ ${noteHtml}
   // From a product's sales window: show that invoice in the invoice list (search by its number).
   const openInvoiceFromSales = (invoiceId: number) => {
     setPickerProduct(null);
+    setPickerEdit(null);
     setActiveTab("dashboard");
     setInvoiceQuery(String(invoiceId));
     setTimeout(() => {
@@ -4259,6 +4286,38 @@ ${noteHtml}
           ? getAvailableStock(pickerProduct, undefined, pickerColor || undefined)
           : 0
     : 0;
+
+  /** The window's choice of colour, while a piece is chosen and while the sizes are put right. */
+  const pickerColours = pickerProduct && ((pickerProduct.colorVariants as ColorVariant[] | undefined) || []).length > 1 && (
+    <div>
+      <label className="text-sm font-bold uppercase tracking-wide text-muted-foreground mb-3 block">
+        {ar ? "اللون" : "Color"}
+      </label>
+      <div className="flex gap-2 flex-wrap">
+        {((pickerProduct.colorVariants as ColorVariant[]) || []).map((cv) => (
+          <button
+            key={cv.name}
+            onClick={() => {
+              const sizes = (pickerProduct.sizes as string[]) || [];
+              const inv = cv.sizeInventory as Record<string, number> | undefined;
+              const firstAvail = sizes.find((sz) => inv ? (inv[sz] ?? 0) > 0 : pickerProduct.stockQuantity > 0) ?? "";
+              setPickerColor(cv.name);
+              setPickerSize(firstAvail);
+              setPickerQty(1);
+              setPickerIsHintSize(false);
+            }}
+            className={`flex items-center gap-2 px-4 py-3 text-sm font-semibold border-2 rounded-2xl transition-colors active:scale-95 ${pickerColor === cv.name ? "bg-foreground text-background border-foreground shadow-md" : "border-border hover:bg-muted"}`}
+          >
+            <span
+              className="w-4 h-4 rounded-full border border-white/30 shadow-sm flex-shrink-0"
+              style={{ backgroundColor: cv.colorCode }}
+            />
+            {colourName(cv.name)}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 
   /* ══════════════════════════════════════════════════════════════════ */
   cardActionsRef.current = { open: (p) => openPicker(p), barcode: printProductBarcode };
@@ -5812,11 +5871,8 @@ ${noteHtml}
       {/* ── Product Picker Modal ─────────────────────────────────────── */}
       {pickerProduct && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4"
-          onClick={() => {
-            setPickerProduct(null);
-            cursorHome();
-          }}
+          className={`fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4 ${pickerEdit && oskTarget ? "lg:pe-[max(1rem,calc(77rem-100vw))]" : ""}`}
+          onClick={() => { if (!pickerEdit) closePicker(); }}
         >
           <div
             className="flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-3xl bg-background shadow-2xl sm:max-w-lg sm:rounded-3xl"
@@ -5836,7 +5892,7 @@ ${noteHtml}
                 <h3 className="font-bold text-lg leading-tight">
                   {ar ? (pickerProduct as any).nameAr || pickerProduct.name : pName(pickerProduct)}
                 </h3>
-                <p className="text-base mt-1.5">
+                <div className="mt-1.5 flex min-h-9 flex-wrap items-center justify-between gap-2 text-base">
                   {pickerProduct.discountPrice ? (
                     <span className="flex items-baseline gap-2">
                       <span className="text-red-600 font-bold text-xl ltr-num">
@@ -5851,7 +5907,8 @@ ${noteHtml}
                       ₪{parseFloat(pickerProduct.price as string).toFixed(2)}
                     </span>
                   )}
-                </p>
+                  {isAdmin && !pickerEdit && <EditButton text={ar ? "تعديل السعر" : "Edit price"} compact onClick={() => setPickerEdit("price")} testId="button-edit-product-price" />}
+                </div>
                 <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
                   <p className={`text-sm font-semibold ${pickerAvail <= 3 && pickerAvail > 0 ? "text-orange-500" : "text-muted-foreground"}`}>
                     {ar ? `مخزون: ${pickerProduct.stockQuantity}` : `Stock: ${pickerProduct.stockQuantity}`}
@@ -5873,55 +5930,32 @@ ${noteHtml}
                 </div>
               </div>
               <button
-                onClick={() => {
-                  setPickerProduct(null);
-                  cursorHome();
-                }}
+                onClick={closePicker}
                 className="w-11 h-11 flex items-center justify-center rounded-2xl border-2 border-border text-muted-foreground hover:text-foreground hover:border-foreground/40 transition-colors flex-shrink-0 active:scale-95"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
+            {pickerEdit === "price" ? (
+              <PriceEdit product={pickerProduct} ar={ar} onClose={() => setPickerEdit(null)} onSaved={pickerSaved} />
+            ) : pickerEdit === "sizes" ? (
+              <SizesEdit product={pickerProduct} color={pickerColor} shoes={shoeCategoryIds.has(Number(pickerProduct.categoryId))} ar={ar} colours={pickerColours} onClose={() => setPickerEdit(null)} onSaved={pickerSaved} />
+            ) : (
+            <>
             <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-4 sm:p-5">
-              {/* Color */}
-              {((pickerProduct.colorVariants as ColorVariant[] | undefined) || []).length > 1 && (
-                <div>
-                  <label className="text-sm font-bold uppercase tracking-wide text-muted-foreground mb-3 block">
-                    {ar ? "اللون" : "Color"}
-                  </label>
-                  <div className="flex gap-2 flex-wrap">
-                    {((pickerProduct.colorVariants as ColorVariant[]) || []).map((cv) => (
-                      <button
-                        key={cv.name}
-                        onClick={() => {
-                          const sizes = (pickerProduct.sizes as string[]) || [];
-                          const inv = cv.sizeInventory as Record<string, number> | undefined;
-                          const firstAvail = sizes.find((sz) => inv ? (inv[sz] ?? 0) > 0 : pickerProduct.stockQuantity > 0) ?? "";
-                          setPickerColor(cv.name);
-                          setPickerSize(firstAvail);
-                          setPickerQty(1);
-                          setPickerIsHintSize(false);
-                        }}
-                        className={`flex items-center gap-2 px-4 py-3 text-sm font-semibold border-2 rounded-2xl transition-colors active:scale-95 ${pickerColor === cv.name ? "bg-foreground text-background border-foreground shadow-md" : "border-border hover:bg-muted"}`}
-                      >
-                        <span
-                          className="w-4 h-4 rounded-full border border-white/30 shadow-sm flex-shrink-0"
-                          style={{ backgroundColor: cv.colorCode }}
-                        />
-                        {colourName(cv.name)}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
+              {pickerColours}
 
-              {/* Size */}
-              {pickerSizes.length > 0 && (
+              {/* Size (the admin sees it for a colour that has none yet, to add them) */}
+              {(pickerSizes.length > 0 || (isAdmin && ((pickerProduct.sizes as string[]) || []).length > 0)) && (
                 <div>
-                  <label className="text-sm font-bold uppercase tracking-wide text-muted-foreground mb-3 block">
-                    {ar ? "المقاس" : "Size"}
-                  </label>
+                  {/* (The button takes no height of its own: the window is as tall as without it, and its end stays in sight.) */}
+                  <div className="-mt-1 mb-4 flex h-5 items-center justify-between gap-2">
+                    <label className="text-sm font-bold uppercase tracking-wide text-muted-foreground">
+                      {ar ? "المقاس" : "Size"}
+                    </label>
+                    {isAdmin && <EditButton text={ar ? "تعديل المقاسات" : "Edit sizes"} onClick={() => setPickerEdit("sizes")} testId="button-edit-product-sizes" />}
+                  </div>
                   <div className="flex gap-2 flex-wrap">
                     {pickerSizes.map((s) => {
                       const avail = getAvailableStock(pickerProduct, s, pickerColor || undefined);
@@ -6092,6 +6126,8 @@ ${noteHtml}
                       : `Add ${pickerQty} to invoice`}
               </button>
             </div>
+            </>
+            )}
           </div>
         </div>
       )}
