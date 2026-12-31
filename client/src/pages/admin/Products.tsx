@@ -19,6 +19,7 @@ import { NewCodeButton } from "@/components/pos/BarcodeCamera";
 import { isMobileOS } from "@/lib/device";
 import { useLocation } from "wouter";
 import { AdminLayout } from "@/components/layout/AdminLayout";
+import { CellsInSight, RowsInSight } from "@/components/InSight";
 import { BulkUploadTab } from "@/components/admin/BulkUploadTab";
 import { ProductCostField } from "@/components/admin/ProductCostField";
 import { R2VideoPickerDialog, type R2Video } from "@/components/admin/R2VideoPicker";
@@ -1888,6 +1889,16 @@ export default function Products() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [filteredProducts, categories, subcategoriesData, language],
   );
+  /** What the widths of the table's columns depend on. */
+  const productWords = ([
+    (p) => pName(p),
+    (p) => p.categoryId,
+    (p) => (p as any).subcategoryId,
+    (p) => ((p as any).discountPrice ? `${p.price} ${(p as any).discountPrice}` : p.price),
+    (p) => "•".repeat(((p as any).colorVariants ?? []).length),
+    (p) => ((p as any).colorVariants ?? []).map((v: ColorVariant) => `${v.name}:${Object.values(v.sizeInventory).reduce((sum, q) => sum + q, 0)}`).join(" "),
+    (p) => [p.isFeatured, p.isNewArrival, (p as any).isBestSeller].filter(Boolean).length,
+  ] as ((p: Product) => unknown)[]).map((word) => (row: GroupedRow) => (row.kind === "product" ? word(row.product) : ""));
 
   const allLowStockProducts = useMemo(
     () => (products ?? []).filter((p) => p.stockQuantity <= LOW_STOCK_MAX),
@@ -7031,7 +7042,8 @@ export default function Products() {
                   </TableCell>
                 </TableRow>
               ) : (
-                groupedProductRows.map((row) => {
+                <RowsInSight rows={groupedProductRows} keyOf={(row) => row.key} guess={81} columns={11} words={productWords}>
+                {(row) => {
                   if (row.kind === "category") {
                     return (
                       <TableRow key={row.key} className="hover:bg-transparent" data-testid={`group-${row.key}`}>
@@ -7337,7 +7349,8 @@ export default function Products() {
                       </TableCell>
                     </TableRow>
                   );
-                })
+                }}
+                </RowsInSight>
               )}
             </TableBody>
           </Table>
@@ -7355,7 +7368,8 @@ export default function Products() {
               <div className="w-7 h-7 rounded-full border-2 border-foreground/20 border-t-foreground animate-spin" />
             </div>
           ) : (
-            groupedProductRows.map((row) => {
+            <CellsInSight rows={groupedProductRows} keyOf={(row) => row.key} guess={212} always={(row) => row.kind !== "product"} empty={(_row, style) => <div style={style} />}>
+            {(row) => {
               if (row.kind === "category") {
                 return (
                   <div key={row.key} className="col-span-full mt-2 first:mt-0 rounded-md bg-foreground text-background px-3 py-2 font-bold text-sm" data-testid={`group-${row.key}`}>
@@ -7626,7 +7640,8 @@ export default function Products() {
                   </div>
                 </div>
               );
-            })
+            }}
+            </CellsInSight>
           )}
         </div>
       )}
@@ -10523,7 +10538,8 @@ export default function Products() {
               }
               return (
                 <div className="flex flex-wrap gap-2.5 sm:gap-3">
-                  {buildGroupedRows(allWithBarcode).map((row) => {
+                  <CellsInSight rows={buildGroupedRows(allWithBarcode)} keyOf={(row) => row.key} guess={185} always={(row) => row.kind !== "product"} empty={(_row, style) => <div className="w-[calc(50%-0.3125rem)] sm:w-[175px]" style={style} />}>
+                  {(row) => {
                     if (row.kind === "category") {
                       return (
                         <div key={row.key} className="w-full mt-1 first:mt-0 rounded-md bg-foreground text-background px-3 py-1.5 font-bold text-sm" data-testid={`group-barcode-${row.key}`}>
@@ -10684,7 +10700,8 @@ export default function Products() {
                         })()}
                       </div>
                     );
-                  })}
+                  }}
+                  </CellsInSight>
                 </div>
               );
             })()}

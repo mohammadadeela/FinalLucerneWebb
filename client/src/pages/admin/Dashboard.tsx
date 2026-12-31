@@ -46,6 +46,7 @@ import { Pencil,
 } from "lucide-react";
 import { posSale } from "@shared/posMath";
 import { AdminLayout } from "@/components/layout/AdminLayout";
+import { RowsInSight } from "@/components/InSight";
 import { useLanguage } from "@/i18n";
 import { actionCount, invoiceCount, pieceCount } from "@/lib/counted";
 import { Input } from "@/components/ui/input";
@@ -438,7 +439,8 @@ export default function Dashboard() {
                 <span className="flex-1 h-px bg-border" />
               </div>
               <div className="space-y-1">
-                {g.rows.map((r) => {
+                <RowsInSight rows={g.rows} keyOf={(r) => r.id} guess={56}>
+                {(r) => {
                   const a = effectiveAction(r);
                   const meta = ACTIONS[a];
                   const Icon = meta.icon;
@@ -477,7 +479,8 @@ export default function Dashboard() {
                       )}
                     </div>
                   );
-                })}
+                }}
+                </RowsInSight>
               </div>
             </div>
           ))}

@@ -3,6 +3,7 @@ import { useState, useEffect } from "react";
 import { useSearch } from "wouter";
 import { AdminLayout } from "@/components/layout/AdminLayout";
 import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
+import { RowsInSight, bringToSight } from "@/components/InSight";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient } from "@/lib/queryClient";
 import { apiRequest } from "@/lib/queryClient";
@@ -68,6 +69,17 @@ type AdminUser = {
   lastCity: string | null;
   totalSpent: string | null;
 };
+
+/** What the widths of the table's columns depend on. */
+const ACCOUNT_WORDS: ((u: AdminUser) => unknown)[] = [
+  (u) => `${u.fullName ?? ""}${u.role === "customer" && u.deliveredCount >= 2 && !u.isBlocked ? " VIP" : ""}`,
+  (u) => u.email,
+  (u) => u.phone,
+  (u) => u.lastCity || u.address,
+  (u) => u.role,
+  (u) => (u.isBlocked ? "blocked" : u.isVerified ? "verified" : "unverified"),
+  (u) => (u.orderCount > 0 ? `${u.deliveredCount} ${u.cancelledCount}${u.cancelledCount > 2 ? " often" : ""}` : ""),
+];
 
 function getInitials(name: string | null, email: string) {
   if (name && name.trim()) {
@@ -173,11 +185,7 @@ export default function AdminUsers() {
     setHighlightUserId(targetId);
     setViewingUser(user);
     window.history.replaceState({}, "", "/admin/users");
-    requestAnimationFrame(() => {
-      document
-        .getElementById(`row-user-${targetId}`)
-        ?.scrollIntoView({ behavior: "smooth", block: "center" });
-    });
+    bringToSight(`row-user-${targetId}`);
     const timer = window.setTimeout(() => setHighlightUserId(null), 6000);
     return () => window.clearTimeout(timer);
   }, [searchParams, users, isLoading]);
@@ -655,7 +663,8 @@ export default function AdminUsers() {
               </tr>
             </thead>
             <tbody>
-              {filtered.map((user) => {
+              <RowsInSight rows={filtered} keyOf={(user) => user.id} guess={64} columns={10} words={ACCOUNT_WORDS} stay={highlightUserId}>
+              {(user) => {
                 const isSelf = user.id === currentUser?.id;
                 const initials = getInitials(user.fullName, user.email);
                 const isBlocked = user.isBlocked ?? false;
@@ -1017,7 +1026,8 @@ export default function AdminUsers() {
                     </td>
                   </tr>
                 );
-              })}
+              }}
+              </RowsInSight>
             </tbody>
           </table>
         )}

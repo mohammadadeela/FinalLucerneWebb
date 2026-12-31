@@ -11,6 +11,7 @@ import { useLanguage, tx } from "@/i18n";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { Plus, Trash2, Pencil, X, Check, Copy, ToggleLeft, ToggleRight, Search, ChevronDown, TicketPercent, Mail, Send, Loader2, Crown, Users, UserCheck, MessageSquare } from "lucide-react";
 import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
+import { RowsInSight } from "@/components/InSight";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import type { DiscountCode } from "@shared/schema";
@@ -938,7 +939,8 @@ export default function DiscountCodes() {
                 {ar ? "لا توجد نتائج" : "No results"}
               </div>
             ) : (
-              filteredEmailUsers.map((u) => {
+              <RowsInSight rows={filteredEmailUsers} keyOf={(u) => u.id} guess={61}>
+              {(u) => {
                 const isBest = u.deliveredCount >= 2;
                 const initials = u.fullName
                   ? u.fullName.trim().split(" ").map((w) => w[0]).slice(0, 2).join("").toUpperCase()
@@ -983,7 +985,8 @@ export default function DiscountCodes() {
                     </div>
                   </label>
                 );
-              })
+              }}
+              </RowsInSight>
             )}
           </div>
 
@@ -1084,7 +1087,8 @@ export default function DiscountCodes() {
                 {ar ? "لا توجد نتائج" : "No results"}
               </div>
             ) : (
-              filteredWaUsers.map((u) => {
+              <RowsInSight rows={filteredWaUsers} keyOf={(u) => u.id} guess={61}>
+              {(u) => {
                 const isBest = u.deliveredCount >= 2;
                 const initials = u.fullName
                   ? u.fullName.trim().split(" ").map((w) => w[0]).slice(0, 2).join("").toUpperCase()
@@ -1126,7 +1130,8 @@ export default function DiscountCodes() {
                     </div>
                   </label>
                 );
-              })
+              }}
+              </RowsInSight>
             )}
           </div>
 

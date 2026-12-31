@@ -2,6 +2,7 @@ import { isPhoneWriting, localPhone, phoneMatchesSearch } from "@shared/phone";
 import { itemName, productLabel } from "@/lib/productNames";
 import { AdminLayout } from "@/components/layout/AdminLayout";
 import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
+import { RowsInSight } from "@/components/InSight";
 import { lostPieces, orderProblem, useOrders, useUpdateOrderStatus, useBulkUpdateOrderStatus, useOrder, useAddOrderItem, useUpdateOrderItem, useRemoveOrderItem } from "@/hooks/use-orders";
 import { paymentText } from "@shared/orderMoney";
 import { OrderItemEditor, type OrderItemSelection } from "@/components/admin/OrderItemEditor";
@@ -93,6 +94,15 @@ const STATUSES = [
 ] as const;
 type StatusFilter = (typeof STATUSES)[number];
 const ACTION_STATUSES = ["Pending", "ReadyForPickup", "OnTheWay", "Delivered", "Cancelled"];
+
+/** What the widths of the table's columns depend on. */
+const ORDER_WORDS: ((o: any) => unknown)[] = [
+  (o) => o.fullName,
+  (o) => (o.deliveryMethod === "pickup" ? "" : o.city),
+  (o) => o.status,
+  (o) => o.totalAmount,
+  (o) => (o.deliveryMethod === "pickup" ? `pickup ${o.pickupCode ?? ""}` : "") + (o.userId == null ? " guest" : ""),
+];
 
 /** Status choices that make sense for one order: pickup orders are never "on the way", delivery orders are
  *  never "ready for pickup". The order's current status always stays selectable so the box never goes blank. */
@@ -1812,7 +1822,8 @@ function OrdersPage({ only, onClose }: { only?: number; onClose?: () => void }) 
                 </TableCell>
               </TableRow>
             ) : (
-              filteredOrders?.map((o, index) => {
+              <RowsInSight rows={filteredOrders ?? []} keyOf={(o) => o.id} guess={73} columns={8} words={ORDER_WORDS}>
+                {(o, index) => {
                 const isSelected = selectedIds.has(o.id);
                 return (
                   <TableRow
@@ -1910,7 +1921,8 @@ function OrdersPage({ only, onClose }: { only?: number; onClose?: () => void }) 
                     </TableCell>
                   </TableRow>
                 );
-              })
+                }}
+              </RowsInSight>
             )}
           </TableBody>
         </Table>
@@ -1947,7 +1959,8 @@ function OrdersPage({ only, onClose }: { only?: number; onClose?: () => void }) 
             {t.admin.noOrders || tx("لا توجد طلبات", "No orders")}
           </div>
         ) : (
-          filteredOrders?.map((o, index) => {
+          <RowsInSight rows={filteredOrders ?? []} keyOf={(o) => o.id} guess={176}>
+            {(o, index) => {
             const isSelected = selectedIds.has(o.id);
             return (
               <div
@@ -2034,7 +2047,8 @@ function OrdersPage({ only, onClose }: { only?: number; onClose?: () => void }) 
                 </div>
               </div>
             );
-          })
+            }}
+          </RowsInSight>
         )}
       </div>
 

@@ -5,7 +5,7 @@ import { useState, useMemo, useEffect, useRef, type ElementType } from "react";
 import { SlidersHorizontal, ImageIcon } from "lucide-react";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
-import { ProductCard } from "@/components/ui/ProductCard";
+import { ProductCells } from "@/components/ui/ProductCells";
 import { PageHero } from "@/components/ui/PageHero";
 import { useProductsByCategory } from "@/hooks/use-products";
 import { useQuery } from "@tanstack/react-query";
@@ -295,9 +295,7 @@ export default function CategoryPage({ title, subtitle, categoryIds, heroImage, 
           </div>
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 min-[1700px]:grid-cols-5 gap-3 sm:gap-4">
-            {filtered.map((product, index) => (
-              <ProductCard key={product.id} product={product} priority={index < 4} />
-            ))}
+            <ProductCells products={filtered} eager={4} />
           </div>
         )}
           </div>

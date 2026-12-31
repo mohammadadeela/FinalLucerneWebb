@@ -8,7 +8,7 @@ import { SortMenu } from "@/components/SortMenu";
 import { SlidersHorizontal, X, Tag } from "lucide-react";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
-import { ProductCard } from "@/components/ui/ProductCard";
+import { ProductCells } from "@/components/ui/ProductCells";
 import { PageHero } from "@/components/ui/PageHero";
 import { useProducts } from "@/hooks/use-products";
 import { useCategories } from "@/hooks/use-categories";
@@ -440,9 +440,7 @@ export default function SalesPage() {
           </div>
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 min-[1700px]:grid-cols-5 gap-3 sm:gap-4">
-            {filtered.map((product) => (
-              <ProductCard key={product.id} product={product} />
-            ))}
+            <ProductCells products={filtered} eager={0} />
           </div>
         )}
           </div>
