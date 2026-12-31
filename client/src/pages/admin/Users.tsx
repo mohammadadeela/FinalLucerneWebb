@@ -3,7 +3,7 @@ import { useState, useEffect } from "react";
 import { useSearch } from "wouter";
 import { AdminLayout } from "@/components/layout/AdminLayout";
 import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
-import { RowsInSight, bringToSight } from "@/components/InSight";
+import { RowsInSight, bringToSight, dayWord } from "@/components/InSight";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient } from "@/lib/queryClient";
 import { apiRequest } from "@/lib/queryClient";
@@ -74,11 +74,12 @@ type AdminUser = {
 const ACCOUNT_WORDS: ((u: AdminUser) => unknown)[] = [
   (u) => `${u.fullName ?? ""}${u.role === "customer" && u.deliveredCount >= 2 && !u.isBlocked ? " VIP" : ""}`,
   (u) => u.email,
-  (u) => u.phone,
+  (u) => (u.phone ? `+${u.phone.replace(/^\+/, "")}` : ""),
   (u) => u.lastCity || u.address,
   (u) => u.role,
   (u) => (u.isBlocked ? "blocked" : u.isVerified ? "verified" : "unverified"),
   (u) => (u.orderCount > 0 ? `${u.deliveredCount} ${u.cancelledCount}${u.cancelledCount > 2 ? " often" : ""}` : ""),
+  (u) => dayWord(u.createdAt),
 ];
 
 function getInitials(name: string | null, email: string) {
@@ -663,7 +664,7 @@ export default function AdminUsers() {
               </tr>
             </thead>
             <tbody>
-              <RowsInSight rows={filtered} keyOf={(user) => user.id} guess={64} columns={10} words={ACCOUNT_WORDS} stay={highlightUserId}>
+              <RowsInSight rows={filtered} keyOf={(user) => user.id} guess={64} columns={10} words={[...ACCOUNT_WORDS, (user) => user.id === currentUser?.id]} stay={highlightUserId}>
               {(user) => {
                 const isSelf = user.id === currentUser?.id;
                 const initials = getInitials(user.fullName, user.email);

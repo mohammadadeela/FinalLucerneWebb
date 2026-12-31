@@ -2,7 +2,7 @@ import { isPhoneWriting, localPhone, phoneMatchesSearch } from "@shared/phone";
 import { itemName, productLabel } from "@/lib/productNames";
 import { AdminLayout } from "@/components/layout/AdminLayout";
 import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
-import { RowsInSight } from "@/components/InSight";
+import { RowsInSight, dayWord } from "@/components/InSight";
 import { lostPieces, orderProblem, useOrders, useUpdateOrderStatus, useBulkUpdateOrderStatus, useOrder, useAddOrderItem, useUpdateOrderItem, useRemoveOrderItem } from "@/hooks/use-orders";
 import { paymentText } from "@shared/orderMoney";
 import { OrderItemEditor, type OrderItemSelection } from "@/components/admin/OrderItemEditor";
@@ -97,10 +97,12 @@ const ACTION_STATUSES = ["Pending", "ReadyForPickup", "OnTheWay", "Delivered", "
 
 /** What the widths of the table's columns depend on. */
 const ORDER_WORDS: ((o: any) => unknown)[] = [
+  (o) => String(o.id).padStart(6, "0"),
+  (o) => dayWord(o.createdAt),
   (o) => o.fullName,
   (o) => (o.deliveryMethod === "pickup" ? "" : o.city),
   (o) => o.status,
-  (o) => o.totalAmount,
+  (o) => parseFloat(o.totalAmount).toFixed(2),
   (o) => (o.deliveryMethod === "pickup" ? `pickup ${o.pickupCode ?? ""}` : "") + (o.userId == null ? " guest" : ""),
 ];
 

@@ -1889,14 +1889,15 @@ export default function Products() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [filteredProducts, categories, subcategoriesData, language],
   );
-  /** What the widths of the table's columns depend on. */
+  /** What the widths of the table's columns depend on. (What is around the words, and what stays on one line, is written as "_".) */
   const productWords = ([
+    (p) => String(p.id).padStart(4, "0"),
     (p) => pName(p),
     (p) => p.categoryId,
     (p) => (p as any).subcategoryId,
-    (p) => ((p as any).discountPrice ? `${p.price} ${(p as any).discountPrice}` : p.price),
+    (p) => [(p as any).discountPrice, p.price].filter(Boolean).map((price) => parseFloat(price.toString()).toFixed(2)).join("_"),
     (p) => "•".repeat(((p as any).colorVariants ?? []).length),
-    (p) => ((p as any).colorVariants ?? []).map((v: ColorVariant) => `${v.name}:${Object.values(v.sizeInventory).reduce((sum, q) => sum + q, 0)}`).join(" "),
+    (p) => ((p as any).colorVariants ?? []).map((v: ColorVariant) => `__${v.name}:${Object.values(v.sizeInventory).reduce((sum, q) => sum + q, 0)}`).join(" "),
     (p) => [p.isFeatured, p.isNewArrival, (p as any).isBestSeller].filter(Boolean).length,
   ] as ((p: Product) => unknown)[]).map((word) => (row: GroupedRow) => (row.kind === "product" ? word(row.product) : ""));
 

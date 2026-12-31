@@ -91,20 +91,29 @@ const One = memo(function One({ row, index, draw }: { row: any; index: number; d
  * are: a table's columns are as wide as its rows need, so with these in it nothing moves sideways while it is scrolled.
  */
 function widest<T>(rows: readonly T[], words: readonly ((row: T) => unknown)[]): Set<T> {
-  const found = new Set<T>(), pen = document.createElement("canvas").getContext("2d");
+  const found = new Set<T>(), pen = document.createElement("canvas").getContext("2d"), letters = new Map<string, number>();
   if (pen) pen.font = `14px ${getComputedStyle(document.body).fontFamily}`;
+  const ink = (w: string) => pen?.measureText(w).width ?? w.length;
+  /** Its letters one by one: near enough to tell which few are worth measuring. */
+  const about = (w: string) => { let n = 0; for (const one of w) { let its = letters.get(one); if (its === undefined) letters.set(one, (its = ink(one))); n += its; } return n; };
   for (const word of words) {
     /** All that is said, and its single words: a cell that breaks its line is never narrower than the widest of them. */
     const said = new Map<string, T>(), parts = new Map<string, T>();
     for (const row of rows) { const w = String(word(row) ?? ""); if (!said.has(w)) said.set(w, row); }
     if (said.size <= 8) { said.forEach((row) => found.add(row)); continue; }
     said.forEach((row, w) => w.split(/\s+/).forEach((part) => { if (!parts.has(part)) parts.set(part, row); }));
-    // The longest by their letters, and of those the widest by their ink.
-    for (const some of [said, parts]) Array.from(some).sort(([a], [b]) => b.length - a.length).slice(0, 120)
-      .map(([w, row]) => ({ row, n: pen?.measureText(w).width ?? w.length })).sort((a, b) => b.n - a.n).slice(0, 3).forEach(({ row }) => found.add(row));
+    for (const some of [said, parts]) Array.from(some, ([w, row]) => ({ w, row, n: about(w) })).sort((a, b) => b.n - a.n).slice(0, 60)
+      .map(({ w, row }) => ({ row, n: ink(w) })).sort((a, b) => b.n - a.n).slice(0, 3).forEach(({ row }) => found.add(row));
   }
   return found;
 }
+
+/** The day of a moment as the tables write it, for the width of its column. (By hand: there are thousands of them.) */
+export const dayWord = (at?: string | Date | null) => {
+  if (!at) return "";
+  const day = new Date(at), two = (n: number) => String(n).padStart(2, "0");
+  return `${day.getFullYear()}-${two(day.getMonth() + 1)}-${two(day.getDate())}`;
+};
 
 /** Brings a row to the middle of the screen, once it is drawn. Those it passes take their true height on the way, so when it has stopped it is looked at once more. */
 export function bringToSight(id: string) {
@@ -145,8 +154,11 @@ export function RowsInSight<T>({ rows, keyOf, guess, columns, words, stay, child
   /** Where the screen is on the list, and how much of it it holds. (Plain numbers: a new object with the same two in it
       would count as a change, and draw the list again without end.) */
   const [top, setTop] = useState(0), [height, setHeight] = useState(() => window.innerHeight);
+  /** (The same rows in a new array, from a filter that is worked out at every press, are the same list.) */
+  const same = useRef(rows);
+  if (same.current !== rows && (same.current.length !== rows.length || rows.some((row, i) => row !== same.current[i]))) same.current = rows;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const wide = useMemo(() => (words ? widest(rows, words) : null), [rows]);
+  const wide = useMemo(() => (words ? widest(same.current, words) : null), [same.current]);
 
   const drawn: ReactElement[] = [];
   /** What stands in the page, in its order: a row, or an empty place and the height it was given. */
