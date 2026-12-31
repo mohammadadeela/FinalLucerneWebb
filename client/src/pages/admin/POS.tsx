@@ -110,6 +110,7 @@ import { SwapTick, SwapTickAll, SwapTicked } from "@/components/pos/SwapTicks";
 import { DeliveryPickList, PieceReturnDialog, PieceReturnNote } from "@/components/pos/PieceReturn";
 import { LucerneLockup } from "@/components/ui/BrandButterfly";
 import { HeldInvoices, type HeldInvoice } from "@/components/pos/HeldInvoices";
+import { LongList } from "@/components/pos/LongList";
 import { MoneyDone, type Done } from "@/components/pos/MoneyDone";
 import { pieceColour } from "@/lib/colorFamilies";
 import { counted, pieceCount } from "@/lib/counted";
@@ -1193,7 +1194,8 @@ function PosInvoicesColumn({
     }
     return full;
   };
-  const visibleOrders = orders.filter((o: any) => {
+  // (The lists and their sums go through every invoice: only when these or the filter change, not at each press on the page.)
+  const visibleOrders = useMemo(() => orders.filter((o: any) => {
     if (paymentFilter === "all") return true;
     // delivery: the sales sent out from the page (marked delivery on the POS), whatever they were paid with
     if (paymentFilter === "delivery") return (o.saleChannel ?? o.sale_channel) === "delivery";
@@ -1201,37 +1203,39 @@ function PosInvoicesColumn({
     if (paymentFilter === "cancelled" || isPosCancelled(o)) return paymentFilter === "cancelled" && isPosCancelled(o);
     const method = o.payment_method || o.paymentMethod || "cash";
     return method === paymentFilter;
-  });
+  }), [orders, paymentFilter]);
   // Invoices that came back whole stay in the list and out of every sum.
-  const standingOrders = visibleOrders.filter((o: any) => !isPosCancelled(o));
+  const standingOrders = useMemo(() => visibleOrders.filter((o: any) => !isPosCancelled(o)), [visibleOrders]);
   const cancelledCount = visibleOrders.length - standingOrders.length;
   const filters: PosPaymentFilter[] = ["all", "cash", "card", "split", "delivery"];
   if (paymentFilter === "cancelled" || orders.some(isPosCancelled)) filters.push("cancelled");
-  const visibleTotal = standingOrders.reduce(
-    (s: number, o: any) => s + getColumnAmount(o),
-    0,
-  );
-  // Cash/card actually collected across the currently visible invoices —
-  // this is what tells the admin how much is really in the cash drawer vs.
-  // how much went through the card machine, including each split
-  // invoice's own cash/card portions (previously split invoices' card
-  // amounts were invisible here, which under-counted the card total).
-  const visibleCash = standingOrders.reduce(
-    (s: number, o: any) => s + getColumnSplit(o).cash,
-    0,
-  );
-  const visibleCard = standingOrders.reduce(
-    (s: number, o: any) => s + getColumnSplit(o).card,
-    0,
-  );
-  // In the Split filter, show how much of the card portion has already
-  // been marked as transferred. Only transferred, card-eligible invoices
-  // contribute to this figure; the cash portion is never counted.
-  const visibleTransferredCard = standingOrders.reduce((s: number, o: any) => {
-    const transferred = o.transferred === true || o.transferred === "true";
-    if (!transferred || !canMarkPosOrderTransferred(o)) return s;
-    return s + getColumnSplit(o).card;
-  }, 0);
+  const { visibleTotal, visibleCash, visibleCard, visibleTransferredCard } = useMemo(() => ({
+    visibleTotal: standingOrders.reduce(
+      (s: number, o: any) => s + getColumnAmount(o),
+      0,
+    ),
+    // Cash/card actually collected across the currently visible invoices —
+    // this is what tells the admin how much is really in the cash drawer vs.
+    // how much went through the card machine, including each split
+    // invoice's own cash/card portions (previously split invoices' card
+    // amounts were invisible here, which under-counted the card total).
+    visibleCash: standingOrders.reduce(
+      (s: number, o: any) => s + getColumnSplit(o).cash,
+      0,
+    ),
+    visibleCard: standingOrders.reduce(
+      (s: number, o: any) => s + getColumnSplit(o).card,
+      0,
+    ),
+    // In the Split filter, show how much of the card portion has already
+    // been marked as transferred. Only transferred, card-eligible invoices
+    // contribute to this figure; the cash portion is never counted.
+    visibleTransferredCard: standingOrders.reduce((s: number, o: any) => {
+      const transferred = o.transferred === true || o.transferred === "true";
+      if (!transferred || !canMarkPosOrderTransferred(o)) return s;
+      return s + getColumnSplit(o).card;
+    }, 0),
+  }), [standingOrders, revenueScope, shoeCategoryIds, productCategoryById]);
   const selectedInColumn = visibleOrders.filter((o: any) =>
     selectedOrderIds.has(o.id),
   ).length;
@@ -1373,8 +1377,8 @@ function PosInvoicesColumn({
           {ar ? "لا توجد فواتير" : "No transactions"}
         </div>
       ) : (
-        <div className="max-h-[70dvh] divide-y divide-border overflow-y-auto md:max-h-96">
-          {visibleOrders.map((order: any, i: number) => {
+        <LongList rows={visibleOrders} keyOf={(order: any, i) => order.id ?? i} className="max-h-[70dvh] divide-y divide-border overflow-y-auto md:max-h-96">
+          {(order: any, i: number) => {
             const date = new Date(
               order.created_at || order.createdAt || Date.now(),
             );
@@ -1609,8 +1613,8 @@ function PosInvoicesColumn({
                 </div>
               </div>
             );
-          })}
-        </div>
+          }}
+        </LongList>
       )}
       {standingOrders.length > 0 && (
         <div className="border-t border-border bg-muted/40">
@@ -3975,18 +3979,19 @@ ${noteHtml}
   // for why: UTC-based day boundaries can misattribute orders placed near
   // local midnight to the wrong day depending on server timezone.
   const todayStr = format(new Date(), "yyyy-MM-dd");
-  const todayOrders = posOrders.filter((o: any) => {
+  // (Every invoice is gone through for these: only when the invoices change, not at each press on the page.)
+  const todayOrders = useMemo(() => posOrders.filter((o: any) => {
     const raw = o.created_at || o.createdAt;
     return !!raw && format(new Date(raw), "yyyy-MM-dd") === todayStr;
-  });
-  const todayRevenue = todayOrders.reduce(
+  }), [posOrders, todayStr]);
+  const todayRevenue = useMemo(() => todayOrders.reduce(
     (s: number, o: any) => s + saleOf(o).kept,
     0,
-  );
-  const totalRevenue = posOrders.reduce(
+  ), [todayOrders]);
+  const totalRevenue = useMemo(() => posOrders.reduce(
     (s: number, o: any) => s + saleOf(o).kept,
     0,
-  );
+  ), [posOrders]);
 
   // A search looks through every invoice, whatever day filter is on (an invoice scanned or
   // looked up by its customer is usually not from today).
