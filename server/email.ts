@@ -1,8 +1,5 @@
 import nodemailer from "nodemailer";
-import { spawn } from "child_process";
-import { existsSync } from "fs";
-import { sql } from "drizzle-orm";
-import { db, pool } from "./db";
+import { backupSql } from "./backup";
 import { getEnvStaffEmails } from "./staff-env";
 import { orderDiscounts } from "@shared/orderDiscounts";
 import { paymentText } from "@shared/orderMoney";
@@ -923,173 +920,7 @@ export async function sendDiscountCodeEmail(
 }
 
 /* ── Monthly database backup email ─────────────────────── */
-function resolvePgDumpBin(): string {
-  const candidates = [
-    process.env.PG_DUMP_PATH,
-    "/usr/bin/pg_dump",
-    "/usr/lib/postgresql/16/bin/pg_dump",
-    "/usr/lib/postgresql/15/bin/pg_dump",
-    "/usr/lib/postgresql/17/bin/pg_dump",
-    // Original Replit/Nix path — kept as a candidate so this still works
-    // if the app is ever run back in that environment.
-    "/nix/store/bgwr5i8jf8jpg75rr53rz3fqv5k8yrwp-postgresql-16.10/bin/pg_dump",
-  ].filter((p): p is string => Boolean(p));
-  for (const p of candidates) {
-    if (existsSync(p)) return p;
-  }
-  return "pg_dump"; // last resort — rely on PATH
-}
-const PG_DUMP_BIN = resolvePgDumpBin();
 const BACKUP_RECIPIENT = "mohammad.adeela@gmail.com";
-
-function pgDumpSql(): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    let sawData = false;
-    const proc = spawn(PG_DUMP_BIN, [
-      "--no-owner",
-      "--no-acl",
-      "--schema=public",
-      "--column-inserts",
-      process.env.DATABASE_URL!,
-    ]);
-    proc.stdout.on("data", (chunk: Buffer) => {
-      sawData = true;
-      chunks.push(chunk);
-    });
-    proc.stderr.on("data", (d: Buffer) =>
-      console.error("[backup] pg_dump stderr:", d.toString()),
-    );
-    proc.on("error", (err) => reject(err));
-    proc.on("close", (code) => {
-      if (code !== 0 || !sawData)
-        return reject(new Error(`pg_dump exited with code ${code}`));
-      resolve(Buffer.concat(chunks));
-    });
-  });
-}
-
-/**
- * Pure-JS full database dump (schema + primary keys + data + sequences),
- * used when the pg_dump binary isn't available on the host. Mirrors the
- * same approach as the admin "Download SQL Backup" button's fallback so the
- * monthly email always goes out with a restorable backup either way.
- */
-async function jsDumpSqlFallback(): Promise<Buffer> {
-  const out: string[] = [];
-  const date = new Date().toISOString();
-  out.push(`-- Lucerne Boutique JS backup`);
-  out.push(`-- Generated: ${date}`);
-  out.push(`-- WARNING: app-level dump (no functions/triggers/extensions)`);
-  out.push(``);
-  out.push(`SET statement_timeout = 0;`);
-  out.push(`SET client_encoding = 'UTF8';`);
-  out.push(`SET standard_conforming_strings = on;`);
-  out.push(``);
-
-  const tablesRes = await pool.query(
-    `SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE' ORDER BY table_name`,
-  );
-  const tables: string[] = tablesRes.rows.map((r: any) => r.table_name);
-
-  for (const t of tables) {
-    const cols = await pool.query(
-      `SELECT column_name, data_type, udt_name, is_nullable, column_default,
-              character_maximum_length, numeric_precision, numeric_scale
-       FROM information_schema.columns
-       WHERE table_schema='public' AND table_name=$1
-       ORDER BY ordinal_position`,
-      [t],
-    );
-    out.push(`DROP TABLE IF EXISTS "${t}" CASCADE;`);
-    const defs = cols.rows.map((c: any) => {
-      let type = c.data_type;
-      if (type === "USER-DEFINED" || type === "ARRAY") type = c.udt_name;
-      if (type === "character varying" && c.character_maximum_length)
-        type = `varchar(${c.character_maximum_length})`;
-      if (type === "numeric" && c.numeric_precision)
-        type = `numeric(${c.numeric_precision}${c.numeric_scale ? "," + c.numeric_scale : ""})`;
-      const nn = c.is_nullable === "NO" ? " NOT NULL" : "";
-      const def = c.column_default ? ` DEFAULT ${c.column_default}` : "";
-      return `  "${c.column_name}" ${type}${nn}${def}`;
-    });
-    out.push(`CREATE TABLE "${t}" (\n${defs.join(",\n")}\n);`);
-    out.push(``);
-  }
-
-  const pks = await db.execute(sql`
-    SELECT tc.table_name, kc.column_name
-    FROM information_schema.table_constraints tc
-    JOIN information_schema.key_column_usage kc
-      ON kc.constraint_name = tc.constraint_name AND kc.table_schema = tc.table_schema
-    WHERE tc.table_schema='public' AND tc.constraint_type='PRIMARY KEY'
-    ORDER BY tc.table_name, kc.ordinal_position
-  `);
-  const pkMap: Record<string, string[]> = {};
-  for (const r of pks.rows as any[]) {
-    (pkMap[r.table_name] ||= []).push(r.column_name);
-  }
-  for (const [tbl, cols] of Object.entries(pkMap)) {
-    out.push(`ALTER TABLE "${tbl}" ADD PRIMARY KEY (${cols.map((c) => `"${c}"`).join(", ")});`);
-  }
-  out.push(``);
-
-  const fmt = (v: any): string => {
-    if (v === null || v === undefined) return "NULL";
-    if (typeof v === "number" || typeof v === "bigint") return String(v);
-    if (typeof v === "boolean") return v ? "true" : "false";
-    if (v instanceof Date) return `'${v.toISOString()}'`;
-    if (Buffer.isBuffer(v)) return `'\\x${v.toString("hex")}'`;
-    if (Array.isArray(v)) return `'${JSON.stringify(v).replace(/'/g, "''")}'`;
-    if (typeof v === "object") return `'${JSON.stringify(v).replace(/'/g, "''")}'::jsonb`;
-    return `'${String(v).replace(/'/g, "''")}'`;
-  };
-  for (const t of tables) {
-    const r = await db.execute(sql`SELECT * FROM ${sql.identifier(t)}`);
-    if (r.rows.length === 0) continue;
-    const cols = r.fields.map((f: any) => `"${f.name}"`).join(", ");
-    out.push(`-- Data for ${t} (${r.rows.length} rows)`);
-    for (const row of r.rows as any[]) {
-      const vals = r.fields.map((f: any) => fmt(row[f.name])).join(", ");
-      out.push(`INSERT INTO "${t}" (${cols}) VALUES (${vals});`);
-    }
-    out.push(``);
-  }
-
-  for (const t of tables) {
-    // Only single-column primary keys can have an associated serial
-    // sequence — and not every table's PK is named "id" (e.g. the
-    // session-store table's PK is "sid"), so use the real column name
-    // collected in pkMap above instead of assuming "id".
-    const pkCols = pkMap[t];
-    if (!pkCols || pkCols.length !== 1) continue;
-    const pkCol = pkCols[0];
-    const seq = await pool.query(
-      `SELECT pg_get_serial_sequence($1, $2) AS seq`,
-      [t, pkCol],
-    );
-    const seqName = (seq.rows[0] as any)?.seq;
-    if (seqName) {
-      out.push(
-        `SELECT setval('${seqName}', COALESCE((SELECT MAX("${pkCol}") FROM "${t}"), 1));`,
-      );
-    }
-  }
-
-  return Buffer.from(out.join("\n"), "utf-8");
-}
-
-async function generateBackupSql(): Promise<Buffer> {
-  try {
-    return await pgDumpSql();
-  } catch (err: any) {
-    console.warn(
-      "[backup] pg_dump unavailable, falling back to JS dump:",
-      err?.message || err,
-    );
-    return jsDumpSqlFallback();
-  }
-}
 
 export async function sendMonthlyBackupEmail(): Promise<void> {
   const t = getTransporter();
@@ -1101,7 +932,7 @@ export async function sendMonthlyBackupEmail(): Promise<void> {
   }
   try {
     console.log("[backup] Generating monthly database backup…");
-    const sqlBuffer = await generateBackupSql();
+    const sqlBuffer = await backupSql();
     const date = new Date().toISOString().slice(0, 10);
     const filename = `lucerne-backup-${date}.sql`;
     await t.sendMail({

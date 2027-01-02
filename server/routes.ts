@@ -25,7 +25,6 @@ import { sendDiscountCodeWA, sendTextMessage, sendOtpWhatsApp, isWhatsAppConfigu
 import { sendTwilioSmsVerification, checkTwilioSmsVerification, isTwilioSmsConfigured, usesTwilioVerifyService } from "./twilioVerify";
 import ExcelJS from "exceljs";
 import rateLimit from "express-rate-limit";
-import { spawn } from "child_process";
 import fs from "fs";
 import { optimizeImage, optimizeVideo } from "./mediaOptimizer";
 import { detectIntent } from "./chatbot/intentDetector";
@@ -63,6 +62,7 @@ import { registerTillOrdersRoute } from "./tillOrders";
 import { registerOrderPaperRoute } from "./orderPaper";
 import { registerWithdrawalRoutes } from "./withdrawals";
 import { registerCartSuggestionRoutes } from "./cartSuggestions";
+import { backupSql } from "./backup";
 import { isStaffRole, settingsFor } from "./publicSettings";
 import { namesApart } from "../client/src/lib/colorFamilies";
 
@@ -4854,112 +4854,6 @@ export async function registerRoutes(
      ADMIN — DATABASE MANAGEMENT
   ═══════════════════════════════════════════════════════════════════ */
 
-  const PG_DUMP_NIX = "/nix/store/bgwr5i8jf8jpg75rr53rz3fqv5k8yrwp-postgresql-16.10/bin/pg_dump";
-  const PG_DUMP_BIN = (() => {
-    try {
-      if (require("fs").existsSync(PG_DUMP_NIX)) return PG_DUMP_NIX;
-    } catch {}
-    return process.env.PG_DUMP_PATH || "pg_dump";
-  })();
-
-  /* Pure-JS SQL dump used as a fallback when pg_dump is not available
-     (e.g. minimal Render/Heroku images). Dumps schema for public tables
-     plus row data as INSERT statements. Sufficient for app-level backup. */
-  async function jsDumpSql(): Promise<string> {
-    const out: string[] = [];
-    const date = new Date().toISOString();
-    out.push(`-- Lucerne Boutique JS backup`);
-    out.push(`-- Generated: ${date}`);
-    out.push(`-- WARNING: app-level dump (no functions/triggers/extensions)`);
-    out.push(``);
-    out.push(`SET statement_timeout = 0;`);
-    out.push(`SET client_encoding = 'UTF8';`);
-    out.push(`SET standard_conforming_strings = on;`);
-    out.push(``);
-
-    const tables = await getPublicTables();
-
-    /* Schema */
-    for (const t of tables) {
-      const cols = await pool.query(
-        `SELECT column_name, data_type, udt_name, is_nullable, column_default,
-                character_maximum_length, numeric_precision, numeric_scale
-         FROM information_schema.columns
-         WHERE table_schema='public' AND table_name=$1
-         ORDER BY ordinal_position`,
-        [t]
-      );
-      out.push(`DROP TABLE IF EXISTS "${t}" CASCADE;`);
-      const defs = cols.rows.map((c: any) => {
-        let type = c.data_type;
-        if (type === "USER-DEFINED" || type === "ARRAY") type = c.udt_name;
-        if (type === "character varying" && c.character_maximum_length)
-          type = `varchar(${c.character_maximum_length})`;
-        if (type === "numeric" && c.numeric_precision)
-          type = `numeric(${c.numeric_precision}${c.numeric_scale ? "," + c.numeric_scale : ""})`;
-        const nn = c.is_nullable === "NO" ? " NOT NULL" : "";
-        const def = c.column_default ? ` DEFAULT ${c.column_default}` : "";
-        return `  "${c.column_name}" ${type}${nn}${def}`;
-      });
-      out.push(`CREATE TABLE "${t}" (\n${defs.join(",\n")}\n);`);
-      out.push(``);
-    }
-
-    /* Primary keys */
-    const pks = await db.execute(sql`
-      SELECT tc.table_name, kc.column_name
-      FROM information_schema.table_constraints tc
-      JOIN information_schema.key_column_usage kc
-        ON kc.constraint_name = tc.constraint_name AND kc.table_schema = tc.table_schema
-      WHERE tc.table_schema='public' AND tc.constraint_type='PRIMARY KEY'
-      ORDER BY tc.table_name, kc.ordinal_position
-    `);
-    const pkMap: Record<string, string[]> = {};
-    for (const r of pks.rows as any[]) {
-      (pkMap[r.table_name] ||= []).push(r.column_name);
-    }
-    for (const [tbl, cols] of Object.entries(pkMap)) {
-      out.push(`ALTER TABLE "${tbl}" ADD PRIMARY KEY (${cols.map(c => `"${c}"`).join(", ")});`);
-    }
-    out.push(``);
-
-    /* Data */
-    const fmt = (v: any): string => {
-      if (v === null || v === undefined) return "NULL";
-      if (typeof v === "number" || typeof v === "bigint") return String(v);
-      if (typeof v === "boolean") return v ? "true" : "false";
-      if (v instanceof Date) return `'${v.toISOString()}'`;
-      if (Buffer.isBuffer(v)) return `'\\x${v.toString("hex")}'`;
-      if (Array.isArray(v)) return `'${JSON.stringify(v).replace(/'/g, "''")}'`;
-      if (typeof v === "object") return `'${JSON.stringify(v).replace(/'/g, "''")}'::jsonb`;
-      return `'${String(v).replace(/'/g, "''")}'`;
-    };
-    for (const t of tables) {
-      const r = await db.execute(sql`SELECT * FROM ${sql.identifier(t)}`);
-      if (r.rows.length === 0) continue;
-      const cols = r.fields.map((f: any) => `"${f.name}"`).join(", ");
-      out.push(`-- Data for ${t} (${r.rows.length} rows)`);
-      for (const row of r.rows as any[]) {
-        const vals = r.fields.map((f: any) => fmt(row[f.name])).join(", ");
-        out.push(`INSERT INTO "${t}" (${cols}) VALUES (${vals});`);
-      }
-      out.push(``);
-    }
-
-    /* Reset sequences for serial PKs */
-    for (const t of tables) {
-      const seq = await pool.query(
-        `SELECT pg_get_serial_sequence($1, 'id') AS seq`, [t]
-      );
-      const seqName = (seq.rows[0] as any)?.seq;
-      if (seqName) {
-        out.push(`SELECT setval('${seqName}', COALESCE((SELECT MAX(id) FROM "${t}"), 1));`);
-      }
-    }
-
-    return out.join("\n");
-  }
-
   async function getPublicTables(): Promise<string[]> {
     const r = await db.execute(sql`
       SELECT table_name FROM information_schema.tables
@@ -5161,68 +5055,19 @@ export async function registerRoutes(
     }
   });
 
-  /* Download full SQL backup. Tries pg_dump first; falls back to a
-     pure-JS dump so it works on hosts without pg_dump installed. */
+  /* Download the whole database (the same file as the monthly email's). */
   app.get("/api/admin/db/backup", async (req, res) => {
     if (!req.isAuthenticated() || (req.user as any).role !== "admin")
       return res.status(403).json({ message: "Forbidden" });
 
-    const date = new Date().toISOString().slice(0, 10);
-    const filename = `lucerne-backup-${date}.sql`;
-
-    /* Try pg_dump first */
-    const tryPgDump = (): Promise<boolean> =>
-      new Promise((resolve) => {
-        let started = false;
-        const pgDump = spawn(PG_DUMP_BIN, [
-          "--no-owner",
-          "--no-acl",
-          "--schema=public",
-          "--column-inserts",
-          process.env.DATABASE_URL!,
-        ]);
-
-        pgDump.on("error", (err: Error) => {
-          console.warn("pg_dump unavailable, falling back to JS dump:", err.message);
-          resolve(false);
-        });
-
-        pgDump.stdout.once("data", (chunk: Buffer) => {
-          if (!started) {
-            started = true;
-            res.setHeader("Content-Type", "application/sql; charset=utf-8");
-            res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
-            res.write(chunk);
-            pgDump.stdout.pipe(res);
-          }
-        });
-
-        pgDump.stderr.on("data", (data: Buffer) => {
-          console.error("pg_dump stderr:", data.toString());
-        });
-
-        pgDump.on("close", (code: number) => {
-          if (started) {
-            if (code !== 0) console.error(`pg_dump exited with code ${code}`);
-            resolve(true);
-          } else {
-            resolve(false);
-          }
-        });
-      });
-
     try {
-      const ok = await tryPgDump();
-      if (ok) return;
-
-      /* Fallback: pure-JS dump */
-      const sql = await jsDumpSql();
+      const file = await backupSql();
       res.setHeader("Content-Type", "application/sql; charset=utf-8");
-      res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
-      res.send(sql);
+      res.setHeader("Content-Disposition", `attachment; filename="lucerne-backup-${new Date().toISOString().slice(0, 10)}.sql"`);
+      res.send(file);
     } catch (err: any) {
       console.error("Backup failed:", err);
-      if (!res.headersSent) res.status(500).json({ message: "Backup failed: " + err.message });
+      res.status(500).json({ message: "Backup failed: " + err.message });
     }
   });
 
