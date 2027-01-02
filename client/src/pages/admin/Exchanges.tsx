@@ -17,6 +17,7 @@ import { ArrowLeftRight, Clock, CheckCircle2, XCircle, Loader2, ExternalLink, Sa
 import { Input } from "@/components/ui/input";
 import { format } from "date-fns";
 import { Link } from "wouter";
+import { opens } from "@/lib/opens";
 
 type AdminExchange = {
   id: number;
@@ -479,7 +480,7 @@ export default function AdminExchanges() {
                 <div key={ex.id} className="border border-border rounded-xl p-4 bg-background space-y-3" data-testid={`card-admin-exchange-${ex.id}`}>
                   <div className="flex items-start gap-3">
                     {ex.product?.mainImage && (
-                      <img src={ex.product.mainImage} alt="" className="w-16 h-20 object-cover rounded flex-shrink-0" />
+                      <img {...opens(ex.product.mainImage, productLabel(ex.product))} src={ex.product.mainImage} alt="" className="w-16 h-20 object-cover rounded flex-shrink-0" />
                     )}
                     <div className="flex-1 min-w-0">
                       <div className="flex items-start justify-between gap-2">

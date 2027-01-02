@@ -19,6 +19,7 @@ import {
   type StudioMedia,
 } from "@/lib/aiStudio";
 import { downloadProblem } from "@/lib/productPhotoDownload";
+import { opens } from "@/lib/opens";
 import { Choice, Field, JobList, productVariants, selectionCount, selectionItems, type Selection } from "@/components/admin/studio/StudioParts";
 
 const LIBRARY_KEY = ["/api/admin/ai-studio/media", "product"];
@@ -250,7 +251,7 @@ export function ProductVideoDialog({
                       const on = selection[product.id] || [];
                       return (
                         <li key={product.id} className="flex items-center gap-3 p-2.5" data-testid={`row-video-product-${product.id}`}>
-                          <img src={variants[on[0] ?? 0]?.image || product.mainImage} alt="" className="h-14 w-11 shrink-0 rounded-md bg-muted object-cover" />
+                          <img {...opens(variants[on[0] ?? 0]?.image || product.mainImage, productLabel(product))} src={variants[on[0] ?? 0]?.image || product.mainImage} alt="" className="h-14 w-11 shrink-0 rounded-md bg-muted object-cover" />
                           <div className="min-w-0 flex-1">
                             <p className="truncate text-sm font-medium">{isAr ? product.nameAr || product.name : productLabel(product)}</p>
                             <div className="mt-1.5 flex flex-wrap gap-1.5">

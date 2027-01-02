@@ -602,6 +602,10 @@ html:not(.admin-theme) video:not([controls])::-webkit-media-controls-enclosure {
   }
 }
 
+/* A picture that a press opens large (lib/opens.ts) */
+:where([data-photo]) { cursor: pointer; }
+@media (hover: hover) { :where([data-photo]) { cursor: zoom-in; } }
+
 /* The till's keyboard is up on an admin page (components/pos/OnScreenKeyboard.tsx; --keyboard is what it takes from the
    bottom of the screen): the window it types into stands above it, and the page can bring its last fields up over it. */
 html[data-keyboard] { scroll-padding: 6.5rem 0 calc(var(--keyboard) + 1rem); }

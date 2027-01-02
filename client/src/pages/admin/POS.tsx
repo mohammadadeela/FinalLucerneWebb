@@ -88,6 +88,7 @@ import {
 import ExcelJS from "exceljs";
 import type { Product, Category, ColorVariant, Subcategory } from "@shared/schema";
 import { optimizeCloudinaryUrl, sortSizes } from "@/lib/utils";
+import { opens } from "@/lib/opens";
 import { RECEIPT_INSTAGRAM_NAME, RECEIPT_INSTAGRAM_QR_SVG, RECEIPT_SITE_HOST, RECEIPT_SITE_QR_SVG } from "@/lib/receipt-qr";
 import { dayIsEmpty, daySummary, daySummaryPaper } from "@/lib/daySummary";
 import { labelsIn, labelsOf, printLabels, type Label } from "@/lib/barcodeLabels";
@@ -358,6 +359,7 @@ function ExchangeHistoryProductCard({
       <div className="w-9 h-10 rounded-md overflow-hidden border border-border bg-background shrink-0">
         {item.image ? (
           <img
+            {...opens(item.image, itemName(item.name, item.productId))}
             src={optimizeCloudinaryUrl(item.image, 120) || item.image}
             alt={itemName(item.name, item.productId)}
             className="w-full h-full object-cover"
@@ -1742,7 +1744,6 @@ export default function POS() {
 
   /* Product picker modal */
   const [pickerProduct, setPickerProduct] = useState<Product | null>(null);
-  const [cartImageView, setCartImageView] = useState<{ src: string; name: string } | null>(null);
   const [pickerSize, setPickerSize] = useState("");
   const [pickerColor, setPickerColor] = useState("");
   const [pickerQty, setPickerQty] = useState(1);
@@ -5354,10 +5355,8 @@ ${noteHtml}
                         className="flex gap-3 p-3.5 items-start hover:bg-muted/20 transition-colors short:p-2.5"
                       >
                         <button
-                          onClick={() => setCartImageView({
-                            src: getProductImage(item.product, item.color),
-                            name: pName(item.product),
-                          })}
+                          type="button"
+                          {...opens(getProductImage(item.product, item.color), pName(item.product))}
                           className="w-14 h-16 bg-muted overflow-hidden flex-shrink-0 rounded-xl relative group cursor-zoom-in short:h-14 short:w-12"
                         >
                           <img
@@ -5883,6 +5882,7 @@ ${noteHtml}
             <div className="flex shrink-0 items-start gap-3 border-b border-border p-4 sm:gap-4 sm:p-5">
               <div className="h-24 w-20 flex-shrink-0 overflow-hidden rounded-2xl bg-muted shadow-sm sm:h-28 sm:w-24">
                 <img
+                  {...opens(getProductImage(pickerProduct, pickerColor), pName(pickerProduct))}
                   src={getProductImage(pickerProduct, pickerColor)}
                   alt={pName(pickerProduct)}
                   className="w-full h-full object-cover"
@@ -6128,31 +6128,6 @@ ${noteHtml}
             </div>
             </>
             )}
-          </div>
-        </div>
-      )}
-
-      {/* ── Cart Image Lightbox ──────────────────────────────────────── */}
-      {cartImageView && (
-        <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4"
-          onClick={() => setCartImageView(null)}
-        >
-          <div className="relative max-w-sm w-full" onClick={(e) => e.stopPropagation()}>
-            <img
-              src={cartImageView.src}
-              alt={cartImageView.name}
-              className="w-full max-h-[80vh] object-contain rounded-2xl shadow-2xl"
-            />
-            <p className="text-center text-white text-sm font-semibold mt-3 drop-shadow">
-              {cartImageView.name}
-            </p>
-            <button
-              onClick={() => setCartImageView(null)}
-              className="absolute -top-3 -right-3 w-10 h-10 bg-background rounded-full flex items-center justify-center shadow-lg hover:bg-muted transition-colors border border-border"
-            >
-              <X className="w-5 h-5" />
-            </button>
           </div>
         </div>
       )}
@@ -6471,6 +6446,7 @@ ${noteHtml}
                               <div className="w-9 h-10 rounded-md overflow-hidden border border-border bg-muted shrink-0">
                                 {noteItem.image ? (
                                   <img
+                                    {...opens(noteItem.image, itemName(noteItem.name, noteItem.productId))}
                                     src={optimizeCloudinaryUrl(noteItem.image, 120) || noteItem.image}
                                     alt={itemName(noteItem.name, noteItem.productId)}
                                     className="w-full h-full object-cover"
@@ -6664,6 +6640,7 @@ ${noteHtml}
                           <div className="w-14 h-16 rounded-lg overflow-hidden bg-muted border border-border">
                             {imgSrc ? (
                               <img
+                                {...opens(imgSrc, itemName(item.name, item.productId))}
                                 src={isExchangeDetail ? optimizeCloudinaryUrl(imgSrc, 180) || imgSrc : imgSrc}
                                 alt={itemName(item.name, item.productId)}
                                 className="w-full h-full object-cover"
@@ -7243,6 +7220,7 @@ ${noteHtml}
                                 <SwapTick ticked={ticked} label={`${ar ? "تبديل مع غيرها:" : "Swap with others:"} ${itemName(item.name, item.productId)} ${item.size || ""}`} onChange={() => tickPiece(exchangeOrder, i)} testId={`tick-exchange-item-${i}`} />
                               )}
                               <img
+                                {...opens(productInfo && getProductImage(productInfo, item.color), itemName(item.name || productInfo?.name || "", item.productId))}
                                 src={productInfo ? getProductImage(productInfo, item.color) : "/placeholder-product.svg"}
                                 alt={itemName(item.name || productInfo?.name || "", item.productId)}
                                 className="w-14 h-14 rounded-lg object-cover border border-border bg-muted shrink-0"

@@ -2,6 +2,7 @@ import { Package } from "lucide-react";
 import type { ColorVariant, Product } from "@shared/schema";
 import { isProductNumber } from "@/lib/productNumber";
 import { optimizeCloudinaryUrl, sortSizes } from "@/lib/utils";
+import { opens } from "@/lib/opens";
 
 /* What the windows of an invoice need to know about a piece: its colours and sizes, how many there are of
    each, its photo and its price. */
@@ -69,13 +70,15 @@ export function answers(p: Product, search: string): boolean {
   return tokens.every((token) => haystack.includes(token));
 }
 
-export function Thumb({ src, alt, className }: { src: string; alt: string; className: string }) {
+/** Opens large at a press, with `name` under it. `still`: it doesn't, its row is what is chosen with the press. */
+export function Thumb({ src, name, still = false, className }: { src: string; name?: string; still?: boolean; className: string }) {
   return (
     <div className={`overflow-hidden rounded-lg border border-border bg-muted ${className}`}>
       {src ? (
         <img
+          {...(still ? {} : opens(src, name))}
           src={optimizeCloudinaryUrl(src, 180) || src}
-          alt={alt}
+          alt=""
           className="h-full w-full object-cover"
           loading="lazy"
           onError={(event) => {

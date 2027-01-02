@@ -11,6 +11,7 @@ import { Switch } from "@/components/ui/switch";
 import { ProductDownloadMenu } from "@/components/admin/ProductDownloadMenu";
 import { useState, useRef, useEffect, useMemo, useSyncExternalStore } from "react";
 import { getVideoPosterUrl, optimizeCloudinaryUrl } from "@/lib/utils";
+import { opens } from "@/lib/opens";
 import { getOriginalProductPhoto } from "@/lib/productAiSource";
 import JsBarcode from "jsbarcode";
 import { labelsIn, labelsOf, printLabels } from "@/lib/barcodeLabels";
@@ -9816,7 +9817,7 @@ export default function Products() {
                 <div className="flex items-center gap-3 text-xs text-muted-foreground bg-muted/30 px-3 py-2 border border-border rounded-md">
                   <span className="w-1.5 h-1.5 rounded-full bg-foreground flex-shrink-0" />
                   {language === "ar"
-                    ? "الأعمدة البا �زة مطلوبة، الباقية اختيارية"
+                    ? "الأعمدة البارزة مطلوبة، الباقية اختيارية"
                     : "Bold columns are required, others are optional"}
                   <span className="ms-auto">
                     {language === "ar"
@@ -10046,6 +10047,7 @@ export default function Products() {
                           className="flex items-center gap-2.5 p-2 bg-muted/20 border border-border hover:bg-muted/40 transition-colors group rounded-md"
                         >
                           <img
+                            {...opens(url)}
                             src={url}
                             alt=""
                             className="w-9 h-9 object-cover flex-shrink-0 border border-border rounded"
@@ -10142,7 +10144,7 @@ export default function Products() {
                             className="text-xs text-rose-500 hover:text-rose-700 flex items-center gap-1 mt-1"
                           >
                             <X className="w-3 h-3" />
-                            {language === "ar" ? "إزال � الملف" : "Remove"}
+                            {language === "ar" ? "إزالة الملف" : "Remove"}
                           </button>
                         </>
                       ) : (

@@ -1,5 +1,6 @@
 import { itemName, productLabel } from "@/lib/productNames";
 import { tx, useLanguage } from "@/i18n";
+import { opens } from "@/lib/opens";
 import { useEffect, useState, useRef, useCallback, type CSSProperties, type ReactNode } from "react";
 import BulkAIGenerate from "@/components/admin/BulkAIGenerate";
 import ImageCropDialog from "@/components/admin/ImageCropDialog";
@@ -258,6 +259,7 @@ function ImageUploadField({
           /* Without a photo the site shows its own banner: the mark on pink */
           : [{ aspect: shape.views[0].aspect, draw: <div className="flex h-full w-full items-center justify-center bg-blush"><LucerneMark className="h-[62%] w-auto text-berry/25" /></div> }]}
         badge={!value && <DefaultBadge />}
+        photo={value}
         onPick={choose}
         onClear={value ? () => replace("") : undefined}
         below={placing && value && <FocusPoint kind="image" src={value} position={normalizedPos} onChange={onChangePosition} />}
@@ -653,7 +655,7 @@ function CategoryCirclesCard({
                 <div className="flex flex-col items-center gap-3">
                   {values[cat.key] ? (
                     <div className="w-28 h-28 rounded-full overflow-hidden border-2 border-border shadow-sm">
-                      <img src={values[cat.key]} alt={cat.labelEn} className="w-full h-full object-cover" />
+                      <img {...opens(values[cat.key], tx(cat.labelAr, cat.labelEn))} src={values[cat.key]} alt={cat.labelEn} className="w-full h-full object-cover" />
                     </div>
                   ) : (
                     <div className="w-28 h-28 rounded-full border-2 border-dashed border-border bg-muted/20 flex items-center justify-center">
@@ -746,6 +748,7 @@ function SimpleImageUpload({ value, onChange, label, promptContext, whose, shape
       <MediaSlot
         views={value ? slotViews(shape, photoOf(value), name) : [{ aspect: shape.views[0].aspect, draw: <div className="flex h-full w-full items-center justify-center"><Image className="h-6 w-6 text-muted-foreground/40" /></div> }]}
         dashed={!value}
+        photo={value}
         onPick={choose}
         onClear={value ? () => onChange("") : undefined}
       >
@@ -824,7 +827,7 @@ function BestSellersCard({ values, onChange }: { values: Record<string, string>;
                 </select>
                 {selectedProduct && (
                   <div className="flex items-center gap-3 mt-2 p-2 bg-muted/30 rounded-md">
-                    <img src={selectedProduct.mainImage} alt={productLabel(selectedProduct)} className="w-12 h-12 object-cover rounded" />
+                    <img {...opens(selectedProduct.mainImage, productLabel(selectedProduct))} src={selectedProduct.mainImage} alt={productLabel(selectedProduct)} className="w-12 h-12 object-cover rounded" />
                     <div className="text-start flex-1 min-w-0">
                       <p className="text-xs font-semibold truncate">{productLabel(selectedProduct)}</p>
                       <p className="text-xs text-muted-foreground">₪{Number(selectedProduct.price).toFixed(0)}</p>
@@ -1465,6 +1468,7 @@ function RowPhotoUpload({ value, bg, ar, onChange, products, categoryId, builtIn
           : [{ aspect: 4.6, draw: <div className="flex h-full w-full items-center justify-center"><Image className="h-6 w-6 text-muted-foreground/40" /></div> }]}
         dashed={!shown}
         badge={!value && !!builtIn && <DefaultBadge />}
+        photo={shown?.src}
         onPick={choose}
         onClear={value ? () => onChange("", "", 0) : undefined}
         clearTestId="button-clear-row"

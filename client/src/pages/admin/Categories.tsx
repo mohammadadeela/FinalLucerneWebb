@@ -15,6 +15,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Plus, Edit2, Trash2, Upload, ImageIcon, ChevronDown, ChevronUp, Home, AlertTriangle } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage, tx } from "@/i18n";
+import { opens } from "@/lib/opens";
 import type { Subcategory } from "@shared/schema";
 
 interface ConfirmState {
@@ -365,22 +366,35 @@ export default function AdminCategories() {
                     {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
                   </button>
 
-                  {/* Clickable image square */}
-                  <button
-                    type="button"
-                    className="relative w-11 h-11 flex-shrink-0 border border-dashed border-border bg-muted/20 hover:bg-muted/40 transition-colors flex items-center justify-center overflow-hidden my-3"
-                    onClick={() => catFileRefs.current[cat.id]?.click()}
-                    disabled={catUploading === cat.id}
-                    data-testid={`button-cat-image-${cat.id}`}
-                    title={isAr ? "تغيير الصورة" : "Change image"}
-                  >
-                    {catUploading === cat.id ? (
-                      <div className="w-4 h-4 rounded-full border-2 border-foreground/20 border-t-foreground animate-spin" />
-                    ) : cat.image ? (
-                      <img src={cat.image} alt={cat.name} className="w-full h-full object-cover" />
-                    ) : (
-                      <ImageIcon className="w-5 h-5 text-muted-foreground/40" />
-                    )}
+                  {/* The photo: a press opens it large, the small button on it puts another */}
+                  <div className="relative my-3 h-11 w-11 flex-shrink-0">
+                    <button
+                      type="button"
+                      className="flex h-full w-full items-center justify-center overflow-hidden border border-dashed border-border bg-muted/20 transition-colors hover:bg-muted/40"
+                      disabled={catUploading === cat.id}
+                      title={cat.image ? (isAr ? "عرض الصورة" : "View the image") : (isAr ? "إضافة صورة" : "Add an image")}
+                      data-testid={`button-cat-photo-${cat.id}`}
+                      {...(cat.image ? opens(cat.image, displayName) : { onClick: () => catFileRefs.current[cat.id]?.click() })}
+                    >
+                      {catUploading === cat.id ? (
+                        <div className="w-4 h-4 rounded-full border-2 border-foreground/20 border-t-foreground animate-spin" />
+                      ) : cat.image ? (
+                        <img src={cat.image} alt={cat.name} className="w-full h-full object-cover" />
+                      ) : (
+                        <ImageIcon className="w-5 h-5 text-muted-foreground/40" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => catFileRefs.current[cat.id]?.click()}
+                      disabled={catUploading === cat.id}
+                      className="absolute -bottom-1.5 -end-1.5 flex h-6 w-6 items-center justify-center rounded-full border-2 border-card bg-foreground text-background transition-opacity hover:opacity-80"
+                      title={isAr ? "تغيير الصورة" : "Change image"}
+                      aria-label={isAr ? "تغيير الصورة" : "Change image"}
+                      data-testid={`button-cat-image-${cat.id}`}
+                    >
+                      <Upload className="h-2.5 w-2.5" />
+                    </button>
                     <input
                       type="file"
                       accept="image/*"
@@ -388,7 +402,7 @@ export default function AdminCategories() {
                       ref={el => { catFileRefs.current[cat.id] = el; }}
                       onChange={e => handleCatImageUpload(cat.id, e)}
                     />
-                  </button>
+                  </div>
 
                   {/* Text — fills rest, clicking expands */}
                   <button
@@ -478,30 +492,38 @@ export default function AdminCategories() {
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                         {catSubs.map(sub => (
                           <div key={sub.id} className="border border-border p-3 flex flex-wrap items-center gap-3 bg-background 2xl:flex-nowrap" data-testid={`subcategory-card-${sub.id}`}>
-                            <button
-                              type="button"
-                              className="relative w-16 h-16 rounded-full overflow-hidden border border-border bg-muted/20 flex-shrink-0 group cursor-pointer"
-                              onClick={() => subFileRefs.current[sub.id]?.click()}
-                              disabled={subImgUploading === sub.id}
-                              title={isAr ? "تغيير الصورة" : "Change image"}
-                              data-testid={`button-sub-image-${sub.id}`}
-                            >
-                              {subImgUploading === sub.id ? (
-                                <div className="w-full h-full flex items-center justify-center bg-muted">
-                                  <div className="w-4 h-4 rounded-full border-2 border-foreground/20 border-t-foreground animate-spin" />
-                                </div>
-                              ) : sub.image ? (
-                                <>
-                                  <img src={sub.image} alt={sub.name} className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-110" />
-                                  <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                                    <Upload className="w-3.5 h-3.5 text-white" />
+                            <div className="relative h-16 w-16 flex-shrink-0">
+                              <button
+                                type="button"
+                                className="group h-full w-full cursor-pointer overflow-hidden rounded-full border border-border bg-muted/20"
+                                disabled={subImgUploading === sub.id}
+                                title={sub.image ? (isAr ? "عرض الصورة" : "View the image") : (isAr ? "إضافة صورة" : "Add an image")}
+                                data-testid={`button-sub-photo-${sub.id}`}
+                                {...(sub.image ? opens(sub.image, isAr ? sub.nameAr || sub.name : sub.name) : { onClick: () => subFileRefs.current[sub.id]?.click() })}
+                              >
+                                {subImgUploading === sub.id ? (
+                                  <div className="w-full h-full flex items-center justify-center bg-muted">
+                                    <div className="w-4 h-4 rounded-full border-2 border-foreground/20 border-t-foreground animate-spin" />
                                   </div>
-                                </>
-                              ) : (
-                                <div className="w-full h-full border border-dashed border-border bg-muted/20 flex items-center justify-center group-hover:bg-muted/40 transition-colors">
-                                  <ImageIcon className="w-4 h-4 text-muted-foreground/40" />
-                                </div>
-                              )}
+                                ) : sub.image ? (
+                                  <img src={sub.image} alt={sub.name} className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-110" />
+                                ) : (
+                                  <div className="w-full h-full border border-dashed border-border bg-muted/20 flex items-center justify-center group-hover:bg-muted/40 transition-colors">
+                                    <ImageIcon className="w-4 h-4 text-muted-foreground/40" />
+                                  </div>
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => subFileRefs.current[sub.id]?.click()}
+                                disabled={subImgUploading === sub.id}
+                                className="absolute -bottom-1 -end-1 flex h-7 w-7 items-center justify-center rounded-full border-2 border-background bg-foreground text-background transition-opacity hover:opacity-80"
+                                title={isAr ? "تغيير الصورة" : "Change image"}
+                                aria-label={isAr ? "تغيير الصورة" : "Change image"}
+                                data-testid={`button-sub-image-${sub.id}`}
+                              >
+                                <Upload className="h-3 w-3" />
+                              </button>
                               <input
                                 type="file"
                                 accept="image/*"
@@ -509,7 +531,7 @@ export default function AdminCategories() {
                                 ref={el => { subFileRefs.current[sub.id] = el; }}
                                 onChange={e => handleSubCardImageUpload(sub.id, e)}
                               />
-                            </button>
+                            </div>
                             <div className="flex-1 min-w-0 text-start 2xl:text-end">
                               <div className="flex items-center gap-1.5 justify-end max-2xl:flex-row-reverse">
                                 {(sub as any).showOnHome && <Home className="w-3 h-3 text-blue-500 flex-shrink-0" />}
@@ -634,7 +656,7 @@ export default function AdminCategories() {
               <Label className="text-sm font-medium">{isAr ? "الصورة (اختياري)" : "Image (optional)"}</Label>
               <div className="flex gap-3 items-center">
                 <div className="w-16 h-16 border border-dashed border-border bg-muted/20 flex items-center justify-center flex-shrink-0 overflow-hidden">
-                  {catForm.image ? <img src={catForm.image} alt="" className="w-full h-full object-cover" /> : <ImageIcon className="w-6 h-6 text-muted-foreground/40" />}
+                  {catForm.image ? <img {...opens(catForm.image)} src={catForm.image} alt="" className="w-full h-full object-cover" /> : <ImageIcon className="w-6 h-6 text-muted-foreground/40" />}
                 </div>
                 <div className="flex-1 space-y-2">
                   <input type="file" accept="image/*" ref={newCatFileRef} className="hidden" onChange={handleNewCatImageUpload} />
@@ -706,7 +728,7 @@ export default function AdminCategories() {
                   />
                 </div>
                 <div className="w-14 h-14 rounded-full border border-border bg-muted/20 flex items-center justify-center flex-shrink-0 overflow-hidden">
-                  {subForm.image ? <img src={subForm.image} alt="" className="w-full h-full object-cover" /> : <ImageIcon className="w-5 h-5 text-muted-foreground/40" />}
+                  {subForm.image ? <img {...opens(subForm.image)} src={subForm.image} alt="" className="w-full h-full object-cover" /> : <ImageIcon className="w-5 h-5 text-muted-foreground/40" />}
                 </div>
               </div>
             </div>

@@ -281,7 +281,7 @@ export function InvoiceEditDialog({ order, products, ar, lifted, onClose, onSave
     if (r.removed)
       return (
         <div key={r.key} className={`items-center gap-3 rounded-2xl border border-dashed border-red-300 bg-red-50/50 p-2.5 dark:border-red-900 dark:bg-red-950/15 ${onlySearch ? "hidden" : "flex"}`} data-testid={`edit-row-${r.key}`} data-edit-row={r.key} data-removed>
-          <Thumb src={imageOf(p, r.color)} alt="" className="h-11 w-11 shrink-0 opacity-50" />
+          <Thumb src={imageOf(p, r.color)} name={name} className="h-11 w-11 shrink-0 opacity-50" />
           <p className="min-w-0 flex-1 truncate text-sm font-semibold text-muted-foreground line-through">{[name, r.size].filter(Boolean).join(" · ")}</p>
           <button type="button" onClick={() => change(r.key, { removed: false })} className="flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-border bg-background px-3 text-[13px] font-semibold transition-colors hover:bg-muted" data-testid={`button-edit-restore-${r.key}`}>
             <RotateCcw className="h-4 w-4" />
@@ -293,7 +293,7 @@ export function InvoiceEditDialog({ order, products, ar, lifted, onClose, onSave
     return (
       <div key={r.key} className={`rounded-2xl border bg-card p-2.5 ${onlySearch && !changing ? "hidden" : ""} ${isNew || edited ? "border-violet-400 dark:border-violet-700" : "border-border"}`} data-testid={`edit-row-${r.key}`} data-edit-row={r.key} data-changed={isNew || edited || undefined}>
         <div className={`grid-cols-[3.25rem_minmax(0,1fr)_2.5rem] items-center gap-x-3 gap-y-2.5 sm:grid-cols-[3.25rem_minmax(0,1fr)_auto_2.5rem] ${onlySearch ? "hidden" : "grid"}`}>
-          <Thumb src={imageOf(p, r.color)} alt="" className="h-[3.25rem] w-[3.25rem]" />
+          <Thumb src={imageOf(p, r.color)} name={name} className="h-[3.25rem] w-[3.25rem]" />
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold leading-tight">{name}</p>
             <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -444,7 +444,7 @@ export function InvoiceEditDialog({ order, products, ar, lifted, onClose, onSave
         ) : (
           results.map((p) => (
             <button key={p.id} type="button" onClick={() => take(p)} className="flex w-full items-center gap-3 rounded-xl px-2 py-1.5 text-start transition-colors hover:bg-muted" data-testid={`edit-result-${p.id}`}>
-              <Thumb src={p.mainImage || variantsOf(p)[0]?.mainImage || ""} alt="" className="h-11 w-11 shrink-0" />
+              <Thumb src={p.mainImage || variantsOf(p)[0]?.mainImage || ""} still className="h-11 w-11 shrink-0" />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[13px] font-semibold">{pName(p)}</span>
                 <span className="mt-0.5 block text-xs text-muted-foreground"><span className="ltr-num">{money(cents(listPriceOf(p)))}</span> · <span className="ltr-num">#{p.id}</span></span>
@@ -596,7 +596,7 @@ export function InvoiceEditsNote({ order, products, ar, className = "" }: { orde
     const is = (to ?? from)!, product = products.find((p) => Number(p.id) === is.productId);
     return (
       <div key={i} className="flex items-center gap-2.5" data-testid={`invoice-edit-piece-${from && to ? "changed" : to ? "added" : "removed"}`}>
-        <Thumb src={imageOf(product, is.color ?? "")} alt="" className={`h-11 w-11 shrink-0 ${to ? "" : "opacity-60"}`} />
+        <Thumb src={imageOf(product, is.color ?? "")} name={nameOf(is)} className={`h-11 w-11 shrink-0 ${to ? "" : "opacity-60"}`} />
         <div className="min-w-0 flex-1">
           <p className="truncate text-[13px] font-semibold">
             {!to && <span className="me-1.5 text-red-600 dark:text-red-400">{t("أُزيلت", "Taken off")}</span>}

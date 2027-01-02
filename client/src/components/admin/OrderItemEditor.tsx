@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Search, Minus, Plus, ArrowLeft, ArrowRight, Loader2, Package, Check } from "lucide-react";
 import { optimizeCloudinaryUrl, sortSizes } from "@/lib/utils";
+import { opens } from "@/lib/opens";
 import type { Product, ColorVariant } from "@shared/schema";
 
 export interface OrderItemSelection {
@@ -230,6 +231,7 @@ export function OrderItemEditor({
               </button>
               {selectedProduct.mainImage ? (
                 <img
+                  {...opens((hasColors && activeVariant?.mainImage) || selectedProduct.mainImage, productLabel(selectedProduct))}
                   src={optimizeCloudinaryUrl(
                     hasColors && activeVariant?.mainImage ? activeVariant.mainImage : selectedProduct.mainImage,
                     80,

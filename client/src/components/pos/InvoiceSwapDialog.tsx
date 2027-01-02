@@ -474,7 +474,7 @@ export default function InvoiceSwapDialog({
         {t("القطعة الحالية في الفاتورة", "The piece on the invoice")}
       </div>
       <div className="flex items-center gap-3">
-        <Thumb src={imageOf(lineProduct, lineColor)} alt="" className="h-16 w-14 shrink-0" />
+        <Thumb src={imageOf(lineProduct, lineColor)} name={itemName(line.name, lineProductId)} className="h-16 w-14 shrink-0" />
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold leading-tight" data-testid="text-swap-current-name">
             {itemName(line.name, lineProductId) || t(`منتج #${lineProductId}`, `Product #${lineProductId}`)}
@@ -559,7 +559,7 @@ export default function InvoiceSwapDialog({
             const max = p ? leftOf(p, pc.color, pc.size, pc.key) : pc.quantity;
             return (
               <div key={pc.key} className="flex items-center gap-2.5 rounded-lg border border-blue-200 bg-background p-2 dark:border-blue-900" data-testid={`swap-piece-${pc.productId}-${pc.size}`}>
-                <Thumb src={imageOf(p, pc.color)} alt="" className="h-12 w-10 shrink-0 !rounded-md" />
+                <Thumb src={imageOf(p, pc.color)} name={p ? pName(p) : ""} className="h-12 w-10 shrink-0 !rounded-md" />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-xs font-semibold">{p ? pName(p) : `#${pc.productId}`}</p>
                   <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
@@ -657,7 +657,7 @@ export default function InvoiceSwapDialog({
                   className="flex w-full items-center gap-2.5 border-b border-border/50 px-3 py-2 text-start last:border-0 hover:bg-muted"
                   data-testid={`swap-result-${p.id}`}
                 >
-                  <Thumb src={p.mainImage || variantsOf(p)[0]?.mainImage || ""} alt="" className="h-11 w-9 shrink-0 !rounded-md" />
+                  <Thumb src={p.mainImage || variantsOf(p)[0]?.mainImage || ""} still className="h-11 w-9 shrink-0 !rounded-md" />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-xs font-semibold">{pName(p)}</p>
                     <p className="text-[11px] text-muted-foreground">
@@ -679,7 +679,7 @@ export default function InvoiceSwapDialog({
       ) : selected ? (
         <div className={`space-y-3 ${pieces.length > 0 ? "rounded-lg border border-dashed border-blue-300 bg-background/70 p-2.5 dark:border-blue-800" : ""}`}>
           <div className={many && sameModel && pieces.length === 0 ? "hidden" : "flex items-center gap-3"}>
-            <Thumb src={imageOf(selected, color)} alt="" className="h-16 w-14 shrink-0" />
+            <Thumb src={imageOf(selected, color)} name={pName(selected)} className="h-16 w-14 shrink-0" />
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold leading-tight" data-testid="text-swap-new-name">
                 {pName(selected)}
@@ -826,7 +826,7 @@ export default function InvoiceSwapDialog({
     return (
       <div className={`flex items-center gap-1 rounded-xl border pe-1 transition-colors ${chosen ? "border-green-300 bg-green-50/60 dark:border-green-900 dark:bg-green-950/15" : "border-border bg-background"}`}>
         <button type="button" onClick={() => goTo(l)} className="flex min-w-0 flex-1 items-center gap-2 p-2 text-start" data-testid={`swap-line-${l.index}`} data-chosen={chosen ? "yes" : "no"}>
-          <Thumb src={imageOf(product, l.color)} alt="" className="h-12 w-10 shrink-0 !rounded-md" />
+          <Thumb src={imageOf(product, l.color)} name={itemName(l.name, l.productId)} className="h-12 w-10 shrink-0 !rounded-md" />
           <span className="min-w-0 flex-1">
             <span className="line-clamp-2 text-xs font-semibold leading-snug">{itemName(l.name, l.productId) || t(`منتج #${l.productId}`, `Product #${l.productId}`)}</span>
             <span className="mt-0.5 block">{pieceText(l, chosen?.qty ?? l.quantity)}</span>
@@ -838,7 +838,7 @@ export default function InvoiceSwapDialog({
               <Arrow className="h-4 w-4 shrink-0 text-green-700 dark:text-green-400" />
               {first ? (
                 <>
-                  <Thumb src={imageOf(productOf(first.productId), first.color)} alt="" className="h-12 w-10 shrink-0 !rounded-md" />
+                  <Thumb src={imageOf(productOf(first.productId), first.color)} name={productOf(first.productId) ? pName(productOf(first.productId)!) : ""} className="h-12 w-10 shrink-0 !rounded-md" />
                   <span className="min-w-0 flex-1">
                     <span className="line-clamp-2 text-xs font-semibold leading-snug">
                       {first.productId === l.productId ? t("نفس الموديل", "Same model") : productOf(first.productId) ? pName(productOf(first.productId)!) : `#${first.productId}`}
@@ -921,7 +921,7 @@ export default function InvoiceSwapDialog({
                 <div key={l.index} ref={openRef} className={raised ? "" : "scroll-my-2 rounded-2xl border-2 border-blue-500 p-2"} data-testid={`swap-open-line-${l.index}`}>
                   {!raised && (
                     <div className="mb-2 flex flex-wrap items-center gap-x-2.5 gap-y-2 sm:flex-nowrap">
-                      <Thumb src={imageOf(lineProduct, l.color)} alt="" className="h-14 w-11 shrink-0" />
+                      <Thumb src={imageOf(lineProduct, l.color)} name={itemName(l.name, l.productId)} className="h-14 w-11 shrink-0" />
                       <div className="min-w-0 flex-1">
                         <p className="text-[11px] font-bold text-blue-700 dark:text-blue-300">
                           <span className="ltr-num">{at + 1}</span> {t("من", "of")} <span className="ltr-num">{lines.length}</span>

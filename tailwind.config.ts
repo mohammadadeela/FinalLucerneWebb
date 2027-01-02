@@ -118,6 +118,8 @@ export default {
       addVariant("store", "html:not(.admin-theme) &");
       // `short:` — a low screen (a laptop's browser, a 1366×768 till): the invoice's buttons take less of it.
       addVariant("short", "@media (min-width: 768px) and (max-height: 820px)");
+      // `mouse:` — a wide screen that no finger presses: buttons may be small there. (A tablet and the shop's touch till are wide too.)
+      addVariant("mouse", "@media (min-width: 640px) and (not (any-pointer: coarse))");
     },
   ],
 } satisfies Config;

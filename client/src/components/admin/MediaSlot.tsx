@@ -1,6 +1,7 @@
 import type { ButtonHTMLAttributes, ComponentType, PointerEvent, ReactNode } from "react";
-import { Loader2, Monitor, Smartphone, Upload, X } from "lucide-react";
+import { Loader2, Monitor, Smartphone, Upload, X, ZoomIn } from "lucide-react";
 import { tx, useLanguage } from "@/i18n";
+import { opens } from "@/lib/opens";
 
 /* A place of the page content that takes a photo or a clip. All of them look the same: what is there now, small and in
    the shapes the customer sees it in, and its buttons beside it (under it where there is no room). */
@@ -18,14 +19,16 @@ const TALLEST_EMPTY = 56;
 const WIDEST = 376;
 const GAP = 8;
 
-export function MediaSlot({ views = [], picture, badge, dashed = false, onPick, onClear, clearTestId = "button-clear-image", children, below }: {
+export function MediaSlot({ views = [], picture, badge, dashed = false, photo, onPick, onClear, clearTestId = "button-clear-image", children, below }: {
   views?: MediaView[];
   /** Drawn as it is, instead of the views. */
   picture?: ReactNode;
   badge?: ReactNode;
   /** Nothing is there yet. */
   dashed?: boolean;
-  /** Pressing the picture chooses another one. */
+  /** The photo that is there: pressing the picture opens it large. */
+  photo?: string;
+  /** Pressing the picture chooses another one (where there is no `photo`). */
   onPick?: () => void;
   onClear?: () => void;
   clearTestId?: string;
@@ -47,11 +50,16 @@ export function MediaSlot({ views = [], picture, badge, dashed = false, onPick, 
       <X className="h-3.5 w-3.5" />
     </button>
   );
-  const pick = onPick && (
+  const over = "absolute inset-0 flex items-center justify-center bg-black/40 text-white opacity-0 transition-opacity focus-visible:opacity-100";
+  const press = photo ? (
+    <button type="button" {...opens(photo)} className={`${over} mouse:hover:opacity-100`} aria-label={tx("عرض الصورة", "View the image")} data-testid="button-view-image">
+      <ZoomIn className="h-5 w-5" />
+    </button>
+  ) : onPick && (
     <button
       type="button"
       onClick={onPick}
-      className="absolute inset-0 flex items-center justify-center bg-black/40 text-white opacity-0 transition-opacity hover:opacity-100 focus-visible:opacity-100"
+      className={`${over} hover:opacity-100`}
       aria-label={tx("تغيير", "Change")}
     >
       <Upload className="h-5 w-5" />
@@ -62,7 +70,7 @@ export function MediaSlot({ views = [], picture, badge, dashed = false, onPick, 
     <div className="space-y-3" data-testid="media-slot">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5">
         {picture ? (
-          <div className="relative max-w-full overflow-hidden rounded-lg">{picture}{pick}{clear}</div>
+          <div className="relative max-w-full overflow-hidden rounded-lg">{picture}{press}{clear}</div>
         ) : views.length > 0 && (
           <div className="flex w-full items-start" style={{ gap: GAP, maxWidth: Math.min(WIDEST, (dashed ? TALLEST_EMPTY : TALLEST) * together + GAP * (views.length - 1)) }}>
             {views.map((v, i) => (
@@ -78,7 +86,7 @@ export function MediaSlot({ views = [], picture, badge, dashed = false, onPick, 
                   </span>
                 )}
                 {i === 0 && badge}
-                {pick}
+                {press}
                 {i === 0 && clear}
               </div>
             ))}

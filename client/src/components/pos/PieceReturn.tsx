@@ -11,6 +11,7 @@ import { translateColorName } from "@/lib/colorFamilies";
 import { pieceCount } from "@/lib/counted";
 import { itemName } from "@/lib/productNames";
 import { optimizeCloudinaryUrl } from "@/lib/utils";
+import { opens } from "@/lib/opens";
 
 /**
  * Pieces of an invoice that come back (admins only).
@@ -36,11 +37,11 @@ function photoOf(line: any, products: Product[]): string {
   return variants.find((cv) => cv.name === line?.color)?.mainImage || product?.mainImage || "";
 }
 
-function Thumb({ src, className }: { src: string; className: string }) {
+function Thumb({ src, line, className }: { src: string; line?: any; className: string }) {
   return (
     <span className={`flex shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-muted ${className}`}>
       {src ? (
-        <img src={optimizeCloudinaryUrl(src, 180) || src} alt="" className="h-full w-full object-cover" loading="lazy" onError={(e) => { e.currentTarget.src = "/placeholder-product.svg"; }} />
+        <img {...opens(src, itemName(line?.name, idOf(line)))} src={optimizeCloudinaryUrl(src, 180) || src} alt="" className="h-full w-full object-cover" loading="lazy" onError={(e) => { e.currentTarget.src = "/placeholder-product.svg"; }} />
       ) : (
         <Package className="h-5 w-5 text-muted-foreground/40" />
       )}
@@ -183,7 +184,7 @@ export function PieceReturnDialog({ order, products, ar, onClose, onDone }: {
             const set = (value: number) => setBack((prev) => ({ ...prev, [l.index]: Math.max(0, Math.min(l.out, value)) }));
             const body = (
               <>
-                <Thumb src={photoOf(l.line, products)} className="h-[3.75rem] w-[3.75rem]" />
+                <Thumb src={photoOf(l.line, products)} line={l.line} className="h-[3.75rem] w-[3.75rem]" />
                 <PieceText line={l.line} ar={ar}><span className="ltr-num font-semibold text-foreground">{money(l.line.price as string)}</span></PieceText>
               </>
             );
@@ -318,7 +319,7 @@ export function PieceReturnNote({ order, products, ar, onDone }: { order: any; p
             <div key={i} className="mt-2.5 space-y-2">
               {event.items.map((it, k) => (
                 <div key={k} className="flex items-center gap-2.5 rounded-xl bg-background p-2 ring-1 ring-orange-200/70 dark:ring-orange-900">
-                  <Thumb src={photoOf(it, products)} className="h-11 w-11" />
+                  <Thumb src={photoOf(it, products)} line={it} className="h-11 w-11" />
                   <PieceText line={it} ar={ar} />
                   <span className="shrink-0 rounded-full bg-orange-100 px-2 py-0.5 text-xs font-bold text-orange-800 ltr-num dark:bg-orange-900 dark:text-orange-100">× {it.quantity}</span>
                 </div>
@@ -328,7 +329,7 @@ export function PieceReturnNote({ order, products, ar, onDone }: { order: any; p
           ))}
           {before.map((l) => (
             <div key={`before-${l.index}`} className="mt-2 flex items-center gap-2.5 rounded-xl bg-background p-2 ring-1 ring-orange-200/70 dark:ring-orange-900">
-              <Thumb src={photoOf(l.line, products)} className="h-11 w-11" />
+              <Thumb src={photoOf(l.line, products)} line={l.line} className="h-11 w-11" />
               <PieceText line={l.line} ar={ar} />
               <span className="shrink-0 rounded-full bg-orange-100 px-2 py-0.5 text-xs font-bold text-orange-800 ltr-num dark:bg-orange-900 dark:text-orange-100">× {l.returned}</span>
             </div>
@@ -364,7 +365,7 @@ export function DeliveryPickList({ orders, products, ar, onPick }: { orders: any
               className="flex w-full items-center gap-3 rounded-2xl border border-border p-2.5 text-start transition-colors hover:bg-muted/50 active:bg-muted"
               data-testid={`delivery-pick-${order.id}`}
             >
-              <Thumb src={first ? photoOf(first, products) : ""} className="h-14 w-14" />
+              <Thumb src={first ? photoOf(first, products) : ""} line={first} className="h-14 w-14" />
               <span className="min-w-0 flex-1">
                 {/* The size first: it is what tells two pairs of one model apart, and a long name can't push it out. */}
                 {items.slice(0, 2).map((it, i) => (

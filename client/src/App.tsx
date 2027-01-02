@@ -47,6 +47,7 @@ const AdminOrders = lazy(() => import("@/pages/admin/Orders"));
 const AdminUsers = lazy(() => import("@/pages/admin/Users"));
 const AdminSiteContent = lazy(() => import("@/pages/admin/SiteContent"));
 import AdminPOS from "@/pages/admin/POS";
+import { PhotoView } from "@/components/admin/PhotoView";
 import POSCustomer from "@/pages/admin/POSCustomer";
 const AdminDatabase = lazy(() => import("@/pages/admin/Database"));
 const AdminDiscountCodes = lazy(() => import("@/pages/admin/DiscountCodes"));
@@ -338,6 +339,12 @@ function InstagramButton() {
   );
 }
 
+/** In the admin area and at the till a press on a picture opens it large (lib/opens.ts). */
+function AdminPhotos() {
+  const [location] = useLocation();
+  return location.startsWith("/admin") ? <PhotoView /> : null;
+}
+
 function Router() {
   return (
     <Suspense fallback={<PageSkeleton />}>
@@ -432,6 +439,7 @@ function App() {
           <FreshPages />
           <AbandonedCartReminder />
           <ProductImagePreloader />
+          <AdminPhotos />
           <Router />
 
           <StorefrontOnly>

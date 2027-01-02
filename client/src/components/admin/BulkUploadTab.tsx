@@ -53,6 +53,7 @@ import {
 import { ToastAction } from "@/components/ui/toast";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { cn, optimizeCloudinaryUrl } from "@/lib/utils";
+import { opens } from "@/lib/opens";
 import { R2MediaUploader } from "@/components/admin/R2MediaUploader";
 import { useDraftState } from "@/lib/adminDraft";
 import { r2BulkDraft } from "@/lib/r2BulkDraft";
@@ -480,6 +481,7 @@ function MediaPickerDialog({
                           : "border-transparent hover:border-border",
                       )}>
                       <img src={img.url} alt="" className="w-full h-full object-cover" loading="lazy" />
+                      <span {...opens(img.fullUrl)} title={tx("تكبير الصورة", "Enlarge the photo")} className="absolute left-1 top-1 flex h-8 w-8 items-center justify-center rounded-md bg-black/45 text-white hover:bg-black/75 mouse:h-6 mouse:w-6"><ZoomIn className="h-3.5 w-3.5" /></span>
                       {isMain && <span className="absolute bottom-1 left-1 text-[9px] bg-violet-600 text-white px-1 rounded">Main · AI</span>}
                       {inUse && !sel && (
                         <span className="absolute bottom-1 left-1 text-[9px] bg-amber-500 text-white px-1 rounded leading-tight">In use</span>
@@ -778,7 +780,7 @@ const ProductRow = memo(function ProductRow({
             <div key={vIdx} className={cn(product.variants.length > 1 && "flex flex-col gap-2 lg:flex-row lg:items-center")}>
               {product.variants.length > 1 && (
                 <span className="flex shrink-0 items-center gap-2 text-xs font-semibold lg:w-20">
-                  {variant.mainImage && <img src={optimizeCloudinaryUrl(variant.mainImage, 100) || variant.mainImage} alt="" className="h-9 w-9 shrink-0 rounded-lg object-cover" loading="lazy" />}
+                  {variant.mainImage && <img {...opens(variant.mainImage, variant.name)} src={optimizeCloudinaryUrl(variant.mainImage, 100) || variant.mainImage} alt="" className="h-9 w-9 shrink-0 rounded-lg object-cover" loading="lazy" />}
                   <span className="line-clamp-2 min-w-0 leading-tight">{variant.name}</span>
                 </span>
               )}
@@ -883,7 +885,7 @@ const ProductRow = memo(function ProductRow({
                 )}
                 {(product.extraImages || []).map((u, i) => (
                   <span key={i} className="relative h-14 w-14 overflow-hidden rounded-lg border border-border">
-                    <img src={optimizeCloudinaryUrl(u, 120) || u} alt="" className="h-full w-full object-cover" />
+                    <img {...opens(u)} src={optimizeCloudinaryUrl(u, 120) || u} alt="" className="h-full w-full object-cover" />
                     <button type="button" aria-label={tx("إزالة", "Remove")} onClick={() => onPhotos(product.imageUrl, { extraImages: (product.extraImages || []).filter(x => x !== u) })}
                       className="absolute right-0 top-0 flex h-5 w-5 items-center justify-center rounded-bl bg-black/70 text-white"><X className="h-3 w-3" /></button>
                   </span>
@@ -2156,7 +2158,7 @@ export function BulkUploadTab() {
                       {/* View large (does not toggle selection) */}
                       <span role="button" tabIndex={-1} title="View large"
                         onClick={e => { e.stopPropagation(); e.preventDefault(); setLightboxIndex(imgIdx); }}
-                        className="absolute top-1.5 left-1.5 w-6 h-6 rounded-md bg-black/45 hover:bg-black/75 text-white items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-zoom-in hidden sm:flex">
+                        className="absolute left-1 top-1 flex h-8 w-8 cursor-zoom-in items-center justify-center rounded-md bg-black/45 text-white transition-opacity hover:bg-black/75 mouse:left-1.5 mouse:top-1.5 mouse:h-6 mouse:w-6 mouse:opacity-0 mouse:group-hover:opacity-100" data-testid={`button-bulk-view-${imgIdx}`}>
                         <ZoomIn className="w-3.5 h-3.5" />
                       </span>
                       <div className={cn("absolute top-1.5 right-1.5 w-4 h-4 rounded-full border-2 border-white flex items-center justify-center",

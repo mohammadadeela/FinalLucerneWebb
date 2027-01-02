@@ -3,6 +3,7 @@ import { History, RotateCcw, Loader2, AlertTriangle, Check, RefreshCw } from "lu
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger } from "@/components/ui/dialog";
 import { queryClient } from "@/lib/queryClient";
+import { opens } from "@/lib/opens";
 import { useToast } from "@/hooks/use-toast";
 import { useLanguage } from "@/i18n";
 
@@ -42,11 +43,7 @@ function ChangeValue({ value, empty }: { value: string | null; empty: string }) 
     return <video src={value} muted playsInline controls preload="metadata" className="h-24 w-full max-w-[150px] rounded-md bg-black object-cover" />;
   }
   if (isImage(value)) {
-    return (
-      <a href={value} target="_blank" rel="noreferrer">
-        <img src={value} alt="" loading="lazy" className="h-24 w-full max-w-[150px] rounded-md border object-cover" />
-      </a>
-    );
+    return <img {...opens(value)} src={value} alt="" loading="lazy" className="h-24 w-full max-w-[150px] rounded-md border object-cover" />;
   }
   return <span className="block max-h-24 overflow-y-auto whitespace-pre-wrap break-words text-xs" dir="auto">{value}</span>;
 }

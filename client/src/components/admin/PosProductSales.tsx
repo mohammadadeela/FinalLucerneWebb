@@ -6,6 +6,7 @@ import { ar as arLocale, enUS } from "date-fns/locale";
 import { ArrowLeftRight, ChevronDown, ChevronLeft, ChevronRight, Globe, Loader2, PackageOpen, ReceiptText, RotateCcw, Store, Truck, Undo2, X } from "lucide-react";
 import type { ColorVariant, Product } from "@shared/schema";
 import { sortSizes } from "@/lib/utils";
+import { opens } from "@/lib/opens";
 import { withSign } from "@/lib/withSign";
 import { numberLabel } from "@/lib/offline-pos";
 import { useOrderWindow } from "@/components/pos/OrderWindow";
@@ -499,7 +500,7 @@ function SalesWindow({
         {/* Header */}
         <div className="flex items-center gap-3 border-b border-border p-4 sm:p-5">
           {group?.image || product.mainImage ? (
-            <img src={group?.image || product.mainImage} alt="" className="h-14 w-12 shrink-0 rounded-xl object-cover" />
+            <img {...opens(group?.image || product.mainImage, (ar && (product as any).nameAr) || product.name)} src={group?.image || product.mainImage} alt="" className="h-14 w-12 shrink-0 rounded-xl object-cover" />
           ) : (
             <div className="flex h-14 w-12 shrink-0 items-center justify-center rounded-xl bg-muted">
               <ReceiptText className="h-5 w-5 text-muted-foreground" />

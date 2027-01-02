@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { withSign } from "@/lib/withSign";
+import { opens } from "@/lib/opens";
 
 const WEBSITE_COLOR = "#7C6EFA";
 const POS_COLOR = "#F06292";
@@ -464,7 +465,7 @@ export default function CategoryReportDetail() {
                   <tr key={p.id} className="border-b border-border/50 hover:bg-muted/30 transition-colors" data-testid={`row-bestseller-${i}`}>
                     <td className="py-3 px-3 text-muted-foreground max-md:!hidden">{i + 1}</td>
                     <td className="py-3 px-3 font-medium flex items-center gap-2 max-md:!flex">
-                      {p.image && <img src={p.image} alt="" className="w-8 h-8 rounded object-cover flex-shrink-0" />}
+                      {p.image && <img {...opens(p.image, itemName(p.name, p.id))} src={p.image} alt="" className="w-8 h-8 rounded object-cover flex-shrink-0" />}
                       <span className="truncate">{itemName(p.name, p.id)}</span>
                       {i === 0 && <Trophy className="w-3.5 h-3.5 text-amber-500 flex-shrink-0" />}
                     </td>

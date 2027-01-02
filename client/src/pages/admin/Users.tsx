@@ -11,6 +11,7 @@ import { useLanguage } from "@/i18n";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { getOrderItemImage } from "@/lib/utils";
+import { opens } from "@/lib/opens";
 import {
   Users,
   UserCheck,
@@ -1271,6 +1272,7 @@ export default function AdminUsers() {
                       <div className="flex items-start gap-3">
                         {getOrderItemImage(item.product, item.color) && (
                           <img
+                            {...opens(getOrderItemImage(item.product, item.color), productLabel(item.product))}
                             src={getOrderItemImage(item.product, item.color)}
                             alt=""
                             className="w-10 h-12 object-cover bg-secondary flex-shrink-0"
