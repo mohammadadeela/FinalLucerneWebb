@@ -1,8 +1,13 @@
 // Whose request it is, whatever the request claims.   npx tsx script/test-client-ip.ts
 import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
 import http from "node:http";
 import express from "express";
 import { TRUSTED_PROXIES } from "../server/clientIp";
+
+// Said once for the whole server. Said again in another file it was undone, and every visitor and till had Cloudflare's address.
+const sayIt = readdirSync("server").filter((file) => file.endsWith(".ts") && readFileSync(`server/${file}`, "utf8").includes('set("trust proxy"'));
+assert.deepEqual(sayIt, ["index.ts"], "only server/index.ts says whom the server believes about an address");
 
 const app = express();
 app.set("trust proxy", TRUSTED_PROXIES);

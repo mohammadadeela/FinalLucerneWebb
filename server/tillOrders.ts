@@ -14,13 +14,13 @@ import { isTillRequest, paperFor } from "./tillApp";
    one of them prints is printed for all of them. A till opened somewhere else (at home, to try something) has papers
    of its own and never takes the shop's. */
 
-/** Made at start (server/index.ts). `since`: a new till prints last night's orders and what comes after, not the ones before. */
+/** Made at start (server/index.ts). `since`: what came before it, the till leaves alone (see nextToPrint). */
 export async function ensureTillOrderTables(): Promise<void> {
   await db.execute(sql`
     CREATE TABLE IF NOT EXISTS order_slip_tills (
       till text PRIMARY KEY,
       place text NOT NULL,
-      since timestamp NOT NULL DEFAULT now() - interval '12 hours'
+      since timestamp NOT NULL
     )
   `);
   await db.execute(sql`
@@ -36,7 +36,8 @@ export async function ensureTillOrderTables(): Promise<void> {
 
 /** The address the till reaches the site from. (With IPv6 every computer has its own: the shop's is the first half.) */
 function placeOf(req: Request): string {
-  const ip = (req.ip || "").replace(/^::ffff:/, "");
+  // Cloudflare stands in front of the site, and says whose call it passes on.
+  const ip = (req.get("cf-connecting-ip") || req.ip || "").replace(/^::ffff:/, "");
   return ip.includes(":") ? ip.split(":").slice(0, 4).join(":") : ip;
 }
 
@@ -57,8 +58,9 @@ async function nextToPrint(till: string, place: string, printed: number[], ready
   return db.transaction(async (tx) => {
     // One till at a time, so two of them are never given the same order.
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('order_slips'))`);
+    // A new till (or one that forgot its name) has the orders of the last week that nobody here has printed, and what comes after.
     await tx.execute(sql`
-      INSERT INTO order_slip_tills (till, place) VALUES (${till}, ${place})
+      INSERT INTO order_slip_tills (till, place, since) VALUES (${till}, ${place}, now() - interval '7 days')
       ON CONFLICT (till) DO UPDATE SET place = EXCLUDED.place WHERE order_slip_tills.place <> EXCLUDED.place
     `);
     if (printed.length) {
@@ -70,11 +72,12 @@ async function nextToPrint(till: string, place: string, printed: number[], ready
     }
     if (!ready) return null;
     // An order given to a till waits a minute and a half for its paper. When the printer was off, or the till was closed
-    // in the middle, it is given again. One the shop has already sent, or cancelled, or left for a week, needs no paper.
+    // in the middle, it is given again. One that came while the shop was shut or had no internet waits here until the till is
+    // back, however long that takes. One the shop has already sent, or cancelled, needs no paper.
     const { rows } = await tx.execute(sql`
       SELECT o.id FROM orders o
       WHERE o.status = 'Pending'
-        AND o.created_at > (SELECT greatest(since, now()::timestamp - interval '7 days') FROM order_slip_tills WHERE till = ${till})
+        AND o.created_at > (SELECT since FROM order_slip_tills WHERE till = ${till})
         AND NOT EXISTS (
           SELECT 1 FROM order_slips s JOIN order_slip_tills t ON t.till = s.till
           WHERE s.order_id = o.id AND t.place = ${place} AND (s.printed_at IS NOT NULL OR s.taken_at > now()::timestamp - interval '90 seconds')
