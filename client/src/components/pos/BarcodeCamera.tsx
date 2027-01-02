@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { CameraOff, Check, Flashlight, FlashlightOff, Loader2, ScanBarcode, X } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { barcodeReader, cameraInPage, readPhoto, readPicture } from "@/lib/barcodeReader";
+import { readyScanSound, scanSound } from "@/lib/scanSound";
 
 /* Selling from a phone: its camera is the scanner.
 
@@ -21,28 +22,6 @@ type CameraProps = {
   onPhoto: () => void;
   onClose: () => void;
 };
-
-let beeper: AudioContext | null = null;
-/** Phones only let a sound out once a press has started it. */
-function readyBeep() {
-  try {
-    beeper ??= new (window.AudioContext || (window as any).webkitAudioContext)();
-    void beeper.resume();
-  } catch { /* no sound on this phone */ }
-}
-function beep() {
-  try { navigator.vibrate?.(60); } catch { /* not a phone that buzzes */ }
-  if (!beeper) return;
-  try {
-    const tone = beeper.createOscillator(), volume = beeper.createGain(), now = beeper.currentTime;
-    tone.frequency.value = 1900;
-    volume.gain.setValueAtTime(0.18, now);
-    volume.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
-    tone.connect(volume).connect(beeper.destination);
-    tone.start(now);
-    tone.stop(now + 0.12);
-  } catch { /* silent then */ }
-}
 
 /** The frame's four corners. */
 const CORNERS = [
@@ -135,7 +114,7 @@ function BarcodeCamera({ ar, title, onCode, onPhoto, onClose }: CameraProps) {
     const hold = (code: string, act: () => void) => {
       over = true;
       video.current?.pause();
-      beep();
+      scanSound();
       setUnknown("");
       setCaught(code);
       timers.shown = window.setTimeout(() => {
@@ -267,7 +246,7 @@ export function ScanButton({ ar, title, onCode, className, testId, children }: P
   latest.current = onCode;
 
   const press = () => {
-    readyBeep();
+    readyScanSound();
     if (cameraInPage()) return setOpen(true);
     barcodeReader().catch(() => {}); // comes while she takes the photo
     photo.current?.click();
@@ -285,7 +264,7 @@ export function ScanButton({ ar, title, onCode, className, testId, children }: P
         act = latest.current(code);
       }
       if (typeof act !== "function") return void toast({ title: t("لم يُعثر على المنتج", "Product not found"), description: t(`لا يوجد منتج بهذا الباركود: ${code}`, `No product has this barcode: ${code}`), variant: "destructive", duration: 4000 });
-      beep();
+      scanSound();
       act();
     } catch {
       toast({ title: t("تعذّرت قراءة الباركود", "The barcode couldn't be read"), description: t("تأكد من الاتصال بالإنترنت وحاول مرة أخرى.", "Check the connection and try again."), variant: "destructive", duration: 4000 });
