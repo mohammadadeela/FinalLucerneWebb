@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { CameraOff, Check, Flashlight, FlashlightOff, Loader2, ScanBarcode, X } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { barcodeReader, cameraInPage, readPhoto, readPicture } from "@/lib/barcodeReader";
-import { readyScanSound, scanSound } from "@/lib/scanSound";
+import { readyScanSound, restScanSound, scanSound } from "@/lib/scanSound";
 
 /* Selling from a phone: its camera is the scanner.
 
@@ -244,7 +244,12 @@ export function ScanButton({ ar, title, onCode, className, testId, children }: P
   const photo = useRef<HTMLInputElement>(null);
   const latest = useRef(onCode);
   latest.current = onCode;
+  useEffect(() => restScanSound, []);
 
+  const close = () => {
+    setOpen(false);
+    restScanSound();
+  };
   const press = () => {
     readyScanSound();
     if (cameraInPage()) return setOpen(true);
@@ -270,6 +275,7 @@ export function ScanButton({ ar, title, onCode, className, testId, children }: P
       toast({ title: t("تعذّرت قراءة الباركود", "The barcode couldn't be read"), description: t("تأكد من الاتصال بالإنترنت وحاول مرة أخرى.", "Check the connection and try again."), variant: "destructive", duration: 4000 });
     } finally {
       setReading(false);
+      restScanSound();
     }
   };
 
@@ -293,7 +299,7 @@ export function ScanButton({ ar, title, onCode, className, testId, children }: P
         }}
         data-testid={`${testId}-photo`}
       />
-      {open && <BarcodeCamera ar={ar} title={title} onCode={onCode} onPhoto={() => photo.current?.click()} onClose={() => setOpen(false)} />}
+      {open && <BarcodeCamera ar={ar} title={title} onCode={onCode} onPhoto={() => photo.current?.click()} onClose={close} />}
     </>
   );
 }

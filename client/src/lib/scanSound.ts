@@ -1,46 +1,66 @@
-/* The sound of a barcode that the phone's camera has read: one short, clear beep, as a shop's scanner makes.
+/* The sound of a barcode that the phone's camera has read: one short note, at the very moment it is read.
 
-   It is a recording that is played, not a tone of the browser's own sound engine (Web Audio): an iPhone keeps
-   that engine quiet while the phone is on silent, and it can stay quiet once the camera was opened. A recording
-   is heard like a song is, as loud as the phone's volume. */
+   It is made by the browser's own sound engine (Web Audio), which is made ready while the camera opens. A sound file
+   takes a part of a second to start on a phone, and would be heard after the picture has already stopped. */
 
-const TONE = 2200, SECONDS = 0.14, RATE = 22050;
+const NOTE = 1900, SECONDS = 0.12, LOUD = 0.655;
 
-/** The beep as a sound file (WAV), written here so that there is nothing to fetch at the moment it is needed. */
-function beepFile(): string {
-  const samples = Math.round(RATE * SECONDS), file = new DataView(new ArrayBuffer(44 + samples * 2));
-  const say = (at: number, word: string) => Array.from(word).forEach((letter, i) => file.setUint8(at + i, letter.charCodeAt(0)));
-  say(0, "RIFF"); file.setUint32(4, 36 + samples * 2, true); say(8, "WAVEfmt ");
-  file.setUint32(16, 16, true); file.setUint16(20, 1, true); file.setUint16(22, 1, true); // plain samples, one channel
-  file.setUint32(24, RATE, true); file.setUint32(28, RATE * 2, true); file.setUint16(32, 2, true); file.setUint16(34, 16, true);
-  say(36, "data"); file.setUint32(40, samples * 2, true);
+/** The note, which fades by itself. */
+function note(engine: AudioContext): AudioBuffer {
+  const rate = engine.sampleRate, samples = Math.round(rate * SECONDS);
+  const sound = engine.createBuffer(1, samples, rate), wave = sound.getChannelData(0);
   for (let i = 0; i < samples; i++) {
-    const turn = (2 * Math.PI * TONE * i) / RATE;
-    // (It comes and goes softly, so it doesn't click. Its overtone is what small loudspeakers give best.)
-    const level = Math.min(1, i / (RATE * 0.004), (samples - i) / (RATE * 0.03)) * 0.95;
-    file.setInt16(44 + i * 2, Math.round(32767 * level * (Math.sin(turn) + 0.3 * Math.sin(3 * turn))), true);
+    const t = i / rate;
+    // (It comes in over 2 ms and is gone at the end, so it never clicks.)
+    const edge = Math.min(1, t / 0.002, (SECONDS - t) / 0.012);
+    wave[i] = LOUD * edge * Math.exp(-t / 0.024) * Math.sin(2 * Math.PI * NOTE * t);
   }
-  return `data:audio/wav;base64,${btoa(String.fromCharCode(...Array.from(new Uint8Array(file.buffer))))}`;
+  return sound;
 }
 
-let beep: HTMLAudioElement | null = null;
+let engine: AudioContext | null = null;
+let sound: AudioBuffer | null = null;
 
-/** For the press that opens the camera: a phone lets a sound out later only if a press has started it once, so it is
-    started here, unheard. */
+/** An iPhone keeps a page's sound engine quiet while the phone is on silent, unless the page says that it is playing. */
+function playing(yes: boolean) {
+  const session = (navigator as { audioSession?: { type: string } }).audioSession;
+  if (session) session.type = yes ? "playback" : "auto";
+}
+
+/** For the press that opens the camera: a phone lets a page sound only from a press on. (A new engine each time: one that
+    slept with the page can stay silent on an iPhone.) */
 export function readyScanSound(): void {
+  restScanSound();
   try {
-    const sound = (beep ??= new Audio(beepFile()));
-    sound.muted = true;
-    // (Not when the barcode was quicker, and it is being heard already.)
-    sound.play().then(() => { if (sound.muted) sound.pause(); }).catch(() => {});
-  } catch { /* a browser that plays no sound */ }
+    playing(true);
+    engine = new (window.AudioContext || (window as any).webkitAudioContext)();
+    engine.resume().catch(() => {});
+    sound = note(engine);
+  } catch {
+    engine = null; // a browser that plays no sound
+  }
 }
 
-/** A barcode was read: the beep, and a short buzz on the phones that have it. */
+/** A barcode was read: the note, and a short buzz on the phones that have it. */
 export function scanSound(): void {
   try { navigator.vibrate?.(60); } catch { /* not a phone that buzzes */ }
-  if (!beep) return;
-  beep.muted = false;
-  beep.currentTime = 0;
-  beep.play().catch(() => {});
+  if (!engine || !sound) return;
+  try {
+    if (engine.state !== "running") engine.resume().catch(() => {});
+    const player = engine.createBufferSource();
+    player.buffer = sound;
+    player.connect(engine.destination);
+    player.start();
+  } catch { /* silent then */ }
+}
+
+/** Nothing is being scanned any more: the engine is put away, once what it plays has been heard. */
+export function restScanSound(): void {
+  const done = engine;
+  if (!done) return;
+  engine = sound = null;
+  window.setTimeout(() => {
+    done.close().catch(() => {});
+    if (!engine) playing(false);
+  }, SECONDS * 1000 + 200);
 }
